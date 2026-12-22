@@ -4,22 +4,14 @@
  *--------------------------------------------------------------------------------------------*/
 
 import assert from 'node:assert/strict';
-import { createRequire, registerHooks } from 'node:module';
+import { mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
-import * as vscode from './pageAI.vscode.mjs';
-
-// Test the emitted extension module, substituting only the editor's built-in API.
-const hooks = registerHooks({
-	resolve(name, context, next) {
-		return name === 'vscode'
-			? { url: new URL('./pageAI.vscode.mjs', import.meta.url).href, format: 'module', shortCircuit: true }
-			: next(name, context);
-	}
-});
-const require = createRequire(import.meta.url);
-const { PageAI } = require('../out/pageAI.js');
-const { applyPageOperations } = require('../out/pageModel.js');
-hooks.deregister();
+import { InvalidModelResponse } from '../out/modelRequest.js';
+import { ModelSettings } from '../out/modelSettings.js';
+import { proposePage } from '../out/pageAI.js';
+import { applyPageOperations } from '../out/pageModel.js';
 
 const endpoint = 'http://127.0.0.1:8080/v1/chat/completions';
 const operation = { type: 'update', id: 'name', patch: { props: { placeholder: '客户名称' } } };
@@ -40,60 +32,31 @@ const page = {
 	variables: [{ id: 'customer', name: 'customer', type: 'string', defaultValue: 'private-default' }]
 };
 
-/** Drive the same quick picks, password prompts and cancellable progress used by the command. */
-function session(document = page) {
-	const secrets = new Map();
-	const messages = [];
-	const inputs = [];
-	const answers = [];
-	const listeners = new Set();
-	const token = {
-		isCancellationRequested: false,
-		onCancellationRequested(listener) {
-			listeners.add(listener);
-			return { dispose: () => listeners.delete(listener) };
+/** Use opaque handles for the OS keystore. Persist, rotate and delete the actual settings file. */
+async function session(t, document = page) {
+	const directory = await mkdtemp(join(tmpdir(), 'wiggly-model-'));
+	t.after(() => rm(directory, { recursive: true, force: true }));
+	const sealed = new Map();
+	const storage = {
+		async isAsyncEncryptionAvailable() { return true; },
+		getSelectedStorageBackend() { return 'gnome_libsecret'; },
+		async encryptStringAsync(text) {
+			const id = crypto.randomUUID();
+			sealed.set(id, text);
+			return Buffer.from(id);
 		},
-		cancel() {
-			this.isCancellationRequested = true;
-			for (const listener of listeners) {
-				listener();
-			}
+		async decryptStringAsync(buffer) {
+			const result = sealed.get(buffer.toString());
+			assert.ok(result);
+			return { result, shouldReEncrypt: false };
 		}
 	};
-	Object.assign(vscode.window, {
-		showQuickPick(items) {
-			const choice = answers.shift();
-			const item = items.find(item => (item.action ?? item.label) === choice);
-			assert.ok(item, `Missing choice ${choice}`);
-			return item;
-		},
-		showInputBox(options) {
-			inputs.push(options);
-			const answer = answers.shift();
-			if (answer !== undefined) {
-				assert.equal(options.validateInput(answer), undefined);
-			}
-			return answer;
-		},
-		showWarningMessage: () => answers.shift(),
-		showInformationMessage: message => messages.push(message),
-		withProgress: (options, run) => {
-			assert.equal(options.cancellable, true);
-			return run({}, token);
-		}
-	});
-	const ai = new PageAI({ secrets: {
-		get: name => secrets.get(name),
-		store: (name, value) => secrets.set(name, value),
-		delete: name => secrets.delete(name)
-	} });
+	const ai = new ModelSettings(directory, storage);
+	const controller = new AbortController();
 	return {
-		ai, token, listeners, secrets, messages, inputs,
-		configure: (...values) => {
-			answers.push(...values);
-			return ai.configure();
-		},
-		generate: () => ai.generate(document, '修改姓名提示', token)
+		ai, controller, directory, storage,
+		configure: (endpoint, model, apiKey) => ai.configure({ action: 'save', endpoint, model, apiKey }),
+		generate: () => proposePage(document, '修改姓名提示', ai.createSession(controller.signal))
 	};
 }
 
@@ -101,45 +64,74 @@ function completion(content) {
 	return Response.json({ choices: [{ message: { content }, finish_reason: 'stop' }] });
 }
 
-test('配置、取消变更、替换密钥、连接测试及删除均只通过机密存储', async t => {
-	const { configure, generate, secrets, inputs, messages } = session();
+test('密钥不出现在用户目录、设计内容和 IPC 返回值中，重启后可测试、轮换和删除', async t => {
+	const { configure, generate, ai, directory, storage } = await session(t);
 	const first = crypto.randomUUID();
 	const second = crypto.randomUUID();
 	await assert.rejects(generate(), /配置/);
-	await configure('api', endpoint, 'test-model', first);
-	assert.equal(inputs[2].password, true);
-	assert.ok(inputs[0].validateInput('http://example.com/v1/chat/completions'));
-	assert.ok(inputs[0].validateInput('https://name:password@example.com'));
-	assert.equal(inputs[0].validateInput('https://example.com/v1/chat/completions'), undefined);
-	const saved = [...secrets.values()];
-	await configure('api', 'https://new.example.org', 'other-model', undefined);
-	assert.deepEqual([...secrets.values()], saved);
-	await configure('replace', second);
-	assert.equal(secrets.size, 1);
-	assert.ok(![...secrets.values()][0].includes(first));
+	assert.deepEqual(await ai.configure({ action: 'get' }), { endpoint: '', model: '' });
+	const result = await configure(endpoint, 'test-model', first);
+	assert.equal(result.endpoint, endpoint);
+	assert.ok(!JSON.stringify(result).includes(first));
+	const [name] = await readdir(directory);
+	const path = join(directory, name);
+	const initial = await readFile(path);
+	assert.ok(!initial.includes(first));
+	if (process.platform !== 'win32') { assert.equal((await stat(path)).mode & 0o777, 0o600); }
+
+	const reopened = new ModelSettings(directory, storage);
+	assert.deepEqual(await reopened.configure({ action: 'get' }), { endpoint, model: 'test-model' });
+	assert.equal((await configure(endpoint, 'test-model', second)).error, undefined);
+	const replacement = await readFile(path);
+	assert.notDeepEqual(replacement, initial);
+	assert.ok(!replacement.includes(second));
+	assert.deepEqual(await readdir(directory), [name]);
+
 	const fetch = t.mock.method(globalThis, 'fetch', async () => completion('{"operations":[]}'));
-	await configure('test');
+	const probe = await reopened.configure({ action: 'test' });
+	assert.match(probe.message, /测试成功/);
+	assert.ok(!JSON.stringify(probe).includes(second));
 	const [url, request] = fetch.mock.calls[0].arguments;
 	assert.equal(url, endpoint);
-	assert.equal(request.headers.Authorization, `Bearer ${second}`);
+	assert.equal(request.headers.Authorization, 'Bearer ' + second);
 	assert.equal(request.redirect, 'error');
 	assert.match(request.body, /连接测试/);
 	assert.doesNotMatch(request.body, /private-|请输入姓名/);
-	assert.match(messages.at(-1), /测试成功/);
-	await configure('delete', undefined);
-	assert.equal(secrets.size, 1);
-	await configure('delete', '删除');
-	assert.equal(secrets.size, 0);
+	assert.ok(!request.body.includes(second));
+	await reopened.configure({ action: 'delete' });
+	assert.deepEqual(await readdir(directory), []);
 	await assert.rejects(generate(), /配置/);
-	for (const key of [first, second]) {
-		assert.ok(!JSON.stringify({ inputs, messages, body: request.body }).includes(key));
+});
+
+test('无效接口、缺少密钥或密钥库不可用时保留原配置，不写入明文', async t => {
+	const { configure, ai, directory, storage } = await session(t);
+	const key = crypto.randomUUID();
+	const remote = 'https://example.com/v1/chat/completions';
+	assert.equal((await configure(remote, 'test-model', key)).error, undefined);
+	for (const url of ['http://example.com', 'https://name:password@example.org', 'invalid', 'https://example.org/#fragment']) {
+		assert.ok((await configure(url, 'test-model', key)).error);
 	}
+	assert.ok((await configure(endpoint, '', key)).error);
+	assert.ok((await configure(endpoint, 'test-model', '')).error);
+	const path = join(directory, 'model.enc');
+	const previous = await readFile(path);
+	storage.isAsyncEncryptionAvailable = async () => false;
+	assert.match((await configure(endpoint, 'test-model', key)).error, /密钥库/);
+	storage.isAsyncEncryptionAvailable = async () => true;
+	storage.encryptStringAsync = async () => { throw new Error(key); };
+	assert.match((await configure(endpoint, 'test-model', key)).error, /无法保存/);
+	assert.deepEqual(await readFile(path), previous);
+	assert.deepEqual(await ai.configure({ action: 'get' }), { endpoint: remote, model: 'test-model' });
+	await writeFile(path, key);
+	const failure = await ai.configure({ action: 'get' });
+	assert.match(failure.error, /解密/);
+	assert.ok(!JSON.stringify(failure).includes(key));
 });
 
 test('模型仅接收设计标签和组件层次，生成过程不读取输入值或修改页面', async t => {
-	const { configure, generate, listeners } = session();
+	const { configure, generate } = await session(t);
 	const key = crypto.randomUUID();
-	await configure('api', endpoint, 'test-model', key);
+	await configure(endpoint, 'test-model', key);
 	const before = structuredClone(page);
 	const fetch = t.mock.method(globalThis, 'fetch', async () => completion(JSON.stringify({ operations: [operation] })));
 	assert.deepEqual(await generate(), [operation]);
@@ -153,13 +145,12 @@ test('模型仅接收设计标签和组件层次，生成过程不读取输入�
 	assert.deepEqual(prompt.components[0].children[0], {
 		id: 'name', title: '姓名', componentName: 'TextInput', props: { placeholder: '请输入姓名' }
 	});
-	assert.equal(listeners.size, 0);
 	assert.deepEqual(page, before);
 });
 
 test('预览前拒绝模型写入绑定、外部资源、脚本和组件不支持的属性', async t => {
-	const { configure, generate } = session();
-	await configure('api', endpoint, 'test-model', crypto.randomUUID());
+	const { configure, generate } = await session(t);
+	await configure(endpoint, 'test-model', crypto.randomUUID());
 	const fetch = t.mock.method(globalThis, 'fetch');
 	const image = { id: 'photo', componentName: 'Image' };
 	const src = 'https://example.org/photo.png';
@@ -207,8 +198,8 @@ test('模型可更新同批插入的节点，手工配置的外部图、样式�
 			props: { children: '客户资料' }, style: { width: '100%', height: 36, backgroundColor: '#ffffff' }
 		} }
 	];
-	const { configure, generate } = session(original);
-	await configure('api', endpoint, 'test-model', crypto.randomUUID());
+	const { configure, generate } = await session(t, original);
+	await configure(endpoint, 'test-model', crypto.randomUUID());
 	t.mock.method(globalThis, 'fetch', async () => completion(JSON.stringify({ operations })));
 	const proposal = applyPageOperations(original, await generate());
 	const [logo, box] = proposal.components[0].children;
@@ -219,10 +210,10 @@ test('模型可更新同批插入的节点，手工配置的外部图、样式�
 });
 
 test('认证失败、回显密钥、传输异常或错误 JSON 均不能泄露密钥或写入日志', async t => {
-	const { configure, generate, listeners } = session();
+	const { configure, generate } = await session(t);
 	const key = crypto.randomUUID();
 	const logs = ['log', 'warn', 'error'].map(method => t.mock.method(console, method, () => { }));
-	await configure('api', endpoint, 'test-model', key);
+	await configure(endpoint, 'test-model', key);
 	const fetch = t.mock.method(globalThis, 'fetch');
 	for (const [reply, reason] of [
 		[() => new Response(key, { status: 401 }), /拒绝访问/],
@@ -234,66 +225,40 @@ test('认证失败、回显密钥、传输异常或错误 JSON 均不能泄露�
 	]) {
 		fetch.mock.mockImplementation(async () => reply());
 		await assert.rejects(generate(), error => reason.test(error.message) && !error.message.includes(key));
-		assert.equal(listeners.size, 0);
 	}
 	assert.ok(logs.every(log => log.mock.callCount() === 0));
 });
 
-test('取消连接测试中止 HTTP 请求并移除监听，已取消的编辑不发起新请求', async t => {
-	const { configure, generate, token, listeners, messages } = session();
-	await configure('api', endpoint, 'test-model', crypto.randomUUID());
+test('取消连接测试中止 HTTP，已取消的编辑不发起新请求', async t => {
+	const { configure, ai, generate, controller } = await session(t);
+	await configure(endpoint, 'test-model', crypto.randomUUID());
 	const fetch = t.mock.method(globalThis, 'fetch', async (_, { signal }) => {
-		token.cancel();
+		await ai.configure({ action: 'cancel' });
 		signal.throwIfAborted();
 	});
-	await assert.rejects(configure('test'), vscode.CancellationError);
-	await assert.rejects(generate(), vscode.CancellationError);
+	assert.match((await ai.configure({ action: 'test' })).error, /取消/);
+	controller.abort();
+	await assert.rejects(generate(), { name: 'AbortError' });
 	assert.equal(fetch.mock.callCount(), 1);
-	assert.equal(listeners.size, 0);
-	assert.doesNotMatch(messages.join(''), /测试成功/);
-});
-
-test('宿主模型按提供方和 ID 精确选择，流式文本仅解析为操作，不调用工具', async () => {
-	const { configure, generate, token } = session();
-	const model = {
-		id: 'v1', vendor: 'test-provider', name: '编辑器模型',
-		async sendRequest(messages, options, receivedToken) {
-			assert.equal(receivedToken, token);
-			assert.deepEqual(options, {});
-			assert.doesNotMatch(messages[0].content, /private-/);
-			return { text: ['{"operations":[', JSON.stringify(operation), ']}'] };
-		}
-	};
-	vscode.lm.selectChatModels = async selector => {
-		if (selector) {
-			assert.deepEqual(selector, { vendor: model.vendor, id: model.id });
-		}
-		return [model];
-	};
-	await configure('editor', model.name);
-	assert.deepEqual(await generate(), [operation]);
-	vscode.lm.selectChatModels = async () => [];
-	await assert.rejects(generate(), /重新选择/);
 });
 
 test('修复期间更换接口不会把工程或上轮结果转发到新地址', async t => {
-	const { configure, ai, token } = session();
-	await configure('api', endpoint, 'test-model', crypto.randomUUID());
-	const request = ai.createSession(token);
+	const { configure, ai, controller } = await session(t);
+	await configure(endpoint, 'test-model', crypto.randomUUID());
+	const request = ai.createSession(controller.signal);
 	const fetch = t.mock.method(globalThis, 'fetch', async () => completion('{"operations":[]}'));
 	const prompt = { system: '返回操作', user: '测试设计' };
 	await request(prompt);
-	await configure('api', 'https://new.example.org', 'other-model', crypto.randomUUID());
+	await configure('https://new.example.org', 'other-model', crypto.randomUUID());
 	await assert.rejects(request(prompt), /模型配置已更改/);
 	assert.equal(fetch.mock.callCount(), 1);
 });
 
 test('只有模型操作格式错误可以进入修复，接入异常和密钥回显不能重试', async t => {
-	const { InvalidModelResponse } = require('../out/modelRequest.js');
-	const { configure, ai, token } = session();
+	const { configure, ai, controller } = await session(t);
 	const key = crypto.randomUUID();
-	await configure('api', endpoint, 'test-model', key);
-	const request = ai.createSession(token);
+	await configure(endpoint, 'test-model', key);
+	const request = ai.createSession(controller.signal);
 	const fetch = t.mock.method(globalThis, 'fetch');
 	for (const [response, retry] of [
 		[completion('oops'), true],

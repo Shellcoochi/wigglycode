@@ -1,0 +1,8 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+.studio dialog:has(.model-settings) { width: min(520px, 94vw); }
+.studio .model-settings { border: 0; padding: 0; }
+.studio .model-settings .row { justify-content: space-between; }
