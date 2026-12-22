@@ -367,7 +367,7 @@ export default function Designer({ schema, editor, vscode }: DesignerProps) {
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement;
-      if (viewMode !== "design" || event.isComposing || target.matches("input, textarea, select") || target.isContentEditable) {
+      if (editor.reviewing || viewMode !== "design" || event.isComposing || target.matches("input, textarea, select") || target.isContentEditable) {
         return;
       }
       if (event.key === "Escape") {
@@ -530,6 +530,7 @@ export default function Designer({ schema, editor, vscode }: DesignerProps) {
 
   useLayoutEffect(() => {
     const handleMessage = (event: MessageEvent<{ command?: string; payload?: { snippetId?: string } }>) => {
+      if (editor.reviewing) return;
       switch (event.data?.command) {
         case "designMode":
           setViewMode("design");

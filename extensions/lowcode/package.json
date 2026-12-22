@@ -42,6 +42,7 @@
     "onCommand:wigglycode.lowcode.newPage",
     "onCommand:wigglycode.lowcode.renamePage",
     "onCommand:wigglycode.lowcode.configureAI",
+    "onCommand:wigglycode.lowcode.editWithAI",
     "onCommand:wigglycode.lowcode.openSource"
   ],
   "capabilities": {
@@ -159,6 +160,12 @@
         "command": "wigglycode.lowcode.configureAI",
         "title": "配置 AI 模型",
         "icon": "$(settings-gear)"
+      },
+      {
+        "category": "WigglyCode",
+        "command": "wigglycode.lowcode.editWithAI",
+        "title": "用 AI 设计页面",
+        "icon": "$(sparkle)"
       },
       {
         "category": "WigglyCode",
@@ -314,6 +321,11 @@
           "group": "navigation@12"
         },
         {
+          "command": "wigglycode.lowcode.editWithAI",
+          "when": "activeCustomEditorId == 'wigglycode.lowcode.designer'",
+          "group": "navigation@0"
+        },
+        {
           "command": "wigglycode.lowcode.openSource",
           "when": "activeCustomEditorId == 'wigglycode.lowcode.designer'",
           "group": "1_wiggly"
@@ -378,6 +390,10 @@
         },
         {
           "command": "wigglycode.lowcode.share",
+          "when": "activeCustomEditorId == 'wigglycode.lowcode.designer'"
+        },
+        {
+          "command": "wigglycode.lowcode.editWithAI",
           "when": "activeCustomEditorId == 'wigglycode.lowcode.designer'"
         },
         {

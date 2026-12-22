@@ -68,16 +68,18 @@ test('同一批操作不能删除原组件再复用它的 ID，即使新组件�
 	assert.equal(page.components[0].children[0].children[0].componentName, 'Text');
 });
 
-/** Capture host messages separately from canvas renders. */
+/** Capture host messages separately from canvas and read-only proposal renders. */
 function openEditor(page = createPage(), version = 1) {
 	const sent = [];
 	const displayed = [];
+	const previews = [];
 	const editor = new PageDocument(
 		message => sent.push(message),
-		state => displayed.push(state)
+		state => displayed.push(state),
+		proposal => previews.push(proposal)
 	);
 	editor.receive({ command: 'document', payload: { page, version } });
-	return { editor, sent, displayed };
+	return { editor, sent, displayed, previews };
 }
 
 test('插入、移动、属性合并、解除绑定和删除作为一批编辑生效', () => {
@@ -158,4 +160,32 @@ test('页面文件出错后暂停编辑，收到修正的文档即可恢复', ()
 	editor.receive({ command: 'document', payload: { page: createPage(), version: 4 } });
 	editor.edit([updateTitle('已恢复')]);
 	assert.equal(sent[0].payload.version, 4);
+});
+
+test('预览 AI 草稿保持原页面只读，应用或取消只传递意图，文档由宿主更新', () => {
+	const { editor, sent, displayed, previews } = openEditor();
+	const proposal = { page: applyPageOperations(createPage(), [updateTitle('客户列表')]), version: 1, count: 1 };
+	editor.receive({ command: 'proposal', payload: proposal });
+	editor.edit([updateTitle('不应提交')]);
+	editor.receive({ command: 'undo' });
+	editor.respond('cancelProposal');
+	editor.receive({ command: 'dismissProposal' });
+	editor.receive({ command: 'proposal', payload: proposal });
+	editor.respond('applyProposal');
+	assert.deepEqual(sent, [{ command: 'cancelProposal' }, { command: 'applyProposal' }]);
+	assert.equal(displayed.length, 1);
+	editor.receive({ command: 'document', payload: { page: proposal.page, version: 2 } });
+	assert.deepEqual(previews, [proposal, undefined, proposal, undefined]);
+	assert.equal(displayed.at(-1), proposal.page);
+});
+
+test('AI 结果不能跨文档、跨版本或覆盖未确认的编辑', () => {
+	const { editor, sent, previews } = openEditor(createPage(), 5);
+	const propose = (page, version) => editor.receive({ command: 'proposal', payload: { page, version, count: 1 } });
+	propose(createPage('orders'), 5);
+	propose(createPage(), 4);
+	editor.edit([updateTitle('编辑中')]);
+	propose(createPage(), 5);
+	assert.deepEqual(previews, []);
+	assert.deepEqual(sent.map(message => message.command), ['cancelProposal', 'cancelProposal', 'edit', 'cancelProposal']);
 });

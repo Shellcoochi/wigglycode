@@ -6,16 +6,19 @@
 import * as vscode from 'vscode';
 import { loadWebview } from './lowCodeComponentsView';
 import { readPage, replaceDocument, serialize } from './lowCodeProjectProvider';
-import { type PageSchema, validatePage } from './pageModel';
+import { type PageAI } from './pageAI';
+import { applyPageOperations, type PageSchema, validatePage } from './pageModel';
 
 interface PendingPage {
 	version: number;
 	page: PageSchema;
 }
 
-/** One session per text document. */
+/** One session per text document. Model output stays in memory until the user accepts the preview. */
 class PageSession {
+	private proposal?: PendingPage;
 	private pendingWrite?: string;
+	private request?: vscode.CancellationTokenSource;
 	private loaded = false;
 	private panActive = false;
 	private readonly listeners: vscode.Disposable[] = [];
@@ -35,6 +38,7 @@ class PageSession {
 				if (event.document !== document || !event.contentChanges.length) {
 					return;
 				}
+				this.cancelProposal();
 				if (this.pendingWrite !== undefined && this.pendingWrite === document.getText()) {
 					void panel.webview.postMessage({ command: 'accepted', payload: { version: document.version } });
 				} else {
@@ -43,12 +47,16 @@ class PageSession {
 				this.changed();
 			}),
 			panel.onDidChangeViewState(() => {
+				if (!panel.active) {
+					this.cancelProposal();
+				}
 				this.changed();
 			})
 		);
 	}
 
 	dispose(): void {
+		this.request?.cancel();
 		this.listeners.forEach(listener => listener.dispose());
 	}
 
@@ -70,6 +78,14 @@ class PageSession {
 			this.post('document', { page: readPage(this.document), version: this.document.version });
 		} catch (error) {
 			this.post('invalid', { message: error.message });
+		}
+	}
+
+	private cancelProposal(): void {
+		this.request?.cancel();
+		if (this.proposal) {
+			this.proposal = undefined;
+			this.post('dismissProposal');
 		}
 	}
 
@@ -101,6 +117,17 @@ class PageSession {
 				}
 				break;
 			}
+			case 'applyProposal': {
+				const proposal = this.proposal;
+				if (proposal && this.panel.active) {
+					this.cancelProposal();
+					await replaceDocument(this.document, proposal.version, serialize(proposal.page));
+				}
+				break;
+			}
+			case 'cancelProposal':
+				this.cancelProposal();
+				break;
 			case 'undo':
 			case 'redo':
 				if (this.panel.active) {
@@ -115,6 +142,41 @@ class PageSession {
 		}
 	}
 
+	/** Pin each request to the originating editor and version, including the time spent entering a prompt. */
+	async propose(ai: PageAI): Promise<void> {
+		this.cancelProposal();
+		const page = readPage(this.document);
+		const version = this.document.version;
+		const instruction = await vscode.window.showInputBox({
+			title: vscode.l10n.t("用 AI 设计「{0}」", page.meta.name),
+			prompt: vscode.l10n.t("将向所选模型发送需求、组件结构与可见文案。确认预览后才修改页面。"),
+			placeHolder: vscode.l10n.t("例如，添加客户姓名、联系电话输入框和提交按钮")
+		});
+		if (!instruction?.trim() || !this.panel.active || version !== this.document.version) {
+			return;
+		}
+		await vscode.window.withProgress({
+			location: vscode.ProgressLocation.Notification, cancellable: true, title: vscode.l10n.t("AI 正在设计「{0}」…", page.meta.name)
+		}, async (_, token) => {
+			const request = this.request = new vscode.CancellationTokenSource();
+			const cancellation = token.onCancellationRequested(() => request.cancel());
+			try {
+				const operations = await ai.generate(page, instruction.trim(), request.token);
+				if (request.token.isCancellationRequested || this.document.version !== version || !this.panel.active) {
+					return;
+				}
+				const result = applyPageOperations(page, operations);
+				this.proposal = { version, page: result };
+				this.post('proposal', { ...this.proposal, count: operations.length });
+			} finally {
+				cancellation.dispose();
+				request.dispose();
+				if (this.request === request) {
+					this.request = undefined;
+				}
+			}
+		});
+	}
 }
 
 export function reportError(error: Error): void {

@@ -56,6 +56,7 @@ export function activate(context: vscode.ExtensionContext): void {
 		}
 	});
 	register('configureAI', () => ai.configure());
+	register('editWithAI', () => editors.active?.propose(ai));
 	register('insertComponent', async (snippetId: string) => {
 		if (!editors.active) {
 			await open(await projects.choose());
