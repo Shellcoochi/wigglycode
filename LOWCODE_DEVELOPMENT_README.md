@@ -63,7 +63,7 @@ npm run compile
 
 说明：
 
-- `npm run watch` 用于持续编译桌面工作台、内置扩展和 Copilot 相关模块。
+- `npm run watch` 用于持续编译桌面工作台和内置扩展。
 - `./scripts/code.sh` 启动 Electron 开发版 Code OSS。
 - `./scripts/code-web.sh` 通过浏览器运行 Web 工作台，用于验证浏览器端能力。
 - `./scripts/code-server.sh --launch` 启动本地 server 并打开浏览器，用于验证后续云端形态。
