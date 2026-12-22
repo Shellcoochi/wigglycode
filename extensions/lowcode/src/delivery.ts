@@ -560,12 +560,9 @@ export class Delivery {
 			if (rollback) {
 				this.log('正在恢复历史应用和对应数据库 · ' + next);
 			} else {
-				if (old) {
-					this.log('保留升级前数据库 · ' + join(old, 'data', 'app.sqlite'));
-					await copyFile(join(old, 'data', 'app.sqlite'), join(data, 'app.sqlite'), constants.COPYFILE_EXCL);
-				}
+				const args = old ? ['--upgrade-from', join(old, 'data', 'app.sqlite')] : ['--migrate'];
 				this.log('正在迁移独立部署数据库 · ' + data);
-				await this.command(next, data, ['server.mjs', '--migrate']);
+				await this.command(next, data, ['server.mjs', ...args]);
 			}
 			const running = await this.start(next, data, target.port);
 			started = true;

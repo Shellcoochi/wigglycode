@@ -155,18 +155,13 @@ class Release:
         return json.loads(output)
 
     def migrate(self, previous):
+        """Use the same SQLite backup and migration command as local delivery."""
         if previous:
             log("正在复制历史数据库 · " + previous.volume)
-            self.run("--input-type=module", "-e", """
-                import { DatabaseSync, backup } from 'node:sqlite';
-                import { existsSync } from 'node:fs';
-                const file = '/app/data/app.sqlite';
-                if (existsSync(file)) throw new Error('新版本数据卷已存在数据库');
-                using db = new DatabaseSync('/snapshot/app.sqlite', { readOnly: true });
-                await backup(db, file);
-            """, previous=previous)
-        log("正在迁移 · " + self.volume)
-        self.run("server.mjs", "--migrate")
+            self.run("server.mjs", "--upgrade-from", "/snapshot/app.sqlite", previous=previous)
+        else:
+            log("正在迁移 · " + self.volume)
+            self.run("server.mjs", "--migrate")
 
     def running(self):
         return bool(self.compose("ps", "-q", "--status", "running", "app"))

@@ -6,7 +6,7 @@
 import { existsSync, mkdirSync, readFileSync, unlinkSync, unwatchFile, watchFile, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
+import { backup, DatabaseSync } from 'node:sqlite';
 import { detail, list, migrate, migrationPlan, RequestError, schemaSql, write } from './database.mjs';
 
 const root = import.meta.dirname;
@@ -151,8 +151,15 @@ switch (process.argv[2]) {
 		console.log(JSON.stringify(migrationPlan(database, application)));
 		break;
 	}
+	case '--upgrade-from':
 	case '--migrate': {
 		mkdirSync(directory, { recursive: true, mode: 0o700 });
+		if (process.argv[2] === '--upgrade-from') {
+			// Include committed WAL pages. A plain copy of app.sqlite can silently lose these rows.
+			using previous = new DatabaseSync(process.argv[3], { readOnly: true });
+			writeFileSync(filename, '', { flag: 'wx', mode: 0o600 });
+			await backup(previous, filename);
+		}
 		using database = new DatabaseSync(filename, { timeout: 5000 });
 		migrate(database, application);
 		break;
@@ -169,5 +176,5 @@ switch (process.argv[2]) {
 		break;
 	}
 	default:
-		throw new Error('可用命令为 --schema、--plan 或 --migrate');
+		throw new Error('可用命令为 --schema、--plan、--migrate 或 --upgrade-from <历史数据库>');
 }

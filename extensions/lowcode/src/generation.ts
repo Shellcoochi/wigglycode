@@ -124,15 +124,25 @@ async function readHook(root: string) {
 	return await describe(hook) ? readFile(hook, 'utf8') : undefined;
 }
 
-/** Export the design and canonical hook without swapping the user's generated tree or saving editor buffers. */
-export async function exportSource(extension: string, node: string, root: string, projectId: string, design: Design) {
-	const stage = await mkdtemp(join(tmpdir(), 'wiggly-export-'));
+/** Export, preflight and deployment consume the same immutable build, separate from the user's editable tree. */
+export async function withBuiltSource<T>(extension: string, node: string, root: string, projectId: string, design: Design,
+	use: (source: Source, checkHook: () => Promise<void>) => Promise<T>): Promise<T> {
+	const hook = await readHook(root);
+	const stage = await mkdtemp(join(tmpdir(), 'wiggly-build-'));
 	try {
-		const source = await buildSource(extension, node, stage, projectId, design, await readHook(root));
-		return { version: source.version, archive: await sourceArchive(source) };
+		const source = await buildSource(extension, node, stage, projectId, design, hook);
+		return await use(source, async () => {
+			if (await readHook(root) !== hook) { throw new Error('校验模块已更改，请重新构建'); }
+		});
 	} finally {
 		await rm(stage, { recursive: true, force: true });
 	}
+}
+
+export async function exportSource(extension: string, node: string, root: string, projectId: string, design: Design) {
+	return withBuiltSource(extension, node, root, projectId, design, async source => ({
+		version: source.version, archive: await sourceArchive(source)
+	}));
 }
 
 /** Do not remove untracked files such as local databases, .env or newly created source files. */

@@ -93,6 +93,15 @@ class RemoteStatus(unittest.TestCase):
     def call(self, action, **options):
         return remote.deliver(self.root, dict(self.request, action=action, **options))
 
+    def test_upgrade_reads_previous_snapshot_only(self):
+        previous = remote.Release(self.root, 4040, self.ids["previous"])
+        candidate = remote.Release(self.root, 4040, self.ids["active"])
+        with patch.object(candidate, "compose") as compose:
+            candidate.migrate(previous)
+        args = compose.call_args.args
+        self.assertEqual(args[args.index("-v") + 1], previous.volume + ":/snapshot:ro")
+        self.assertEqual(args[-4:], ("node", "server.mjs", "--upgrade-from", "/snapshot/app.sqlite"))
+
     def test_unpublished(self):
         output = io.StringIO()
         with contextlib.redirect_stdout(output):
