@@ -5,31 +5,19 @@
 
 
 import assert from 'node:assert/strict';
-import { createRequire, registerHooks } from 'node:module';
+import { mkdtempDisposableSync, readFileSync, readdirSync, renameSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
-import { emptyApp } from '../out/application.js';
+import { customerApp, emptyApp } from '../out/application.js';
+import { snapshot } from '../out/applicationProject.js';
 import { exportDesign, materialize, parseDesignArchive } from '../out/forms.js';
 import { planImport } from '../out/projectImport.js';
-
-// Provide only the document and edit API used by snapshot. Inspect the actual single edit
-// submitted by the host, without opening an editor or executing any imported code.
-const hooks = registerHooks({
-	resolve(name, context, next) {
-		return name === 'vscode'
-			? { url: new URL('./projectImport.vscode.mjs', import.meta.url).href, format: 'module', shortCircuit: true }
-			: next(name, context);
-	}
-});
-const require = createRequire(import.meta.url);
-const { snapshot } = require('../out/applicationProject.js');
-const { workspace } = require('vscode');
-const { newPage, serialize } = require('../out/lowCodeProjectProvider.js');
-hooks.deregister();
+import { sitePage } from '../out/site.js';
+import { writeStarter } from '../out/start.js';
 
 function page(id) {
-	const value = newPage(id);
-	value.meta.id = id;
-	return value;
+	return sitePage(id, id, []);
 }
 
 function archive(pages) {
@@ -53,64 +41,121 @@ test('导入顺序优先，本机独有页面排在末尾，未变化的页面�
 	assert.throws(() => planImport(local, [page('Home')]), /大小写冲突/);
 });
 
-function project() {
-	const documents = new Map();
-	const edits = [];
-	function open(path, value) {
-		const doc = {
-			version: 1, uri: { path }, isDirty: false, text: serialize(value),
-			positionAt: offset => offset, getText() { return this.text; }, async save() { this.isDirty = false; return true; }
-		};
-		documents.set(path, doc);
-		return doc;
-	}
-	const app = open('application.json', emptyApp());
-	const old = open('pages/home.page.json', page('home'));
-	const manifest = { id: 'local', name: '目标工程', version: '1.0.0', pages: ['home'] };
-	const document = open('project.json', manifest);
-	const projects = {
-		folder: { uri: { path: '/workspace' } },
-		load: () => ({ project: manifest, document, version: 1 }),
-		pageUri: id => ({ path: 'pages/' + id + '.page.json' })
-	};
-	workspace.openTextDocument = uri => documents.get(uri.path);
-	workspace.fs = { readDirectory: () => [['home.page.json', 1]] };
-	workspace.applyEdit = async edit => {
-		edits.push(edit.entries);
-		for (const [path, text] of edit.entries) {
-			const doc = documents.get(path);
-			if (doc) { doc.text = text; doc.isDirty = true; }
-		}
-		return true;
-	};
-	return { app, old, document, edits, capture: scope => snapshot(projects, app, 1, scope) };
+/** Use the same disk files as a desktop session, even when simulating a second editor. */
+async function project(t, initial = emptyApp()) {
+	const root = mkdtempDisposableSync(join(tmpdir(), 'studio-project-'));
+	t.after(() => root.remove());
+	await writeStarter(root.path, initial);
+	const file = name => join(root.path, '.lowcode', name);
+	const read = name => readFileSync(file(name), 'utf8');
+	const write = (name, text) => writeFileSync(file(name), text);
+	return { file, read, write, capture: () => snapshot(root.path) };
 }
 
-test('仅导入页面也一次提交，清单沿用目标工程身份，普通生成不打开独立画布', async () => {
-	const { capture, document, old, edits } = project();
-	assert.equal((await capture()).pages.length, 0);
-	const state = await capture('project');
-	const updated = structuredClone(state.pages[0]);
-	updated.meta.name = '新标题';
-	const incoming = archive([page('new'), updated]);
-	await state.save(incoming.design, planImport(state.pages, incoming.pages));
-	assert.equal(edits.length, 1);
-	assert.deepEqual(edits[0].map(([path]) => path), ['pages/new.page.json', 'pages/home.page.json', 'project.json']);
-	assert.deepEqual(JSON.parse(document.text), { id: 'local', name: '目标工程', version: '1.0.0', pages: ['new', 'home'] });
-	assert.equal(JSON.parse(old.text).meta.name, '新标题');
-	assert.equal(old.isDirty, false);
+function importPages(state, pages) {
+	const incoming = archive(pages);
+	return state.save(incoming.design, planImport(state.pages, incoming.pages));
+}
+
+test('导入保持目标工程身份和连接，撤销与重做同步恢复应用、页面和顺序', async t => {
+	const { capture, file, read, write } = await project(t, customerApp());
+	const before = await capture();
+	const home = page('home');
+	await importPages(before, [home]);
+	home.dataSources.push({ id: 'api', name: '本地连接', type: 'api', config: { url: 'local-only' } });
+	write('pages/home.page.json', JSON.stringify(home));
+	const original = await capture();
+	const replacement = page('home');
+	replacement.meta.name = '新标题';
+	await importPages(original, [page('new'), replacement]);
+	const current = await capture();
+	assert.equal(current.projectId, before.projectId);
+	assert.equal(current.pages[1].meta.name, '新标题');
+	assert.deepEqual(current.pages.map(value => value.meta.id), ['new', 'home', ...before.pages.map(value => value.meta.id)]);
+	assert.doesNotMatch(read('pages/home.page.json'), /local-only/);
+	await current.restore(original, original.pages);
+	assert.match(read('pages/home.page.json'), /local-only/);
+	assert.equal(readdirSync(file('pages')).includes('new.page.json'), false);
+	const undone = await capture();
+	assert.deepEqual(undone.pages, original.pages);
+	await undone.restore(current, current.pages);
+	const redone = await capture();
+	assert.deepEqual(redone.pages, current.pages);
+	await redone.restore(before, before.pages);
+	assert.deepEqual((await capture()).app, customerApp());
+	assert.deepEqual(readdirSync(file('pages')).sort(), before.pages.map(value => value.meta.id + '.page.json').sort());
 });
 
-test('拒绝未保存的更改、确认期间的新版本和清单外同名文件，均不提交任何编辑', async () => {
-	for (const reason of ['dirty', 'revision', 'collision']) {
-		const { capture, old, edits } = project();
-		const state = await capture('project');
-		const incoming = archive([page('new'), page('home')]);
-		incoming.pages[1].meta.name = '改动标题';
-		if (reason === 'dirty') { old.isDirty = true; }
-		if (reason === 'revision') { old.version++; }
-		if (reason === 'collision') { workspace.fs.readDirectory = () => [['NEW.page.json', 1]]; }
-		await assert.rejects(state.save(incoming.design, planImport(state.pages, incoming.pages)), /先保存|设计已变更|标识被占用/);
-		assert.equal(edits.length, 0);
+test('导入碰到清单外文件时回滚已写的替换页、新页，保留同名文件', async t => {
+	const { capture, write, read, file } = await project(t);
+	await importPages(await capture(), [page('home')]);
+	const state = await capture();
+	const replacement = page('home');
+	replacement.meta.name = '改动标题';
+	write('pages/NEW.page.json', '本机文件');
+	await assert.rejects(importPages(state, [replacement, page('added'), page('new')]), /标识被占用/);
+	state.check();
+	assert.equal(read('pages/NEW.page.json'), '本机文件');
+	assert.equal(readdirSync(file('pages')).includes('added.page.json'), false);
+	assert.equal(readdirSync(file('')).some(item => item.startsWith('.save-')), false);
+});
+
+test('外部编辑或删除任一设计文件后，原快照不能保存、导入或撤销', async t => {
+	for (const name of ['application.json', 'project.json', 'pages/home.page.json']) {
+		const { capture, file, read, write } = await project(t);
+		await importPages(await capture(), [page('home')]);
+		const state = await capture();
+		const changed = read(name).replace('1', '2');
+		write(name, changed);
+		assert.throws(state.check, /设计已变更/);
+		await assert.rejects(importPages(state, [page('new')]), /设计已变更/);
+		await assert.rejects(state.restore(state, state.pages), /设计已变更/);
+		assert.equal(read(name), changed);
+		unlinkSync(file(name));
+		await assert.rejects(state.save(state.prepare(state.app)), /设计已变更/);
 	}
+});
+
+test('保存布局只允许修改当前页面组件；保留本地连接、行尾和再次添加的业务表布局', async t => {
+	const { capture, read, write } = await project(t, customerApp());
+	const layout = (await capture()).pages[0];
+	const name = 'pages/' + layout.meta.id + '.page.json';
+	layout.dataSources.push({ id: 'api', name: '本地连接', type: 'api', config: { url: 'local-only' } });
+	write(name, JSON.stringify(layout, null, 2).replaceAll('\n', '\r\n'));
+	const state = await capture();
+	const edited = structuredClone(layout);
+	edited.meta.name = '另一页面';
+	edited.components[0].title = '手工布局';
+	edited.dataSources = [];
+	await assert.rejects(state.savePage(page('unknown')), /没有该页面/);
+	await state.savePage(edited);
+	assert.doesNotMatch(read(name), /(?<!\r)\n/);
+	const after = await capture();
+	assert.deepEqual(after.pages[0].dataSources, layout.dataSources);
+	assert.equal(after.pages[0].meta.name, layout.meta.name);
+	assert.equal(after.pages[0].components[0].title, '手工布局');
+	await after.save(after.prepare(emptyApp()));
+	const blank = await capture();
+	await blank.save(blank.prepare(customerApp()));
+	assert.deepEqual((await capture()).pages, after.pages);
+});
+
+test('拒绝越界或大小写冲突的清单、标识不符的页面、链接文件和链接目录', async t => {
+	const { capture, file, read, write } = await project(t);
+	await importPages(await capture(), [page('home')]);
+	const manifest = JSON.parse(read('project.json'));
+	for (const pages of [['../home'], ['Home', 'home']]) {
+		write('project.json', JSON.stringify({ ...manifest, pages }));
+		await assert.rejects(capture(), /project.json/);
+	}
+	write('project.json', JSON.stringify(manifest));
+	const original = file('pages/home.page.json');
+	write('pages/home.page.json', JSON.stringify(page('other')));
+	await assert.rejects(capture(), /meta.id/);
+	renameSync(original, file('other'));
+	symlinkSync(file('other'), original, 'file');
+	await assert.rejects(capture(), /普通文件/);
+	renameSync(file('pages'), file('old-pages'));
+	symlinkSync(file('old-pages'), file('pages'), 'junction');
+	await assert.rejects(capture(), /设计目录/);
 });

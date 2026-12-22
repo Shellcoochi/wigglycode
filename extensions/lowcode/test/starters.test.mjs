@@ -4,11 +4,16 @@
  *--------------------------------------------------------------------------------------------*/
 
 import assert from 'node:assert/strict';
+import { mkdtempDisposableSync, readdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
-import { customerApp, renameField, tablePageId, validateApplication, visitPage } from '../out/application.js';
+import { customerApp, emptyApp, renameField, tablePageId, validateApplication, visitPage } from '../out/application.js';
+import { snapshot } from '../out/applicationProject.js';
+import { writeStarter } from '../out/start.js';
 import { exportDesign, materialize, parseDesignArchive } from '../out/forms.js';
 import { findNode } from '../out/pageModel.js';
-import { bindCollection, collectionBlock } from '../out/site.js';
+import { bindCollection, collectionBlock, portalTemplate } from '../out/site.js';
 import { contentStudio, expenseApproval, salesBoard, storefront } from '../out/starters.js';
 
 /** Check the actual artifacts handed to another workspace, including generated input bindings. */
@@ -127,4 +132,27 @@ test('商品橱窗不能绑定普通表，仍有橱窗或订单授权时不能�
 	assert.throws(() => validateApplication(app), /数据区块/);
 	app.site.pages[0] = bindCollection(home, 'collection-shop-products', 'cards', products);
 	assert.throws(() => validateApplication(app), /商品表/);
+});
+
+test('六种应用模板和空白应用都能创建、重开，已有目录不覆盖，工程标识独立', async t => {
+	const ids = new Set();
+	for (const app of [emptyApp(), { ...emptyApp(), site: portalTemplate() }, customerApp(), contentStudio(), salesBoard(), expenseApproval(), storefront()]) {
+		const folder = mkdtempDisposableSync(join(tmpdir(), 'studio-create-'));
+		t.after(() => folder.remove());
+		await writeStarter(folder.path, app);
+		const project = await snapshot(folder.path);
+		assert.deepEqual(project.app, app);
+		assert.deepEqual(project.pages, Object.values(materialize(app).forms));
+		assert.equal(ids.has(project.projectId), false);
+		ids.add(project.projectId);
+		await assert.rejects(writeStarter(folder.path, customerApp()), { code: 'EEXIST' });
+		project.check();
+	}
+});
+
+test('模板校验失败不会在所选目录创建空工程', async t => {
+	const folder = mkdtempDisposableSync(join(tmpdir(), 'studio-create-'));
+	t.after(() => folder.remove());
+	await assert.rejects(writeStarter(folder.path, { ...emptyApp(), name: '' }), /名称/);
+	assert.deepEqual(readdirSync(folder.path), []);
 });
