@@ -45,7 +45,8 @@
     "onCommand:wigglycode.lowcode.editWithAI",
     "onCommand:wigglycode.lowcode.openSource",
     "onCommand:wigglycode.lowcode.openApplication",
-    "onCustomEditor:wigglycode.lowcode.application"
+    "onCustomEditor:wigglycode.lowcode.application",
+    "workspaceContains:.lowcode/application.json"
   ],
   "capabilities": {
     "virtualWorkspaces": false,
@@ -448,7 +449,18 @@
         "contents": "[全栈应用设计](command:wigglycode.lowcode.openApplication)\n[新建页面](command:wigglycode.lowcode.newPage)",
         "when": "!isWeb && workspaceFolderCount > 0"
       }
-    ]
+    ],
+    "configuration": {
+      "title": "WigglyCode",
+      "properties": {
+        "wigglycode.lowcode.openApplicationOnStartup": {
+          "type": "boolean",
+          "default": false,
+          "scope": "window",
+          "description": "打开已有全栈工程时自动显示应用设计器。仅打开设计，不运行或部署应用。"
+        }
+      }
+    }
   },
   "scripts": {
     "compile": "gulp compile-extension:lowcode && npm run build-webview",

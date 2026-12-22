@@ -3,7 +3,7 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-
+import { existsSync } from 'node:fs';
 import * as vscode from 'vscode';
 import { applicationUri, initializeApplication } from './applicationProject';
 import { Delivery } from './delivery';
@@ -38,6 +38,16 @@ export function activate(context: vscode.ExtensionContext): void {
 			}
 		}, { webviewOptions: { retainContextWhenHidden: true } })
 	);
+
+	// A fresh profile can resolve a command-line JSON file before custom editors are registered.
+	// Dedicated design workspaces can opt into this explicit, read-only opening path.
+	if (vscode.workspace.workspaceFolders?.[0].uri.scheme === 'file'
+		&& vscode.workspace.getConfiguration('wigglycode.lowcode').get<boolean>('openApplicationOnStartup')) {
+		const uri = applicationUri(services.projects);
+		if (existsSync(uri.fsPath)) {
+			void vscode.commands.executeCommand('vscode.openWith', uri, viewType, { preview: false }).then(undefined, reportError);
+		}
+	}
 }
 
 export async function deactivate(): Promise<void> {
