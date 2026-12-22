@@ -3,12 +3,12 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-.workflow-panel .git-branch { mask-image: url("@vscode/codicons/src/icons/git-branch.svg"); }
-.workflow-panel .arrow-right { mask-image: url("@vscode/codicons/src/icons/arrow-right.svg"); }
-.workflow-panel .person { mask-image: url("@vscode/codicons/src/icons/person.svg"); }
-.workflow-panel .shield { mask-image: url("@vscode/codicons/src/icons/shield.svg"); }
-.workflow-panel .circle-large { mask-image: url("@vscode/codicons/src/icons/circle-large.svg"); }
-.workflow-panel .pass { mask-image: url("@vscode/codicons/src/icons/pass.svg"); }
+.workflow-panel .git-branch { mask-image: url("lucide-static/icons/git-branch.svg"); }
+.workflow-panel .arrow-right { mask-image: url("lucide-static/icons/arrow-right.svg"); }
+.workflow-panel .person { mask-image: url("lucide-static/icons/user-round.svg"); }
+.workflow-panel .shield { mask-image: url("lucide-static/icons/shield.svg"); }
+.workflow-panel .circle-large { mask-image: url("lucide-static/icons/circle.svg"); }
+.workflow-panel .pass { mask-image: url("lucide-static/icons/circle-check.svg"); }
 
 .studio .workflow-panel { container-type: inline-size; max-width: 920px; }
 .workflow-panel > .row select { max-width: min(240px, 60%); }

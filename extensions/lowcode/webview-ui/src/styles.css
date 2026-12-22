@@ -1,10 +1,10 @@
 @import "tailwindcss";
 
 @source "./index.tsx";
-@source "./components-view.tsx";
+@source "./studio/**/*.{ts,tsx}";
 @source "./components/**/*.{ts,tsx}";
 
-@custom-variant dark (&:is(.vscode-dark *));
+@custom-variant dark (&:is(.studio-dark *));
 
 @theme inline {
 	--color-background: var(--background);
@@ -33,24 +33,24 @@
 
 :root {
 	--radius: 0.5rem;
-	--background: var(--vscode-editor-background);
-	--foreground: var(--vscode-editor-foreground);
-	--card: var(--vscode-editor-background);
-	--card-foreground: var(--vscode-editor-foreground);
-	--popover: var(--vscode-menu-background);
-	--popover-foreground: var(--vscode-menu-foreground);
-	--primary: var(--vscode-button-background);
-	--primary-foreground: var(--vscode-button-foreground);
-	--secondary: var(--vscode-button-secondaryBackground);
-	--secondary-foreground: var(--vscode-button-secondaryForeground);
-	--muted: var(--vscode-sideBar-background);
-	--muted-foreground: var(--vscode-descriptionForeground);
-	--accent: var(--vscode-list-hoverBackground);
-	--accent-foreground: var(--vscode-list-hoverForeground);
-	--border: var(--vscode-widget-border);
-	--input: var(--vscode-input-background);
-	--ring: var(--vscode-focusBorder);
-	--destructive: var(--vscode-errorForeground);
+	--background: var(--studio-editor-background);
+	--foreground: var(--studio-editor-foreground);
+	--card: var(--studio-editor-background);
+	--card-foreground: var(--studio-editor-foreground);
+	--popover: var(--studio-menu-background);
+	--popover-foreground: var(--studio-menu-foreground);
+	--primary: var(--studio-button-background);
+	--primary-foreground: var(--studio-button-foreground);
+	--secondary: var(--studio-button-secondaryBackground);
+	--secondary-foreground: var(--studio-button-secondaryForeground);
+	--muted: var(--studio-sideBar-background);
+	--muted-foreground: var(--studio-descriptionForeground);
+	--accent: var(--studio-list-hoverBackground);
+	--accent-foreground: var(--studio-list-hoverForeground);
+	--border: var(--studio-widget-border);
+	--input: var(--studio-input-background);
+	--ring: var(--studio-focusBorder);
+	--destructive: var(--studio-errorForeground);
 }
 
 @layer base {
@@ -62,10 +62,10 @@
 		margin: 0;
 		padding: 0;
 		overflow: hidden;
-		color: var(--vscode-foreground);
-		background: var(--vscode-editor-background);
-		font-family: var(--vscode-font-family);
-		font-size: var(--vscode-font-size);
+		color: var(--studio-foreground);
+		background: var(--studio-editor-background);
+		font-family: var(--studio-font-family);
+		font-size: var(--studio-font-size);
 	}
 
 	* {
@@ -91,24 +91,24 @@
 }
 
 .custom-scrollbar::-webkit-scrollbar-thumb {
-	background: var(--vscode-scrollbarSlider-background);
+	background: var(--studio-scrollbarSlider-background);
 	border-radius: 999px;
 }
 
 .custom-scrollbar::-webkit-scrollbar-thumb:hover {
-	background: var(--vscode-scrollbarSlider-hoverBackground);
+	background: var(--studio-scrollbarSlider-hoverBackground);
 }
 
 
-/* Reuse the workbench SVGs. Only the six icons used by the two Webviews are bundled. */
+/* Embed the SVG masks so offline designs need no icon font. */
 .material-icon {
 	display: inline-block;
 	background-color: currentColor;
 	mask: center / contain no-repeat;
 }
-.material-icon.check { mask-image: url("@vscode/codicons/src/icons/check.svg"); }
-.material-icon.chevron-down { mask-image: url("@vscode/codicons/src/icons/chevron-down.svg"); }
-.material-icon.chevron-up { mask-image: url("@vscode/codicons/src/icons/chevron-up.svg"); }
-.material-icon.chevron-right { mask-image: url("@vscode/codicons/src/icons/chevron-right.svg"); }
-.material-icon.extensions { mask-image: url("@vscode/codicons/src/icons/extensions.svg"); }
-.material-icon.gripper { mask-image: url("@vscode/codicons/src/icons/gripper.svg"); }
+.material-icon.check { mask-image: url("lucide-static/icons/check.svg"); }
+.material-icon.chevron-down { mask-image: url("lucide-static/icons/chevron-down.svg"); }
+.material-icon.chevron-up { mask-image: url("lucide-static/icons/chevron-up.svg"); }
+.material-icon.chevron-right { mask-image: url("lucide-static/icons/chevron-right.svg"); }
+.material-icon.extensions { mask-image: url("lucide-static/icons/blocks.svg"); }
+.material-icon.gripper { mask-image: url("lucide-static/icons/grip-vertical.svg"); }

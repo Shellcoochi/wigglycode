@@ -101,7 +101,7 @@ function matches(row: Row, filters: URLSearchParams) {
 
 /**
  * Designer interaction stays in memory, including foreign-key lookups and mutations.
- * A new design or preview session discards these records. Server hooks never run in the Webview.
+ * A new design or preview session discards these records. Server hooks never run in the designer.
  */
 export function previewRecords(app: Application): Records {
 	const tables = new Map(app.tables.map(table => [table.id, sampleRows(table)]));

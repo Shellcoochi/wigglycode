@@ -3,19 +3,19 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-.studio .material-icon.window { mask-image: url("@vscode/codicons/src/icons/window.svg"); }
-.studio .material-icon.device-mobile { mask-image: url("@vscode/codicons/src/icons/device-mobile.svg"); }
-.studio .material-icon.layout-sidebar-left { mask-image: url("@vscode/codicons/src/icons/layout-sidebar-left.svg"); }
-.studio .material-icon.globe { mask-image: url("@vscode/codicons/src/icons/globe.svg"); }
-.studio .material-icon.note { mask-image: url("@vscode/codicons/src/icons/note.svg"); }
-.studio .material-icon.symbol-file { mask-image: url("@vscode/codicons/src/icons/symbol-file.svg"); }
-.studio .material-icon.search { mask-image: url("@vscode/codicons/src/icons/search.svg"); }
-.studio .material-icon.home { mask-image: url("@vscode/codicons/src/icons/home.svg"); }
-.studio .material-icon.browser { mask-image: url("@vscode/codicons/src/icons/browser.svg"); }
-.studio .material-icon.dashboard { mask-image: url("@vscode/codicons/src/icons/dashboard.svg"); }
-.studio .material-icon.package { mask-image: url("@vscode/codicons/src/icons/package.svg"); }
-.studio .material-icon.shield-compact { mask-image: url("@vscode/codicons/src/icons/shield-compact.svg"); }
-.studio .material-icon.layers { mask-image: url("@vscode/codicons/src/icons/layers.svg"); }
+.studio .material-icon.window { mask-image: url("lucide-static/icons/monitor.svg"); }
+.studio .material-icon.device-mobile { mask-image: url("lucide-static/icons/smartphone.svg"); }
+.studio .material-icon.layout-sidebar-left { mask-image: url("lucide-static/icons/panel-left.svg"); }
+.studio .material-icon.globe { mask-image: url("lucide-static/icons/globe.svg"); }
+.studio .material-icon.note { mask-image: url("lucide-static/icons/notebook.svg"); }
+.studio .material-icon.symbol-file { mask-image: url("lucide-static/icons/file.svg"); }
+.studio .material-icon.search { mask-image: url("lucide-static/icons/search.svg"); }
+.studio .material-icon.home { mask-image: url("lucide-static/icons/house.svg"); }
+.studio .material-icon.browser { mask-image: url("lucide-static/icons/panels-top-left.svg"); }
+.studio .material-icon.dashboard { mask-image: url("lucide-static/icons/gauge.svg"); }
+.studio .material-icon.package { mask-image: url("lucide-static/icons/package.svg"); }
+.studio .material-icon.shield-compact { mask-image: url("lucide-static/icons/shield-check.svg"); }
+.studio .material-icon.layers { mask-image: url("lucide-static/icons/layers.svg"); }
 
 /* Design controls live outside the application document. Keep chrome quiet around the canvas. */
 .studio.workbench { --rail: clamp(170px, 15vw, 215px); --props: clamp(262px, 21vw, 312px); }
@@ -39,7 +39,7 @@
 	gap: 5px;
 }
 .work-actions { margin-left: auto; }
-.work-actions .sparkle { color: var(--vscode-charts-purple); }
+.work-actions .sparkle { color: var(--studio-charts-purple); }
 .work-actions button:last-child { padding-inline: 14px; }
 .studio.workbench footer.status { min-height: 26px; padding-block: 3px; color: var(--quiet); }
 .studio.workbench footer.status small { font-size: 11px; }

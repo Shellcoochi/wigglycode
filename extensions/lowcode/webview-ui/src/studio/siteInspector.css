@@ -3,17 +3,17 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-.site-inspector .arrow-left { mask-image: url("@vscode/codicons/src/icons/arrow-left.svg"); }
-.site-inspector .arrow-up { mask-image: url("@vscode/codicons/src/icons/arrow-up.svg"); }
-.site-inspector .arrow-down { mask-image: url("@vscode/codicons/src/icons/arrow-down.svg"); }
-.site-inspector .copy { mask-image: url("@vscode/codicons/src/icons/copy.svg"); }
-.site-inspector .text-size { mask-image: url("@vscode/codicons/src/icons/text-size.svg"); }
-.site-inspector .preview { mask-image: url("@vscode/codicons/src/icons/preview.svg"); }
-.site-inspector .file-media { mask-image: url("@vscode/codicons/src/icons/file-media.svg"); }
-.site-inspector .list-flat { mask-image: url("@vscode/codicons/src/icons/list-flat.svg"); }
-.site-inspector .layers { mask-image: url("@vscode/codicons/src/icons/layers.svg"); }
-.site-inspector .graph { mask-image: url("@vscode/codicons/src/icons/graph.svg"); }
-.site-inspector .dashboard { mask-image: url("@vscode/codicons/src/icons/dashboard.svg"); }
+.site-inspector .arrow-left { mask-image: url("lucide-static/icons/arrow-left.svg"); }
+.site-inspector .arrow-up { mask-image: url("lucide-static/icons/arrow-up.svg"); }
+.site-inspector .arrow-down { mask-image: url("lucide-static/icons/arrow-down.svg"); }
+.site-inspector .copy { mask-image: url("lucide-static/icons/copy.svg"); }
+.site-inspector .text-size { mask-image: url("lucide-static/icons/type.svg"); }
+.site-inspector .preview { mask-image: url("lucide-static/icons/eye.svg"); }
+.site-inspector .file-media { mask-image: url("lucide-static/icons/image.svg"); }
+.site-inspector .list-flat { mask-image: url("lucide-static/icons/list.svg"); }
+.site-inspector .layers { mask-image: url("lucide-static/icons/layers.svg"); }
+.site-inspector .graph { mask-image: url("lucide-static/icons/chart-no-axes-combined.svg"); }
+.site-inspector .dashboard { mask-image: url("lucide-static/icons/gauge.svg"); }
 
 .studio .site-inspector { font-size: 12px; }
 .studio .site-inspector section { display: grid; gap: 12px; padding: 16px; }

@@ -3,38 +3,38 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-.material-icon.database { mask-image: url("@vscode/codicons/src/icons/database.svg"); }
-.material-icon.server { mask-image: url("@vscode/codicons/src/icons/server.svg"); }
-.material-icon.layout { mask-image: url("@vscode/codicons/src/icons/layout.svg"); }
-.material-icon.rocket { mask-image: url("@vscode/codicons/src/icons/rocket.svg"); }
-.material-icon.play { mask-image: url("@vscode/codicons/src/icons/play.svg"); }
-.material-icon.debug-stop { mask-image: url("@vscode/codicons/src/icons/debug-stop.svg"); }
-.material-icon.code { mask-image: url("@vscode/codicons/src/icons/code.svg"); }
-.material-icon.cloud-upload { mask-image: url("@vscode/codicons/src/icons/cloud-upload.svg"); }
-.material-icon.settings-gear { mask-image: url("@vscode/codicons/src/icons/settings-gear.svg"); }
-.material-icon.history { mask-image: url("@vscode/codicons/src/icons/history.svg"); }
-.material-icon.folder-opened { mask-image: url("@vscode/codicons/src/icons/folder-opened.svg"); }
-.material-icon.export { mask-image: url("@vscode/codicons/src/icons/export.svg"); }
-.material-icon.sparkle { mask-image: url("@vscode/codicons/src/icons/sparkle.svg"); }
-.material-icon.open-preview { mask-image: url("@vscode/codicons/src/icons/open-preview.svg"); }
-.material-icon.circuit-board { mask-image: url("@vscode/codicons/src/icons/circuit-board.svg"); }
-.material-icon.edit { mask-image: url("@vscode/codicons/src/icons/edit.svg"); }
-.material-icon.undo { mask-image: url("@vscode/codicons/src/icons/redo.svg"); transform: scaleX(-1); }
-.material-icon.redo { mask-image: url("@vscode/codicons/src/icons/redo.svg"); }
-.material-icon.save { mask-image: url("@vscode/codicons/src/icons/save.svg"); }
-.material-icon.list-ordered { mask-image: url("@vscode/codicons/src/icons/list-ordered.svg"); }
-.material-icon.close { mask-image: url("@vscode/codicons/src/icons/close.svg"); }
-.material-icon.add { mask-image: url("@vscode/codicons/src/icons/add.svg"); }
-.material-icon.new-file { mask-image: url("@vscode/codicons/src/icons/new-file.svg"); }
-.material-icon.table { mask-image: url("@vscode/codicons/src/icons/table.svg"); }
-.material-icon.key { mask-image: url("@vscode/codicons/src/icons/key.svg"); }
-.material-icon.link { mask-image: url("@vscode/codicons/src/icons/link.svg"); }
-.material-icon.trash { mask-image: url("@vscode/codicons/src/icons/trash.svg"); }
+.material-icon.database { mask-image: url("lucide-static/icons/database.svg"); }
+.material-icon.server { mask-image: url("lucide-static/icons/server.svg"); }
+.material-icon.layout { mask-image: url("lucide-static/icons/panels-left-bottom.svg"); }
+.material-icon.rocket { mask-image: url("lucide-static/icons/rocket.svg"); }
+.material-icon.play { mask-image: url("lucide-static/icons/play.svg"); }
+.material-icon.debug-stop { mask-image: url("lucide-static/icons/square.svg"); }
+.material-icon.code { mask-image: url("lucide-static/icons/code.svg"); }
+.material-icon.cloud-upload { mask-image: url("lucide-static/icons/cloud-upload.svg"); }
+.material-icon.settings-gear { mask-image: url("lucide-static/icons/settings.svg"); }
+.material-icon.history { mask-image: url("lucide-static/icons/history.svg"); }
+.material-icon.folder-opened { mask-image: url("lucide-static/icons/folder-open.svg"); }
+.material-icon.export { mask-image: url("lucide-static/icons/download.svg"); }
+.material-icon.sparkle { mask-image: url("lucide-static/icons/sparkles.svg"); }
+.material-icon.open-preview { mask-image: url("lucide-static/icons/external-link.svg"); }
+.material-icon.circuit-board { mask-image: url("lucide-static/icons/circuit-board.svg"); }
+.material-icon.edit { mask-image: url("lucide-static/icons/pencil.svg"); }
+.material-icon.undo { mask-image: url("lucide-static/icons/redo-2.svg"); transform: scaleX(-1); }
+.material-icon.redo { mask-image: url("lucide-static/icons/redo-2.svg"); }
+.material-icon.save { mask-image: url("lucide-static/icons/save.svg"); }
+.material-icon.list-ordered { mask-image: url("lucide-static/icons/list-ordered.svg"); }
+.material-icon.close { mask-image: url("lucide-static/icons/x.svg"); }
+.material-icon.add { mask-image: url("lucide-static/icons/plus.svg"); }
+.material-icon.new-file { mask-image: url("lucide-static/icons/file-plus.svg"); }
+.material-icon.table { mask-image: url("lucide-static/icons/table.svg"); }
+.material-icon.key { mask-image: url("lucide-static/icons/key.svg"); }
+.material-icon.link { mask-image: url("lucide-static/icons/link.svg"); }
+.material-icon.trash { mask-image: url("lucide-static/icons/trash.svg"); }
 
 .studio {
-	--line: var(--vscode-panel-border, color-mix(in srgb, var(--foreground) 18%, transparent));
-	--quiet: var(--vscode-descriptionForeground);
-	--link: var(--vscode-textLink-foreground);
+	--line: var(--studio-panel-border, color-mix(in srgb, var(--foreground) 18%, transparent));
+	--quiet: var(--studio-descriptionForeground);
+	--link: var(--studio-textLink-foreground);
 	--tint: color-mix(in srgb, var(--link) 10%, var(--background));
 	--surface: color-mix(in srgb, var(--foreground) 4%, var(--background));
 	--border: var(--line);
@@ -54,16 +54,16 @@
 .studio :is(h2, h3, p, small, code, label, pre, aside) { overflow-wrap: anywhere; }
 .studio :is(small, p, code) { color: var(--quiet); }
 .studio small { font-size: 12px; }
-.studio :is(code, pre, textarea) { font-family: var(--vscode-editor-font-family); font-size: 12px; }
+.studio :is(code, pre, textarea) { font-family: var(--studio-editor-font-family); font-size: 12px; }
 .studio pre { white-space: pre-wrap; margin-top: 8px; user-select: text; }
 .studio ol { list-style: decimal; padding-left: 20px; }
 .studio :is(button, select, summary, input[type="checkbox"]) { cursor: pointer; }
 .studio button:disabled { opacity: .5; cursor: default; }
 .studio :focus-visible { outline: 1px solid var(--ring); outline-offset: 1px; }
 .studio :is(select, input:not([type="checkbox"]), textarea) {
-	color: var(--vscode-input-foreground);
+	color: var(--studio-input-foreground);
 	background: var(--input);
-	border: 1px solid var(--vscode-input-border, var(--line));
+	border: 1px solid var(--studio-input-border, var(--line));
 	border-radius: 4px;
 	min-height: 30px;
 	padding: 4px 8px;
@@ -96,7 +96,7 @@
 .studio main { flex: 1; min-height: 225px; overflow: auto; }
 .studio footer.status { min-height: 32px; border-top: 1px solid var(--line); padding: 4px 16px; font-size: 12px; }
 .studio footer.status > span:first-child { max-width: min(100%, 65ch); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.studio .error, .studio .issue { color: var(--vscode-errorForeground); }
+.studio .error, .studio .issue { color: var(--studio-errorForeground); }
 .studio .busy, .studio summary { color: var(--link); }
 .studio .issue { padding: 4px 18px 12px; }
 
@@ -151,7 +151,7 @@
 .studio .sheet .material-icon, .studio .relation { color: var(--link); }
 .studio .db-row { border-top: 1px solid var(--line); font-size: 12px; }
 .studio .db-row.system { color: var(--quiet); }
-.studio .db-row b { color: var(--vscode-errorForeground); }
+.studio .db-row b { color: var(--studio-errorForeground); }
 .studio .db-row em { font-size: 11px; font-style: normal; color: var(--link); flex: none; }
 .studio .inspector { padding: 16px; overflow-y: auto; border-left: 1px solid var(--line); }
 .studio .inspector code { display: block; }
@@ -167,7 +167,7 @@
 .studio .flow { display: grid; grid-template-columns: 1fr auto 1fr auto 1fr; align-items: center; gap: 8px; }
 .studio .flow aside { align-self: stretch; background: var(--tint); }
 .studio .flow h3 { color: var(--link); }
-.studio .reject { border-left: 2px solid var(--vscode-editorWarning-foreground); padding-left: 12px; overflow-wrap: anywhere; }
+.studio .reject { border-left: 2px solid var(--studio-editorWarning-foreground); padding-left: 12px; overflow-wrap: anywhere; }
 .studio .binding-grid, .studio .pair { display: grid; gap: 16px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .studio [aria-pressed] { font-size: 12px; padding: 4px 8px; border-radius: 4px; }
 .studio [aria-pressed]:hover { background: var(--accent); }

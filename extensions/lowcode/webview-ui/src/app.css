@@ -30,9 +30,9 @@
 	--popover-foreground: var(--color-foreground);
 	--border: var(--color-border);
 	--radius: 10px;
-	--vscode-textLink-foreground: var(--color-primary);
-	--vscode-testing-iconPassed: #16815a;
-	--vscode-editorWarning-foreground: #b36300;
+	--studio-textLink-foreground: var(--color-primary);
+	--studio-testing-iconPassed: #16815a;
+	--studio-editorWarning-foreground: #b36300;
 	font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
 	color: var(--color-foreground);
 	background: #f5f7f9;
@@ -49,14 +49,14 @@ h3 { font-size: 16px; font-weight: 600; }
 small, .muted { color: #6c7981; font-weight: 400; }
 small { font-size: 13px; }
 .material-icon { display: inline-block; width: 17px; height: 17px; flex-shrink: 0; background: currentColor; mask: center / contain no-repeat; }
-.material-icon.layers { mask-image: url("@vscode/codicons/src/icons/layers.svg"); }
-.material-icon.table { mask-image: url("@vscode/codicons/src/icons/table.svg"); }
-.material-icon.note { mask-image: url("@vscode/codicons/src/icons/note.svg"); }
-.material-icon.add { mask-image: url("@vscode/codicons/src/icons/add.svg"); }
-.material-icon.edit { mask-image: url("@vscode/codicons/src/icons/edit.svg"); }
-.material-icon.close { mask-image: url("@vscode/codicons/src/icons/close.svg"); }
-.material-icon.search { mask-image: url("@vscode/codicons/src/icons/search.svg"); }
-.material-icon.refresh { mask-image: url("@vscode/codicons/src/icons/refresh.svg"); }
+.material-icon.layers { mask-image: url("lucide-static/icons/layers.svg"); }
+.material-icon.table { mask-image: url("lucide-static/icons/table.svg"); }
+.material-icon.note { mask-image: url("lucide-static/icons/notebook.svg"); }
+.material-icon.add { mask-image: url("lucide-static/icons/plus.svg"); }
+.material-icon.edit { mask-image: url("lucide-static/icons/pencil.svg"); }
+.material-icon.close { mask-image: url("lucide-static/icons/x.svg"); }
+.material-icon.search { mask-image: url("lucide-static/icons/search.svg"); }
+.material-icon.refresh { mask-image: url("lucide-static/icons/refresh-cw.svg"); }
 
 .entry {
 	display: grid;
@@ -291,7 +291,7 @@ dt { color: #67757e; }
 .site {
 	--color-primary: var(--site-accent);
 	--color-ring: var(--site-accent);
-	--vscode-textLink-foreground: var(--site-accent);
+	--studio-textLink-foreground: var(--site-accent);
 	display: flex;
 	flex-direction: column;
 	min-height: 100dvh;

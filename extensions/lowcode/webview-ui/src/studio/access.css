@@ -3,13 +3,13 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-.access-panel .shield { mask-image: url("@vscode/codicons/src/icons/shield.svg"); }
-.access-panel .person { mask-image: url("@vscode/codicons/src/icons/person.svg"); }
-.access-panel .organization { mask-image: url("@vscode/codicons/src/icons/organization.svg"); }
-.access-panel .lock { mask-image: url("@vscode/codicons/src/icons/lock.svg"); }
-.access-panel .unlock { mask-image: url("@vscode/codicons/src/icons/unlock.svg"); }
-.access-panel .check-all { mask-image: url("@vscode/codicons/src/icons/check-all.svg"); }
-.access-panel .copy { mask-image: url("@vscode/codicons/src/icons/copy.svg"); }
+.access-panel .shield { mask-image: url("lucide-static/icons/shield.svg"); }
+.access-panel .person { mask-image: url("lucide-static/icons/user-round.svg"); }
+.access-panel .organization { mask-image: url("lucide-static/icons/network.svg"); }
+.access-panel .lock { mask-image: url("lucide-static/icons/lock.svg"); }
+.access-panel .unlock { mask-image: url("lucide-static/icons/lock-open.svg"); }
+.access-panel .check-all { mask-image: url("lucide-static/icons/check-check.svg"); }
+.access-panel .copy { mask-image: url("lucide-static/icons/copy.svg"); }
 
 .studio .access-panel { container-type: inline-size; max-width: 1080px; margin: 0 auto; padding: clamp(16px, 3vw, 36px); }
 .studio .access-start { max-width: 640px; padding-top: 12vh; align-items: start; }
@@ -36,7 +36,7 @@
 	border-radius: 5px;
 	padding: 8px 12px;
 }
-.access-list button:hover { background: var(--vscode-list-hoverBackground); }
+.access-list button:hover { background: var(--studio-list-hoverBackground); }
 .access-list button[aria-pressed="true"] { color: var(--link); background: var(--tint); font-weight: 600; }
 .access-detail h3 { overflow-wrap: anywhere; }
 .access-matrix { overflow: auto; border: 1px solid var(--line); border-radius: 6px; }

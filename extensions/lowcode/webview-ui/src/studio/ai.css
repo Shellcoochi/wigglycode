@@ -3,13 +3,13 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-.material-icon.info { mask-image: url("@vscode/codicons/src/icons/info.svg"); }
+.material-icon.info { mask-image: url("lucide-static/icons/info.svg"); }
 
 .studio dialog:has(.ai-instruction) { width: min(560px, 94vw); }
 .studio .ai-context strong { overflow-wrap: anywhere; }
 .studio .ai-context > .material-icon, .studio .ai-preview .info { color: var(--link); }
 .studio .ai-instruction textarea {
-	font-family: var(--vscode-font-family);
+	font-family: var(--studio-font-family);
 	padding: 12px;
 	line-height: 1.65;
 	min-height: 100px;
@@ -22,7 +22,7 @@
 .studio .ai-preview li { overflow-wrap: anywhere; }
 .studio .ai-preview ul li { display: flex; align-items: start; gap: 8px; }
 .studio .ai-preview .material-icon { margin-top: 2px; }
-.studio .ai-preview .check { color: var(--vscode-testing-iconPassed, var(--link)); }
+.studio .ai-preview .check { color: var(--studio-testing-iconPassed, var(--link)); }
 .studio .ai-preview details { padding-bottom: 12px; border-bottom: 1px solid var(--line); }
 .studio .ai-preview ol { margin-top: 8px; color: var(--quiet); }
 .studio .ai-preview section { border: 1px solid var(--line); border-radius: 5px; overflow: hidden; }
@@ -40,5 +40,5 @@
 .studio .ai-preview :is(ins, del) { display: block; text-decoration: none; padding-left: 20px; position: relative; }
 .studio .ai-preview :is(ins, del)::before { position: absolute; left: 0; font-weight: 600; }
 .studio .ai-preview del { color: var(--quiet); }
-.studio .ai-preview del::before { content: "−"; color: var(--vscode-gitDecoration-deletedResourceForeground, var(--quiet)); }
-.studio .ai-preview ins::before { content: "+"; color: var(--vscode-gitDecoration-addedResourceForeground, var(--link)); }
+.studio .ai-preview del::before { content: "−"; color: var(--studio-gitDecoration-deletedResourceForeground, var(--quiet)); }
+.studio .ai-preview ins::before { content: "+"; color: var(--studio-gitDecoration-addedResourceForeground, var(--link)); }

@@ -3,14 +3,14 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-.studio .deployment .refresh { mask-image: url("@vscode/codicons/src/icons/refresh.svg"); }
+.studio .deployment .refresh { mask-image: url("lucide-static/icons/refresh-cw.svg"); }
 
 .studio .stack.local-development, .studio .stack.deployment { gap: 12px; }
 .studio .local-development small { overflow-wrap: anywhere; }
 .studio .service-state { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--quiet); }
 .studio .service-state::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
-.studio .service-state[data-state="running"] { color: var(--vscode-testing-iconPassed, var(--link)); }
-.studio .service-state[data-state="unhealthy"] { color: var(--vscode-errorForeground); }
+.studio .service-state[data-state="running"] { color: var(--studio-testing-iconPassed, var(--link)); }
+.studio .service-state[data-state="unhealthy"] { color: var(--studio-errorForeground); }
 .studio .destination { color: var(--quiet); }
 .studio .destination code, .studio .release-info code { color: var(--foreground); user-select: text; overflow-wrap: anywhere; }
 .studio .destination code { max-width: 100%; }

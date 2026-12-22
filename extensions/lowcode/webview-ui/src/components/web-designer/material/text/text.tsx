@@ -41,10 +41,10 @@ const textVariants = cva("w-fit max-w-full h-fit break-words", {
     color: {
       default: "text-foreground",
       muted: "text-muted-foreground",
-      primary: "text-[var(--vscode-textLink-foreground)]",
+      primary: "text-[var(--studio-textLink-foreground)]",
       secondary: "text-muted-foreground",
-      success: "text-[var(--vscode-testing-iconPassed)]",
-      warning: "text-[var(--vscode-editorWarning-foreground)]",
+      success: "text-[var(--studio-testing-iconPassed)]",
+      warning: "text-[var(--studio-editorWarning-foreground)]",
       danger: "text-destructive",
     },
     // 文本装饰
