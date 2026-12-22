@@ -129,12 +129,6 @@ const contentPatternToSearchConfiguration = (pattern: ITextQuery, includes: stri
 		useExcludeSettingsAndIgnoreFiles: (pattern?.userDisabledExcludesAndIgnoreFiles === undefined ? true : !pattern.userDisabledExcludesAndIgnoreFiles),
 		contextLines,
 		onlyOpenEditors: !!pattern.onlyOpenEditors,
-		notebookSearchConfig: {
-			includeMarkupInput: !!pattern.contentPattern.notebookInfo?.isInNotebookMarkdownInput,
-			includeMarkupPreview: !!pattern.contentPattern.notebookInfo?.isInNotebookMarkdownPreview,
-			includeCodeInput: !!pattern.contentPattern.notebookInfo?.isInNotebookCellInput,
-			includeOutput: !!pattern.contentPattern.notebookInfo?.isInNotebookCellOutput,
-		}
 	};
 };
 
@@ -175,12 +169,6 @@ export const defaultSearchConfig = (): SearchConfiguration => ({
 	contextLines: 0,
 	showIncludesExcludes: false,
 	onlyOpenEditors: false,
-	notebookSearchConfig: {
-		includeMarkupInput: true,
-		includeMarkupPreview: false,
-		includeCodeInput: true,
-		includeOutput: true,
-	}
 });
 
 export const extractSearchQueryFromLines = (lines: string[]): SearchConfiguration => {
