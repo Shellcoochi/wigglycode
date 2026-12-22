@@ -1,3 +1,8 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
 import { Switch as Com } from "./switch";
 
 const asset = {
@@ -26,16 +31,6 @@ const asset = {
           name: "SwitchSetter",
           props: {
             placeholder: "是否禁用",
-          },
-        },
-      },
-      {
-        name: "onCheckedChange",
-        title: "状态变化回调",
-        setter: {
-          name: "StringSetter",
-          props: {
-            placeholder: "onChange handler",
           },
         },
       },

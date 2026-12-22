@@ -4,7 +4,6 @@ import * as CollapsiblePrimitive from "@radix-ui/react-collapsible";
 import { FC, ReactNode, useState } from "react";
 import { Button } from "./button";
 import { cn } from "@/lib/utils";
-import { IconChevronDown, IconChevronRight } from "@tabler/icons-react";
 
 function CollapsibleRoot({
   ...props
@@ -65,7 +64,7 @@ const Collapsible: FC<CollapsibleProps> = ({
               size="icon-xs"
               className="text-primary hover:text-primary/90"
             >
-              {open ? <IconChevronDown /> : <IconChevronRight />}
+              {open ? <span aria-hidden="true" className="material-icon chevron-down size-4" /> : <span aria-hidden="true" className="material-icon chevron-right size-4" />}
             </Button>
           )}
         </CollapsibleTrigger>

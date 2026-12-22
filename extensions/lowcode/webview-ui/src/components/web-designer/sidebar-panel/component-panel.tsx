@@ -1,31 +1,26 @@
-"use client";
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
 
-import React, { ReactNode, useEffect, useRef } from "react";
-import { useDrag } from "react-dnd";
-import { ComponentTemplate } from "../types";
+import type { ComponentTemplate } from "../types";
+import materials, { nativeComponentDragMimeType } from "../material";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../../ui/tabs";
 import Collapsible from "../../ui/collapsible";
 import { cn } from "@/lib/utils";
-import {
-  IconPuzzleFilled,
-  IconGripVertical,
-} from "@tabler/icons-react";
 
-/* ================= Panel ================= */
-
+/** Use native drag events to transfer a material across the Webview boundary. */
 const ComponentPanel: React.FC<{
-  templates: any[];
-  onDragStart?: (template: ComponentTemplate) => void;
-  onInsert?: (template: ComponentTemplate) => void;
-  nativeDragMimeType?: string;
-}> = ({ templates, onDragStart, onInsert, nativeDragMimeType }) => {
+  onInsert: (template: ComponentTemplate) => void;
+}> = ({ onInsert }) => {
+  const templates = materials.categories;
   return (
     <div className="w-full h-full min-w-0 bg-background flex flex-col">
       {/* Header */}
       <div className="p-4 border-b border-border bg-muted/30">
         <h3 className="text-sm font-semibold text-foreground">组件库</h3>
         <p className="mt-1 text-xs text-muted-foreground">
-          拖拽组件到画布
+          拖到画布或双击插入
         </p>
       </div>
 
@@ -56,7 +51,7 @@ const ComponentPanel: React.FC<{
               value={template.type}
               className="mt-3 space-y-3"
             >
-              {template.children.map((group: any) => (
+              {template.children.map(group => (
                 <Collapsible
                   key={group.type}
                   defaultValue
@@ -68,7 +63,7 @@ const ComponentPanel: React.FC<{
                         "gap-x-2 gap-y-1.5"
                       )}
                     >
-                      {group.children.flatMap((com: any) =>
+                      {group.children.flatMap(com =>
                         com.snippet.snippets.map(
                           (snippet: ComponentTemplate) => (
                             <DraggableComponentItem
@@ -80,11 +75,7 @@ const ComponentPanel: React.FC<{
                                   ? snippet.title
                                   : undefined
                               }
-                              onDragStart={() =>
-                                onDragStart?.(snippet)
-                              }
-                              onInsert={() => onInsert?.(snippet)}
-                              nativeDragMimeType={nativeDragMimeType}
+                              onInsert={() => onInsert(snippet)}
                             />
                           )
                         )
@@ -105,7 +96,7 @@ const ComponentPanel: React.FC<{
                     <span>{group.title}</span>
                     <span className="text-[10px]">
                       {group.children.reduce(
-                        (acc: number, com: any) =>
+                        (acc, com) =>
                           acc + com.snippet.snippets.length,
                         0
                       )}
@@ -127,57 +118,40 @@ const DraggableComponentItem: React.FC<{
   template: ComponentTemplate;
   title: string;
   subtitle?: string;
-  onDragStart?: () => void;
-  onInsert?: () => void;
-  nativeDragMimeType?: string;
-}> = ({ template, title, subtitle, onDragStart, onInsert, nativeDragMimeType }) => {
-  const ref = useRef<HTMLDivElement>(null);
-
-  const [{ isDragging }, drag] = useDrag({
-    type: "component-panel-item",
-    item: () => {
-      onDragStart?.();
-      return { id: template.id, source: "panel" as const };
-    },
-    collect: (monitor) => ({
-      isDragging: monitor.isDragging(),
-    }),
-  });
-
-  useEffect(() => {
-    if (ref.current) drag(ref.current);
-  }, [drag]);
-
+  onInsert: () => void;
+}> = ({ template, title, subtitle, onInsert }) => {
   return (
-    <div
-      ref={ref}
+    <button
+      type="button"
       draggable
-      onDragStart={(event) => {
-        if (nativeDragMimeType) {
-          const payload = JSON.stringify({ snippetId: template.id });
-          event.dataTransfer.effectAllowed = "copy";
-          event.dataTransfer.setData(nativeDragMimeType, payload);
-          event.dataTransfer.setData("text/plain", payload);
-        }
+      onDragStart={event => {
+        const payload = JSON.stringify({ snippetId: template.id });
+        event.dataTransfer.effectAllowed = "copy";
+        event.dataTransfer.setData(nativeComponentDragMimeType, payload);
+        event.dataTransfer.setData("text/plain", payload);
       }}
       onDoubleClick={onInsert}
+      onClick={event => {
+        if (event.detail === 0) {
+          onInsert();
+        }
+      }}
       className={cn(
         "group flex items-center gap-1.5",
         "px-2 py-1.5 rounded-md",
         "bg-background",
         "cursor-move transition-colors",
-        // 分隔感（不是实线）
         "ring-1 ring-border/30",
         "hover:bg-accent/50 hover:ring-border/50",
-        isDragging && "opacity-50"
+        "text-left active:opacity-50"
       )}
     >
       {/* Drag Handle */}
-      <IconGripVertical className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+      <span aria-hidden="true" className="material-icon gripper h-3.5 w-3.5 text-muted-foreground shrink-0" />
 
       {/* Icon */}
       <div className="flex items-center justify-center h-6 w-6 rounded bg-muted text-muted-foreground shrink-0">
-        <IconPuzzleFilled className="h-3.5 w-3.5" />
+        <span aria-hidden="true" className="material-icon extensions h-3.5 w-3.5" />
       </div>
 
       {/* Text */}
@@ -191,14 +165,8 @@ const DraggableComponentItem: React.FC<{
           </div>
         )}
       </div>
-    </div>
+    </button>
   );
-};
-
-/* ================= Icon ================= */
-
-const getComponentIcon = (_template: ComponentTemplate): ReactNode => {
-  return <IconPuzzleFilled className="h-4 w-4" />;
 };
 
 export default ComponentPanel;

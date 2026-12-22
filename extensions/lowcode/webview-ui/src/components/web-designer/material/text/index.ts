@@ -1,3 +1,8 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
 import { Text as Com } from "./text";
 
 const asset = {
@@ -81,7 +86,7 @@ const asset = {
         name: "align",
         title: "文本对齐",
         setter: {
-          name: "RadioGroupSetter",
+          name: "SelectSetter",
           props: {
             options: [
               { label: "左对齐", value: "left" },

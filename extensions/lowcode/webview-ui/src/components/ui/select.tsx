@@ -4,7 +4,6 @@ import * as React from "react"
 import * as SelectPrimitive from "@radix-ui/react-select"
 
 import { cn } from "@/lib/utils"
-import { IconCheck, IconChevronDown,IconChevronUp } from "@tabler/icons-react"
 
 function Select({
   ...props
@@ -44,7 +43,7 @@ function SelectTrigger({
     >
       {children}
       <SelectPrimitive.Icon asChild>
-        <IconChevronDown className="size-4 opacity-50" />
+        <span aria-hidden="true" className="material-icon chevron-down size-4 opacity-50" />
       </SelectPrimitive.Icon>
     </SelectPrimitive.Trigger>
   )
@@ -116,7 +115,7 @@ function SelectItem({
     >
       <span className="absolute right-2 flex size-3.5 items-center justify-center">
         <SelectPrimitive.ItemIndicator>
-          <IconCheck className="size-4" />
+          <span aria-hidden="true" className="material-icon check size-4" />
         </SelectPrimitive.ItemIndicator>
       </span>
       <SelectPrimitive.ItemText>{children}</SelectPrimitive.ItemText>
@@ -150,7 +149,7 @@ function SelectScrollUpButton({
       )}
       {...props}
     >
-      <IconChevronUp className="size-4" />
+      <span aria-hidden="true" className="material-icon chevron-up size-4" />
     </SelectPrimitive.ScrollUpButton>
   )
 }
@@ -168,7 +167,7 @@ function SelectScrollDownButton({
       )}
       {...props}
     >
-      <IconChevronDown className="size-4" />
+      <span aria-hidden="true" className="material-icon chevron-down size-4" />
     </SelectPrimitive.ScrollDownButton>
   )
 }

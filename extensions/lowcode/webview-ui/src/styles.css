@@ -98,3 +98,17 @@
 .custom-scrollbar::-webkit-scrollbar-thumb:hover {
 	background: var(--vscode-scrollbarSlider-hoverBackground);
 }
+
+
+/* Reuse the workbench SVGs. Only the six icons used by the two Webviews are bundled. */
+.material-icon {
+	display: inline-block;
+	background-color: currentColor;
+	mask: center / contain no-repeat;
+}
+.material-icon.check { mask-image: url("@vscode/codicons/src/icons/check.svg"); }
+.material-icon.chevron-down { mask-image: url("@vscode/codicons/src/icons/chevron-down.svg"); }
+.material-icon.chevron-up { mask-image: url("@vscode/codicons/src/icons/chevron-up.svg"); }
+.material-icon.chevron-right { mask-image: url("@vscode/codicons/src/icons/chevron-right.svg"); }
+.material-icon.extensions { mask-image: url("@vscode/codicons/src/icons/extensions.svg"); }
+.material-icon.gripper { mask-image: url("@vscode/codicons/src/icons/gripper.svg"); }

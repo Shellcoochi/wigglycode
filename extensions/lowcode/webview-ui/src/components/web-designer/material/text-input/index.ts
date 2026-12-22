@@ -1,3 +1,8 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
 import { TextInput as Com } from "./text-input";
 
 const asset = {
@@ -33,7 +38,7 @@ const asset = {
         name: "disabled",
         title: "禁用",
         setter: {
-          name: "BooleanSetter",
+          name: "SwitchSetter",
         },
       },
     ],

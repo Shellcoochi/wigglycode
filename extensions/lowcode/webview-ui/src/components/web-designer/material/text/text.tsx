@@ -1,8 +1,13 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
 import * as React from "react";
 import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "@/lib/utils";
 
-const textVariants = cva("w-fit h-fit", {
+const textVariants = cva("w-fit max-w-full h-fit break-words", {
   variants: {
     // 文本大小
     size: {
@@ -32,15 +37,15 @@ const textVariants = cva("w-fit h-fit", {
       right: "text-right",
       justify: "text-justify",
     },
-    // 文本颜色
+    // Use foreground roles for text in both light and dark workbench themes.
     color: {
-      default: "text-gray-900",
-      muted: "text-gray-500",
-      primary: "text-blue-600",
-      secondary: "text-gray-600",
-      success: "text-green-600",
-      warning: "text-yellow-600",
-      danger: "text-red-600",
+      default: "text-foreground",
+      muted: "text-muted-foreground",
+      primary: "text-[var(--vscode-textLink-foreground)]",
+      secondary: "text-muted-foreground",
+      success: "text-[var(--vscode-testing-iconPassed)]",
+      warning: "text-[var(--vscode-editorWarning-foreground)]",
+      danger: "text-destructive",
     },
     // 文本装饰
     decoration: {

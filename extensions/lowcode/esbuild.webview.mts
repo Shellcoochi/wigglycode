@@ -2,6 +2,7 @@
  *  Copyright (c) Microsoft Corporation. All rights reserved.
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
+import type { Plugin } from 'esbuild';
 import path from 'path';
 import fs from 'fs/promises';
 import postcss from 'postcss';
@@ -11,10 +12,10 @@ import { run } from '../esbuild-webview-common.mts';
 const srcDir = path.join(import.meta.dirname, 'webview-ui', 'src');
 const outDir = path.join(import.meta.dirname, 'media');
 
-const tailwindPlugin = {
+const tailwindPlugin: Plugin = {
 	name: 'lowcode-tailwind',
-	setup(build: any) {
-		build.onLoad({ filter: /\.css$/ }, async (args: { path: string }) => {
+	setup(build) {
+		build.onLoad({ filter: /\.css$/ }, async args => {
 			const source = await fs.readFile(args.path, 'utf8');
 			const result = await postcss([tailwindcss()]).process(source, {
 				from: args.path,
@@ -47,7 +48,8 @@ run({
 		loader: {
 			'.tsx': 'tsx',
 			'.ts': 'ts',
-			'.css': 'css'
+			'.css': 'css',
+			'.svg': 'dataurl'
 		}
 	}
 }, process.argv);
