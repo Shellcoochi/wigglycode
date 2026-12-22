@@ -131,10 +131,19 @@ function sqlValue(value) {
 	return typeof value === 'boolean' ? Number(value) : value;
 }
 
+/** Accept browser-local and zoned ISO times. Date.parse alone accepts free text and rolls February 30 into March. */
+function validDateTime(value) {
+	if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,3})?)?(?:Z|[+-](?:0\d|1[0-4]):[0-5]\d)?$/.test(value)) {
+		return false;
+	}
+	const day = value.slice(0, 10);
+	return Number.isFinite(Date.parse(value)) && new Date(day).toISOString().startsWith(day);
+}
+
 function validType(field, value) {
 	switch (field.type) {
 		case 'text': return typeof value === 'string';
-		case 'datetime': return typeof value === 'string' && Number.isFinite(Date.parse(value));
+		case 'datetime': return validDateTime(value);
 		case 'number': return Number.isFinite(value);
 		case 'boolean': return typeof value === 'boolean';
 		case 'reference': return Number.isSafeInteger(value) && value > 0;

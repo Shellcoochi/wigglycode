@@ -73,7 +73,7 @@ async function start(root, env) {
 		return body;
 	}
 	return {
-		api, status,
+		api, status, pid: child.pid,
 		async [Symbol.asyncDispose]() {
 			if (env.WIGGLY_CONTROL_FILE) {
 				writeFileSync(env.WIGGLY_CONTROL_FILE, 'stop');
@@ -99,7 +99,7 @@ test('独立服务执行写入规则与手写校验，停用和增量升级保�
 	{
 		await using service = await start(root, { ...env, WIGGLY_CONTROL_FILE: control });
 		const { api, status } = service;
-		assert.deepEqual(JSON.parse(readFileSync(control, 'utf8')), status);
+		assert.deepEqual(JSON.parse(readFileSync(control, 'utf8')), { ...status, pid: service.pid });
 		assert.deepEqual(await api('/health'), { ok: true, version: 'abc123' });
 		assert.deepEqual(await api('/api/schema'), app);
 		assert.deepEqual(await api('/forms.json'), {});
@@ -138,4 +138,36 @@ test('独立服务执行写入规则与手写校验，停用和增量升级保�
 	await service.api('/api/customers/1', 'PATCH', { source: '官网' });
 	assert.deepEqual(await service.api('/api/customers?source=官网&active=false'), [{ ...row, source: '官网' }]);
 	await service.api('/api/followups', 'POST', { customerId: 1, content: '规则已关闭' }, 201);
+});
+
+test('日期字段兼容本地与带时区的 ISO 时间，非法日期不会触发 SQLite 执行错误', async () => {
+	using directory = mkdtempDisposableSync(join(tmpdir(), 'wiggly-types-'));
+	const root = directory.path;
+	const { app, save, env } = project(root);
+	app.tables[0].fields.push(
+		{ id: 'appointment', label: '预约时间', type: 'datetime', required: false, unique: false },
+		{ id: 'budget', label: '预算', type: 'number', required: false, unique: false },
+		{ id: 'preferred', label: '优先', type: 'boolean', required: false, unique: false }
+	);
+	save();
+	mkdirSync(join(root, 'custom'));
+	writeFileSync(join(root, 'custom/validate.mjs'), 'export function validate() {}');
+	await using service = await start(root, { ...env, VERSION: '123abc' });
+	const { api } = service;
+	const appointment = '2028-02-29T08:30:11.123+08:00';
+	const customer = { code: 'C02', name: '青禾商贸', budget: 0, preferred: false, appointment };
+	const row = await api('/api/customers', 'POST', customer, 201);
+	assert.equal(row.appointment, appointment);
+	assert.equal(row.preferred, false);
+	assert.equal(row.budget, 0);
+	const filters = new URLSearchParams({ appointment, budget: '0', preferred: 'false' });
+	assert.deepEqual(await api('/api/customers?' + filters), [row]);
+	for (const invalid of ['December 25, 2026 10:45', '2026-02-29T09:00', '2026-02-28T24:01']) {
+		await api('/api/customers/1', 'PATCH', { appointment: invalid }, 400);
+	}
+	await api('/api/customers/1', 'PATCH', { budget: '0' }, 400);
+	await api('/api/customers/1', 'PATCH', { preferred: 1 }, 400);
+	assert.deepEqual(await api('/api/customers/1'), row);
+	const local = await api('/api/customers/1', 'PATCH', { appointment: '2027-01-01T11:30' });
+	assert.equal(local.appointment, '2027-01-01T11:30');
 });

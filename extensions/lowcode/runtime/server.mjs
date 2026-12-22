@@ -125,9 +125,9 @@ function serve(database, validate) {
 	server.listen(port, host, () => {
 		const port = server.address().port;
 		const url = 'http://' + (host.includes(':') ? '[' + host + ']' : host) + ':' + port;
-		const status = JSON.stringify({ url, port, version });
+		const status = { url, port, version };
 		if (control) {
-			writeFileSync(control, status, { flag: 'wx', mode: 0o600 });
+			writeFileSync(control, JSON.stringify({ ...status, pid: process.pid }), { flag: 'wx', mode: 0o600 });
 			watchFile(control, { persistent: false, interval: 100 }, current => {
 				if (current.nlink && readFileSync(control, 'utf8') === 'stop') {
 					shutdown();
@@ -136,7 +136,7 @@ function serve(database, validate) {
 		}
 		process.once('SIGTERM', shutdown);
 		process.once('SIGINT', shutdown);
-		console.log(status);
+		console.log(JSON.stringify(status));
 	});
 }
 
