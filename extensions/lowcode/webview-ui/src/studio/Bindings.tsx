@@ -4,12 +4,13 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { useRef, useState } from 'react';
-import { renderDisplay, type AppPage, type Application, type Rule, type Table } from '../../../src/application';
+import { DisplayExpressionError, displayFields, renderDisplay, type AppPage, type Application, type Rule, type Table } from '../../../src/application';
 import { Input } from '../components/ui/input';
 import { Switch } from '../components/ui/switch';
 import { ActionButton, Dialog, Icon, TablePicker, nextId, type Editor, type Selection } from './controls';
-import { caption, fieldFor, FieldInput, pageFor, tableFor, valueOf, type Choices, type Row } from './RecordFields';
+import { caption, fieldFor, FieldInput, pageFor, tableFor, valueOf, type Choices, type Row, type Value } from './RecordFields';
 import { Validation } from './Validation';
+import './display.css';
 
 function relations(app: Application) {
 	return app.tables.flatMap(table => table.fields.flatMap(field => {
@@ -146,7 +147,7 @@ function BindingPreview({ app, table, select }: Pick<Editor, 'app'> & Selection)
 	</section>;
 }
 
-/** Evaluate drafts through the shared interpolator. Invalid text never enters the application document. */
+/** Sample values live only in the dialog. The sole output is a validated expression. */
 function DisplayEditor({ table, page, save, close }: {
 	table: Table;
 	page: AppPage;
@@ -154,31 +155,76 @@ function DisplayEditor({ table, page, save, close }: {
 	close: () => void;
 }) {
 	const input = useRef<HTMLTextAreaElement>(null);
-	const [display, setDisplay] = useState(page.display);
+	// Textareas normalize line endings. Keep the original source if only the sample values changed.
+	const initial = page.display.replace(/\r\n?/g, '\n');
+	const [display, setDisplay] = useState(initial);
+	const [values, setValues] = useState<Record<string, Value>>(() => sample(table));
 	let preview = '';
-	let error = '';
+	let error: DisplayExpressionError | undefined;
 	try {
-		preview = renderDisplay(display, sample(table));
+		preview = renderDisplay(display, values);
 	} catch (err) {
-		error = err.message;
+		if (!(err instanceof DisplayExpressionError)) { throw err; }
+		error = err;
 	}
+	const fields = error ? [] : displayFields(display).map(id => fieldFor(table, id));
+
+	function locate() {
+		if (error) {
+			const editor = input.current!;
+			editor.focus();
+			editor.setSelectionRange(error.start, error.end);
+		}
+	}
+
 	function insert(id: string) {
 		const editor = input.current!;
-		const token = '{{' + id + '}}';
-		const start = editor.selectionStart;
-		setDisplay(display.slice(0, start) + token + display.slice(editor.selectionEnd));
+		editor.setRangeText('{{' + id + '}}', editor.selectionStart, editor.selectionEnd, 'end');
+		setDisplay(editor.value);
 		editor.focus();
-		requestAnimationFrame(() => editor.setSelectionRange(start + token.length, start + token.length));
 	}
-	return <Dialog title="列表显示表达式" confirm="应用" disabled={!!error} onConfirm={() => save(display)} close={close}>
+
+	return <Dialog title="列表显示表达式" confirm="应用" disabled={!!error} onConfirm={() => {
+		if (!error) { save(display === initial ? page.display : display); }
+	}} close={close}>
 		<p>点击字段插入占位符，可在字段间添加文字。清空后移除显示值。</p>
 		<div className="row">
-			{[{ id: 'id', label: 'ID' }, ...table.fields, { id: 'createdAt', label: '创建时间' }].map(f =>
-				<ActionButton icon="add" key={f.id} onClick={() => insert(f.id)}>{f.label}</ActionButton>
+			{[fieldFor(table, 'id'), ...table.fields, fieldFor(table, 'createdAt')].map(f =>
+				<ActionButton icon="add" key={f.id} title={'{{' + f.id + '}}'} onClick={() => insert(f.id)}>{f.label}</ActionButton>
 			)}
 		</div>
-		<label>表达式<textarea ref={input} rows={3} value={display} aria-invalid={!!error} onChange={e => setDisplay(e.target.value)} /></label>
-		{error ? <p role="alert" className="issue">{error}</p> : <aside><h3>示例预览</h3>{preview || '未设置'}</aside>}
+		<label className="display-expression">表达式
+			<textarea ref={input} rows={3} spellCheck={false} value={display} aria-invalid={!!error}
+				aria-describedby={error ? 'expression-error' : undefined} onChange={e => setDisplay(e.target.value)} />
+		</label>
+		{error ? <div className="row">
+			<p id="expression-error" role="alert" className="error grow">{error.message}</p>
+			<ActionButton icon="edit" onClick={locate}>定位错误</ActionButton>
+		</div> : <aside><h3>示例预览</h3>
+			<output className="display-result">{display ? preview || '（空字符串）' : '未设置'}</output>
+		</aside>}
+		{fields.length > 0 && <section className="display-samples">
+			<div className="row">
+				<h3>示例值</h3><small>仅用于预览，不会保存</small><span className="grow" />
+				<ActionButton variant="ghost" icon="history" onClick={() => setValues(sample(table))}>重置示例</ActionButton>
+			</div>
+			<div className="pair">
+				{fields.map(field => {
+					const value = String(values[field.id]);
+					const numeric = field.type === 'number' || field.type === 'reference';
+					const change = (next: Value) => setValues({ ...values, [field.id]: next });
+					return <label key={field.id}>
+						<span>{field.label} <code>{field.id}</code></span>
+						{field.type === 'boolean' ? <select value={value} onChange={e => change(e.target.value === 'true')}>
+							<option value="true">是 · true</option>
+							<option value="false">否 · false</option>
+						</select> : <Input value={value} type={numeric ? 'number' : 'text'} step={numeric ? 'any' : undefined}
+							onChange={e => change(e.target.value)}
+							onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); } }} />}
+					</label>;
+				})}
+			</div>
+		</section>}
 	</Dialog>;
 }
 

@@ -10,8 +10,51 @@ import { test } from 'node:test';
 import { schemaSql } from '../runtime/database.mjs';
 
 const require = createRequire(import.meta.url);
-const { applyApplicationOperations, customerApp, referencesFor, renameField, renderDisplay, validateApplication } = require('../out/application.js');
+const { applyApplicationOperations, customerApp, displayFields, DisplayExpressionError, referencesFor, renameField, renderDisplay, validateApplication } = require('../out/application.js');
 const { materialize, parseDesign, portable } = require('../out/forms.js');
+
+test('显示表达式按首次出现顺序提供示例字段，输入值按原文插入', () => {
+	const expression = '{{ code }} · {{name}} / {{code}} / {{\n active\t}}';
+	const first = { code: '0007', name: '{{code}}', active: false };
+	assert.deepEqual(displayFields(expression), ['code', 'name', 'active']);
+	assert.equal(renderDisplay(expression, first), '0007 · {{code}} / 0007 / false');
+	assert.equal(renderDisplay(expression, { ...first, name: '甲', active: true }), '0007 · 甲 / 0007 / true');
+	assert.equal(renderDisplay('{{n}} · {{v}}', { n: 0, v: null }), '0 · ');
+	assert.deepEqual(displayFields(''), []);
+	assert.equal(renderDisplay('', {}), '');
+});
+
+test('未知字段定位使用原表达式中的完整占位符范围，选择后可插入正确字段', () => {
+	const expression = '{{code}}\r\n📌 {{ missing }} · {{name}}';
+	const values = { code: '007', name: '甲' };
+	assert.throws(() => renderDisplay(expression, values), error => {
+		assert.ok(error instanceof DisplayExpressionError);
+		assert.match(error.message, /第 2 行，第 3 列.*missing/);
+		assert.equal(expression.slice(error.start, error.end), '{{ missing }}');
+		const corrected = expression.slice(0, error.start) + '{{code}}' + expression.slice(error.end);
+		assert.equal(renderDisplay(corrected, values), '007\r\n📌 007 · 甲');
+		return true;
+	});
+	assert.throws(() => renderDisplay('{{constructor}}', {}), DisplayExpressionError);
+});
+
+test('花括号错误、脚本与运算均定位在原始文本，校验失败不会更改已保存的设计', () => {
+	const app = customerApp();
+	for (const fragment of ['{{code', '{{ code }', '{code}', '}}', '{{}}', '{{name.toString()}}', '{{ code + name }}']) {
+		const expression = '{{code}} · ' + fragment;
+		for (const inspect of [displayFields, text => renderDisplay(text, { code: '007', name: '甲' })]) {
+			assert.throws(() => inspect(expression), error => {
+				assert.ok(error instanceof DisplayExpressionError);
+				assert.equal(expression.slice(error.start, error.end), fragment);
+				return true;
+			});
+		}
+		assert.throws(() => applyApplicationOperations(app, [
+			{ type: 'patchPage', tableId: 'customers', patch: { display: expression } }
+		]), /客户\.display.*第 1 行，第 12 列/);
+	}
+	assert.deepEqual(app, customerApp());
+});
 
 test('rename updates form, expression, rule and active column references without mutating the original', () => {
 	const app = customerApp();

@@ -6,7 +6,8 @@
 import { z } from 'zod';
 import { parseValue } from './pageModel';
 
-const key = z.string().regex(/^[a-zA-Z][a-zA-Z0-9_]*$/, '标识以字母开头，仅允许字母、数字和下划线');
+const identifier = /^[a-zA-Z][a-zA-Z0-9_]*$/;
+const key = z.string().regex(identifier, '标识以字母开头，仅允许字母、数字和下划线');
 const label = z.string().trim().min(1, '请填写名称');
 const field = z.object({
 	id: key, label, type: z.enum(['text', 'number', 'boolean', 'datetime', 'reference']),
@@ -33,19 +34,45 @@ export type Field = z.infer<typeof field>;
 export type Rule = z.infer<typeof rule>;
 export type AppPage = z.infer<typeof page>;
 
-/** Only interpolate field identifiers. No input is evaluated as JavaScript or SQL. */
-function interpolate(expression: string, read: (id: string) => string): string {
-	const stripped = expression.replace(/\{\{\s*([a-zA-Z][a-zA-Z0-9_]*)\s*\}\}/g, '');
-	if (/[{}]/.test(stripped)) {
-		throw new Error('显示表达式只接受 {{字段标识}} 和普通文字');
+/** Offsets match textarea selection ranges (UTF-16). Displayed columns count Unicode code points. */
+export class DisplayExpressionError extends Error {
+	constructor(expression: string, readonly start: number, readonly end: number, reason: string) {
+		const lines = expression.slice(0, start).split(/\r\n?|\n/);
+		const column = Array.from(lines[lines.length - 1]).length + 1;
+		super('第 ' + lines.length + ' 行，第 ' + column + ' 列 · ' + reason);
+		this.name = 'DisplayExpressionError';
 	}
-	return expression.replace(/\{\{\s*([a-zA-Z][a-zA-Z0-9_]*)\s*\}\}/g, (_, id: string) => read(id));
+}
+
+/** Match entire placeholders before stray braces. Replacements are literal data, never new source. */
+function interpolate(expression: string, read: (id: string, start: number, end: number) => string): string {
+	return expression.replace(/\{\{([^{}]*)\}\}|\{\{?[^{}\r\n]*\}?|\}\}?/g, (token: string, body: string | undefined, start: number) => {
+		const end = start + token.length;
+		if (body === undefined) {
+			throw new DisplayExpressionError(expression, start, end, '占位符的花括号不匹配，请使用 {{字段标识}}');
+		}
+		const id = body.trim();
+		if (!identifier.test(id)) {
+			throw new DisplayExpressionError(expression, start, end, '显示表达式只接受 {{字段标识}} 和普通文字');
+		}
+		return read(id, start, end);
+	});
+}
+
+/** Each bound field needs one sample value, even when it occurs more than once. */
+export function displayFields(expression: string): string[] {
+	const fields = new Set<string>();
+	interpolate(expression, id => {
+		fields.add(id);
+		return '';
+	});
+	return [...fields];
 }
 
 export function renderDisplay(expression: string, record: Record<string, unknown>): string {
-	return interpolate(expression, id => {
+	return interpolate(expression, (id, start, end) => {
 		if (!Object.hasOwn(record, id)) {
-			throw new Error('表达式引用了不存在的字段 ' + id);
+			throw new DisplayExpressionError(expression, start, end, '表达式引用了不存在的字段 ' + id);
 		}
 		return String(record[id] ?? '');
 	});
@@ -142,7 +169,7 @@ export function referencesFor(app: Application, tableId: string, fieldId: string
 		if (p.fields.includes(fieldId)) { result.push(p.title + ' · 表单'); }
 		if (p.columns.includes(fieldId)) { result.push(p.title + ' · 列表'); }
 		if (p.filters.includes(fieldId)) { result.push(p.title + ' · 筛选'); }
-		if (new RegExp('\\{\\{\\s*' + parseValue(key, fieldId) + '\\s*\\}\\}').test(p.display)) {
+		if (displayFields(p.display).includes(parseValue(key, fieldId))) {
 			result.push(p.title + ' · 显示表达式');
 		}
 	}

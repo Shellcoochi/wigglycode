@@ -1,0 +1,10 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+.studio dialog:has(.display-expression) { width: min(560px, 94vw); }
+.studio .display-expression textarea[aria-invalid="true"] { border-color: var(--vscode-errorForeground); }
+.studio .display-result { display: block; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.studio .display-samples .pair { margin-top: 8px; gap: 10px 16px; align-items: end; }
+.studio .display-samples input { min-width: 0; }
