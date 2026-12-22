@@ -14,7 +14,7 @@ import { Delivery } from '../out/delivery.js';
 
 const read = file => readFileSync(file, 'utf8');
 const files = [
-	'application.json', 'server.mjs', 'database.mjs', 'build.mjs', 'package.json', 'schema.sql', 'Dockerfile', 'compose.yaml',
+	'application.json', 'server.mjs', 'database.mjs', 'access.mjs', 'build.mjs', 'package.json', 'schema.sql', 'Dockerfile', 'compose.yaml',
 	'custom/validate.mjs', 'public/index.html', 'public/app.js', 'public/app.css', 'public/forms.json'
 ];
 

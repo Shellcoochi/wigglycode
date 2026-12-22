@@ -12,10 +12,13 @@ import { schemaSql } from './database.mjs';
 const read = file => readFileSync(new URL(file, import.meta.url), 'utf8');
 const app = JSON.parse(read('application.json'));
 const forms = JSON.parse(read('public/forms.json'));
-if (!app.tables.length || !app.tables.every(table => Object.hasOwn(forms, table.id))) {
-	throw new Error('应用必须包含数据表及对应的表单布局');
+if (!app.pages.length && !app.site?.pages.length) {
+	throw new Error('应用必须包含至少一个页面');
 }
-for (const file of ['server.mjs', 'database.mjs', 'custom/validate.mjs', 'public/app.js']) {
+if (!app.tables.every(table => Object.hasOwn(forms, table.id))) {
+	throw new Error('每张数据表都需要对应的表单布局');
+}
+for (const file of ['server.mjs', 'database.mjs', 'access.mjs', 'custom/validate.mjs', 'public/app.js']) {
 	execFileSync(process.execPath, ['--check', file], { cwd: import.meta.dirname });
 }
 for (const file of ['public/index.html', 'public/app.css']) {

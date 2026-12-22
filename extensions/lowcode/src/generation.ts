@@ -12,6 +12,7 @@ import { dirname, join, relative, sep } from 'node:path';
 import { buffer } from 'node:stream/consumers';
 import { promisify } from 'node:util';
 import { ZipFile } from 'yazl';
+import { pageCount } from './application';
 import { portable, type Design } from './forms';
 import { openApi } from './openApi';
 import { identifier, parseValue } from './pageModel';
@@ -48,7 +49,7 @@ export async function buildEnvironment(node: string) {
 /** Build only extension-owned templates. Syntax checks never import user-written modules. */
 export async function buildSource(extension: string, node: string, directory: string, projectId: string, design: Design, custom?: string): Promise<Source> {
 	const { app, forms } = portable(design);
-	if (!app.tables.length) { throw new Error('请先创建数据表'); }
+	if (!pageCount(app)) { throw new Error('请先添加页面'); }
 	const read = (file: string) => readFile(join(extension, file), 'utf8');
 	const files: Record<string, string> = {
 		'application.json': json(app),
@@ -72,7 +73,7 @@ export async function buildSource(extension: string, node: string, directory: st
 			}
 		})
 	};
-	for (const name of ['README.md', 'Dockerfile', 'compose.yaml', 'build.mjs', 'server.mjs', 'database.mjs', 'check-validation.mjs']) {
+	for (const name of ['README.md', 'Dockerfile', 'compose.yaml', 'build.mjs', 'server.mjs', 'database.mjs', 'access.mjs', 'check-validation.mjs']) {
 		files[name] = await read('runtime/' + name);
 	}
 	const sources: Record<string, string> = JSON.parse(await read('webview-dist/client-sources.json'));

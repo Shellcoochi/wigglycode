@@ -24,7 +24,7 @@ function project(root) {
 	const app = customerApp();
 	const save = () => writeFileSync(join(root, 'application.json'), JSON.stringify(app));
 	save();
-	for (const name of ['server.mjs', 'database.mjs']) {
+	for (const name of ['server.mjs', 'database.mjs', 'access.mjs']) {
 		copyFileSync(join(import.meta.dirname, '../runtime', name), join(root, name));
 	}
 	const env = { HOST: '127.0.0.1', PORT: '0', DATA_DIR: join(root, 'db') };

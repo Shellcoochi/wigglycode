@@ -3,19 +3,20 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { existsSync, mkdirSync, readFileSync, unlinkSync, unwatchFile, watchFile, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, unlinkSync, unwatchFile, watchFile, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { backup, DatabaseSync } from 'node:sqlite';
-import { detail, list, migrate, migrationPlan, RequestError, schemaSql, write } from './database.mjs';
+import { authenticate, authorize, authorizeOrders, authorizeWorkflow, issueMember, revokeMember, visibleForms, visibleSchema } from './access.mjs';
+import { detail, history, list, migrate, migrationPlan, orders, placeOrder, RequestError, schemaSql, transition, write } from './database.mjs';
 
 const root = import.meta.dirname;
-const application = JSON.parse(readFileSync(join(root, 'application.json'), 'utf8'));
 const directory = process.env.DATA_DIR ?? join(root, 'data');
 const filename = join(directory, 'app.sqlite');
 const assetTypes = new Map([
-	['/index.html', 'text/html'], ['/app.js', 'text/javascript'], ['/app.css', 'text/css'], ['/forms.json', 'application/json']
+	['/index.html', 'text/html'], ['/app.js', 'text/javascript'], ['/app.css', 'text/css']
 ]);
+const recordPath = /^\/api\/(?<tableId>[^/]+)(?:\/(?<orders>orders)|\/(?<recordId>[1-9]\d*)(?:\/(?<action>disable|history|transitions\/(?<transitionId>[a-zA-Z0-9_-]+)))?)?$/;
 
 function send(response, status, data) {
 	response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' }).end(JSON.stringify(data));
@@ -46,14 +47,11 @@ async function readRecord(request) {
 	return value;
 }
 
-async function route(request, response, database, validate, version, assets) {
+async function route(request, response, { application, database, validate, version, assets, forms }) {
 	const { pathname, searchParams } = new URL(request.url, 'http://localhost');
 	const method = request.method;
 	if (method === 'GET' && pathname === '/health') {
 		return send(response, 200, { ok: true, version });
-	}
-	if (method === 'GET' && pathname === '/api/schema') {
-		return send(response, 200, application);
 	}
 	// Never map arbitrary paths into the application root: it also contains data and user code.
 	const asset = pathname === '/' ? '/index.html' : pathname;
@@ -61,46 +59,74 @@ async function route(request, response, database, validate, version, assets) {
 		response.writeHead(200, { 'Content-Type': assetTypes.get(asset) + '; charset=utf-8' }).end(assets.get(asset));
 		return;
 	}
-	const match = /^\/api\/([^/]+)(?:\/([1-9]\d*)(\/disable)?)?$/.exec(pathname);
-	const table = match && application.tables.find(table => table.id === match[1]);
-	if (!table) {
+	const session = authenticate(database, application, request.headers.authorization);
+	if (method === 'GET' && pathname === '/auth/session') {
+		const { required, guest, member, grants } = session;
+		return send(response, 200, { required, guest, member, grants });
+	}
+	if (method === 'GET' && pathname === '/api/schema') {
+		return send(response, 200, visibleSchema(application, session));
+	}
+	if (method === 'GET' && pathname === '/forms.json') {
+		return send(response, 200, visibleForms(forms, session));
+	}
+	authorize(session);
+	const match = recordPath.exec(pathname)?.groups;
+	const table = match && application.tables.find(table => table.id === match.tableId);
+	if (!table || (match.orders && !table.catalog)) {
 		throw new RequestError(404, '接口不存在');
 	}
-	const id = match[2] && Number(match[2]);
+	const id = match.recordId && Number(match.recordId);
 	if (id !== undefined && !Number.isSafeInteger(id)) {
 		throw new RequestError(400, '记录标识无效');
 	}
-	if (method === 'GET' && !match[3]) {
+	if (method === 'GET' && match.orders) {
+		const scope = authorizeOrders(session, table, 'list');
+		return send(response, 200, orders(database, table, session, scope));
+	}
+	if (method === 'GET' && !match.action) {
+		authorize(session, table, 'view');
 		return send(response, 200, id ? detail(database, table, id) : list(database, table, searchParams));
+	}
+	if (method === 'GET' && match.action === 'history' && table.workflow) {
+		authorizeWorkflow(session, table);
+		return send(response, 200, history(database, table, id));
 	}
 	const origin = request.headers.origin;
 	if (origin && origin !== 'http://' + request.headers.host && origin !== 'https://' + request.headers.host) {
 		throw new RequestError(403, '不允许跨站写入');
 	}
+	if (method === 'POST' && match.orders) {
+		authorizeOrders(session, table, 'place');
+		const result = placeOrder(database, table, session, await readRecord(request), validate);
+		return send(response, result.created ? 201 : 200, result.order);
+	}
 	if (method === 'POST' && !id) {
+		authorize(session, table, 'create');
 		return send(response, 201, write(database, application, table, 'create', id, await readRecord(request), validate));
 	}
-	if (method === 'PATCH' && id && !match[3]) {
+	if (method === 'PATCH' && id && !match.action) {
+		authorize(session, table, 'update');
 		return send(response, 200, write(database, application, table, 'update', id, await readRecord(request), validate));
 	}
-	if (method === 'POST' && match[3] && table.activeFieldId) {
+	if (method === 'POST' && match.action === 'disable' && table.activeFieldId) {
+		authorize(session, table, 'disable');
 		return send(response, 200, write(database, application, table, 'disable', id, { [table.activeFieldId]: false }, validate));
+	}
+	if (method === 'POST' && match.transitionId && table.workflow) {
+		const step = authorizeWorkflow(session, table, match.transitionId);
+		return send(response, 200, transition(database, table, id, step, session, validate));
 	}
 	throw new RequestError(405, '此接口不支持该操作');
 }
 
-function serve(database, validate) {
-	// Generation can replace the output folder while this preview is open. Pin assets to its API version.
-	const assets = new Map([...assetTypes.keys()].map(name => [name, readFileSync(join(root, 'public', name))]));
-	const host = process.env.HOST ?? '127.0.0.1';
-	const port = Number(process.env.PORT ?? 3000);
-	const version = process.env.VERSION ?? readFileSync(join(root, 'version.txt'), 'utf8').trim();
-	const control = process.env.WIGGLY_CONTROL_FILE;
-	const server = createServer(async (request, response) => {
+/** Keep the HTTP boundary independent from the process and socket lifecycle. */
+export function createHandler(context) {
+	return async (request, response) => {
 		response.setHeader('Cache-Control', 'no-store');
 		response.setHeader('X-Content-Type-Options', 'nosniff');
 		try {
-			await route(request, response, database, validate, version, assets);
+			await route(request, response, context);
 		} catch (error) {
 			if (error instanceof RequestError) {
 				send(response, error.status, { error: error.message });
@@ -109,7 +135,18 @@ function serve(database, validate) {
 				send(response, 500, { error: '服务执行失败，请检查服务日志' });
 			}
 		}
-	});
+	};
+}
+
+function serve(application, database, validate) {
+	// Generation can replace the output folder while this preview is open. Pin assets to its API version.
+	const assets = new Map([...assetTypes.keys()].map(name => [name, readFileSync(join(root, 'public', name))]));
+	const forms = JSON.parse(readFileSync(join(root, 'public', 'forms.json'), 'utf8'));
+	const host = process.env.HOST ?? '127.0.0.1';
+	const port = Number(process.env.PORT ?? 3000);
+	const version = process.env.VERSION ?? readFileSync(join(root, 'version.txt'), 'utf8').trim();
+	const control = process.env.WIGGLY_CONTROL_FILE;
+	const server = createServer(createHandler({ application, database, validate, version, assets, forms }));
 	function shutdown() {
 		if (!server.listening) {
 			return;
@@ -142,39 +179,66 @@ function serve(database, validate) {
 }
 
 /** Planning never creates a data directory or evaluates a project's handwritten code. */
-switch (process.argv[2]) {
-	case '--schema':
-		process.stdout.write(schemaSql(application));
-		break;
-	case '--plan': {
-		using database = existsSync(filename) ? new DatabaseSync(filename, { readOnly: true }) : undefined;
-		console.log(JSON.stringify(migrationPlan(database, application)));
-		break;
-	}
-	case '--upgrade-from':
-	case '--migrate': {
-		mkdirSync(directory, { recursive: true, mode: 0o700 });
-		if (process.argv[2] === '--upgrade-from') {
-			// Include committed WAL pages. A plain copy of app.sqlite can silently lose these rows.
-			using previous = new DatabaseSync(process.argv[3], { readOnly: true });
-			writeFileSync(filename, '', { flag: 'wx', mode: 0o600 });
-			await backup(previous, filename);
+async function main() {
+	const application = JSON.parse(readFileSync(join(root, 'application.json'), 'utf8'));
+	switch (process.argv[2]) {
+		case '--schema':
+			process.stdout.write(schemaSql(application));
+			break;
+		case '--plan': {
+			using database = existsSync(filename) ? new DatabaseSync(filename, { readOnly: true }) : undefined;
+			console.log(JSON.stringify(migrationPlan(database, application)));
+			break;
 		}
-		using database = new DatabaseSync(filename, { timeout: 5000 });
-		migrate(database, application);
-		break;
-	}
-	case undefined: {
-		const { validate } = await import('./custom/validate.mjs');
-		if (typeof validate !== 'function') {
-			throw new Error('custom/validate.mjs 应导出 validate 函数');
+		case '--member':
+		case '--revoke': {
+			if (!application.access) {
+				throw new Error('请先在设计工作台启用访问权限');
+			}
+			const issue = process.argv[2] === '--member';
+			if (process.argv.length !== (issue ? 6 : 4)) {
+				throw new Error('请使用 --member <成员名> <组织ID> <角色ID> 或 --revoke <成员名>');
+			}
+			if (!existsSync(filename)) {
+				throw new Error('请确认 DATA_DIR 指向已初始化的数据库目录，新应用先执行 --migrate');
+			}
+			using database = new DatabaseSync(filename, { timeout: 5000 });
+			if (issue) {
+				console.log(issueMember(database, application.access, process.argv[3], process.argv[4], process.argv[5]));
+			} else {
+				revokeMember(database, process.argv[3]);
+			}
+			break;
 		}
-		mkdirSync(directory, { recursive: true, mode: 0o700 });
-		const database = new DatabaseSync(filename, { timeout: 5000 });
-		migrate(database, application);
-		serve(database, validate);
-		break;
+		case '--upgrade-from':
+		case '--migrate': {
+			mkdirSync(directory, { recursive: true, mode: 0o700 });
+			if (process.argv[2] === '--upgrade-from') {
+				// Include committed WAL pages. A plain copy of app.sqlite can silently lose these rows.
+				using previous = new DatabaseSync(process.argv[3], { readOnly: true });
+				writeFileSync(filename, '', { flag: 'wx', mode: 0o600 });
+				await backup(previous, filename);
+			}
+			using database = new DatabaseSync(filename, { timeout: 5000 });
+			migrate(database, application);
+			break;
+		}
+		case undefined: {
+			const { validate } = await import('./custom/validate.mjs');
+			if (typeof validate !== 'function') {
+				throw new Error('custom/validate.mjs 应导出 validate 函数');
+			}
+			mkdirSync(directory, { recursive: true, mode: 0o700 });
+			const database = new DatabaseSync(filename, { timeout: 5000 });
+			migrate(database, application);
+			serve(application, database, validate);
+			break;
+		}
+		default:
+			throw new Error('可用命令为 --schema、--plan、--migrate、--upgrade-from、--member 或 --revoke');
 	}
-	default:
-		throw new Error('可用命令为 --schema、--plan、--migrate 或 --upgrade-from <历史数据库>');
+}
+
+if (process.argv[1] && realpathSync(process.argv[1]) === import.meta.filename) {
+	await main();
 }
