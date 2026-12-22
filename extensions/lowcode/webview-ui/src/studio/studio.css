@@ -1,0 +1,211 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+.material-icon.database { mask-image: url("@vscode/codicons/src/icons/database.svg"); }
+.material-icon.server { mask-image: url("@vscode/codicons/src/icons/server.svg"); }
+.material-icon.layout { mask-image: url("@vscode/codicons/src/icons/layout.svg"); }
+.material-icon.rocket { mask-image: url("@vscode/codicons/src/icons/rocket.svg"); }
+.material-icon.play { mask-image: url("@vscode/codicons/src/icons/play.svg"); }
+.material-icon.debug-stop { mask-image: url("@vscode/codicons/src/icons/debug-stop.svg"); }
+.material-icon.code { mask-image: url("@vscode/codicons/src/icons/code.svg"); }
+.material-icon.cloud-upload { mask-image: url("@vscode/codicons/src/icons/cloud-upload.svg"); }
+.material-icon.settings-gear { mask-image: url("@vscode/codicons/src/icons/settings-gear.svg"); }
+.material-icon.history { mask-image: url("@vscode/codicons/src/icons/history.svg"); }
+.material-icon.folder-opened { mask-image: url("@vscode/codicons/src/icons/folder-opened.svg"); }
+.material-icon.export { mask-image: url("@vscode/codicons/src/icons/export.svg"); }
+.material-icon.sparkle { mask-image: url("@vscode/codicons/src/icons/sparkle.svg"); }
+.material-icon.open-preview { mask-image: url("@vscode/codicons/src/icons/open-preview.svg"); }
+.material-icon.circuit-board { mask-image: url("@vscode/codicons/src/icons/circuit-board.svg"); }
+.material-icon.edit { mask-image: url("@vscode/codicons/src/icons/edit.svg"); }
+.material-icon.undo { mask-image: url("@vscode/codicons/src/icons/redo.svg"); transform: scaleX(-1); }
+.material-icon.redo { mask-image: url("@vscode/codicons/src/icons/redo.svg"); }
+.material-icon.save { mask-image: url("@vscode/codicons/src/icons/save.svg"); }
+.material-icon.list-ordered { mask-image: url("@vscode/codicons/src/icons/list-ordered.svg"); }
+.material-icon.close { mask-image: url("@vscode/codicons/src/icons/close.svg"); }
+.material-icon.add { mask-image: url("@vscode/codicons/src/icons/add.svg"); }
+.material-icon.new-file { mask-image: url("@vscode/codicons/src/icons/new-file.svg"); }
+.material-icon.table { mask-image: url("@vscode/codicons/src/icons/table.svg"); }
+.material-icon.key { mask-image: url("@vscode/codicons/src/icons/key.svg"); }
+.material-icon.link { mask-image: url("@vscode/codicons/src/icons/link.svg"); }
+.material-icon.trash { mask-image: url("@vscode/codicons/src/icons/trash.svg"); }
+
+.studio {
+	--line: var(--vscode-panel-border, color-mix(in srgb, var(--foreground) 18%, transparent));
+	--quiet: var(--vscode-descriptionForeground);
+	--link: var(--vscode-textLink-foreground);
+	--tint: color-mix(in srgb, var(--link) 10%, var(--background));
+	--surface: color-mix(in srgb, var(--foreground) 4%, var(--background));
+	--border: var(--line);
+	display: flex;
+	flex-direction: column;
+	height: 100%;
+	color: var(--foreground);
+	background: var(--background);
+	line-height: 1.55;
+	overflow: auto;
+}
+
+.studio :is(h1, h2, h3, strong) { font-weight: 600; }
+.studio h1 { font-size: 24px; margin-bottom: 6px; }
+.studio h2 { font-size: 15px; }
+.studio h3 { display: flex; align-items: center; gap: 8px; }
+.studio :is(h2, h3, p, small, code, label, pre, aside) { overflow-wrap: anywhere; }
+.studio :is(small, p, code) { color: var(--quiet); }
+.studio small { font-size: 12px; }
+.studio :is(code, pre, textarea) { font-family: var(--vscode-editor-font-family); font-size: 12px; }
+.studio pre { white-space: pre-wrap; margin-top: 8px; user-select: text; }
+.studio ol { list-style: decimal; padding-left: 20px; }
+.studio :is(button, select, summary, input[type="checkbox"]) { cursor: pointer; }
+.studio button:disabled { opacity: .5; cursor: default; }
+.studio :focus-visible { outline: 1px solid var(--ring); outline-offset: 1px; }
+.studio :is(select, input:not([type="checkbox"]), textarea) {
+	color: var(--vscode-input-foreground);
+	background: var(--input);
+	border: 1px solid var(--vscode-input-border, var(--line));
+	border-radius: 4px;
+	min-height: 30px;
+	padding: 4px 8px;
+	font-size: inherit;
+	max-width: 100%;
+}
+.studio select { padding-right: 16px; }
+.studio input:read-only:not([type="checkbox"]) { color: var(--quiet); }
+.studio textarea { resize: vertical; }
+.studio input[type="checkbox"] { accent-color: var(--primary); }
+.studio label { display: grid; gap: 6px; min-width: 0; }
+.studio label:has(input[type="checkbox"], [role="switch"]) { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.studio [data-slot="button"] { min-height: 28px; height: auto; font-size: 12px; padding: 4px 9px; border-radius: 4px; }
+.studio [data-slot="button"][aria-label] { width: 28px; padding-inline: 0; }
+.studio [data-slot="switch"] { flex-shrink: 0; border-color: var(--line); }
+.studio [data-slot="switch"][data-state="unchecked"] { background: var(--quiet); }
+.studio .material-icon { width: 16px; height: 16px; flex: none; }
+.studio .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.studio .stack { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.studio .grow { flex: 1; min-width: 0; }
+.studio .top, .studio nav { padding: 10px 16px; border-bottom: 1px solid var(--line); }
+.studio .project, .studio nav button { display: inline-flex; align-items: center; gap: 8px; }
+.studio .project { max-width: 100%; }
+.studio .project strong { font-size: 15px; max-width: min(30vw, 300px); text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
+.studio .project .edit { color: var(--quiet); width: 13px; }
+.studio nav { gap: 18px; padding-block: 0; }
+.studio nav button { font-size: 13px; color: var(--quiet); border-bottom: 2px solid transparent; padding: 9px 2px; }
+.studio nav button[aria-current="page"] { border-color: var(--ring); color: var(--foreground); }
+.studio nav button:not(:disabled):hover, .studio .project:hover { color: var(--link); }
+.studio main { flex: 1; min-height: 225px; overflow: auto; }
+.studio .status { min-height: 32px; border-top: 1px solid var(--line); padding: 4px 16px; font-size: 12px; }
+.studio .status > span:first-child { max-width: min(100%, 65ch); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.studio .error, .studio .issue { color: var(--vscode-errorForeground); }
+.studio .busy, .studio summary { color: var(--link); }
+.studio .issue { padding: 4px 18px 12px; }
+
+.studio .content, .studio .welcome { max-width: 1080px; margin-inline: auto; padding: clamp(14px, 3vw, 32px); }
+.studio .welcome { max-width: 850px; padding-top: clamp(26px, 15vh, 160px); }
+.studio .starts { margin-top: 26px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+.studio .starts button, .studio .box {
+	border: 1px solid var(--line);
+	border-radius: 8px;
+	padding: 18px;
+	background: var(--background);
+	text-align: left;
+}
+.studio .starts button:hover { border-color: var(--link); background: var(--tint); }
+.studio .starts .material-icon { width: 26px; height: 26px; color: var(--link); margin-block: 4px 14px; }
+.studio .starts p { margin-top: 6px; font-size: 12px; }
+.studio .start-actions { justify-content: center; padding-bottom: 20px; }
+
+.studio .model-layout { display: grid; grid-template-columns: minmax(0, 1fr) clamp(264px, 28vw, 340px); height: 100%; }
+.studio .diagram { display: flex; flex-direction: column; }
+.studio .tools { padding: 8px 14px; border-bottom: 1px solid var(--line); }
+.studio .tools select { max-width: min(65%, 250px); }
+.studio .caption { padding: 6px 12px; }
+.studio .board {
+	position: relative;
+	flex: 1;
+	overflow: auto;
+	background-color: var(--surface);
+	background-image: radial-gradient(var(--line) 1px, transparent 1px);
+	background-size: 16px 16px;
+	background-attachment: local;
+}
+.studio .sheet { position: relative; min-width: 100%; min-height: 100%; }
+.studio .links { position: absolute; width: 100%; height: 100%; color: var(--link); pointer-events: none; }
+.studio .links path { fill: none; stroke: currentColor; stroke-width: 1.5px; stroke-linejoin: round; }
+.studio .links :is(circle, text) { fill: currentColor; text-anchor: middle; font-size: 11px; }
+.studio .sheet article {
+	position: absolute;
+	border: 1px solid var(--line);
+	border-radius: 8px;
+	background: var(--background);
+	overflow: hidden;
+	box-shadow: 0 4px 12px #0001;
+}
+.studio .sheet article.selected { border-color: var(--ring); box-shadow: 0 0 0 2px var(--tint), 0 4px 16px #0002; z-index: 1; }
+.studio .table-title, .studio .db-row { display: flex; align-items: center; padding: 0 12px; gap: 7px; width: 100%; }
+.studio .table-title { background: var(--surface); cursor: grab; user-select: none; touch-action: none; }
+.studio .table-title:active { cursor: grabbing; }
+.studio .table-title :is(strong, code), .studio .db-row > span:not(.material-icon) { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+.studio .table-title code, .studio .db-row small { margin-left: auto; flex-shrink: 0; max-width: 52%; }
+.studio .selected .table-title { background: var(--tint); }
+.studio .sheet .material-icon, .studio .relation { color: var(--link); }
+.studio .db-row { border-top: 1px solid var(--line); font-size: 12px; }
+.studio .db-row.system { color: var(--quiet); }
+.studio .db-row b { color: var(--vscode-errorForeground); }
+.studio .db-row em { font-size: 11px; font-style: normal; color: var(--link); flex: none; }
+.studio .inspector { padding: 16px; overflow-y: auto; border-left: 1px solid var(--line); }
+.studio .inspector code { display: block; }
+.studio .inspector .row h2 { max-width: 65%; }
+.studio .property { min-height: 36px; border-bottom: 1px solid var(--line); padding: 4px 0; gap: 3px; }
+.studio .property button.grow { overflow-wrap: anywhere; text-align: left; }
+.studio .relation { text-align: left; overflow-wrap: anywhere; }
+.studio .property:hover, .studio button.db-row:hover, .studio .relation:hover { background: var(--accent); }
+
+.studio aside { padding: 12px 14px; border-radius: 6px; background: var(--surface); }
+.studio aside :is(h3, code) { margin-bottom: 4px; }
+.studio aside > code { display: block; margin-top: 4px; }
+.studio .flow { display: grid; grid-template-columns: 1fr auto 1fr auto 1fr; align-items: center; gap: 8px; }
+.studio .flow aside { align-self: stretch; background: var(--tint); }
+.studio .flow h3 { color: var(--link); }
+.studio .reject { border-left: 2px solid var(--vscode-editorWarning-foreground); padding-left: 12px; overflow-wrap: anywhere; }
+.studio .binding-grid, .studio .pair { display: grid; gap: 16px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.studio [aria-pressed] { font-size: 12px; padding: 4px 8px; border-radius: 4px; }
+.studio [aria-pressed]:hover { background: var(--accent); }
+.studio [aria-pressed="true"] { color: var(--link); background: var(--tint); }
+.studio .routes > div { display: flex; gap: 10px; padding-block: 4px; justify-content: space-between; }
+
+.studio dialog {
+	margin: auto;
+	width: min(490px, 94vw);
+	max-height: 92vh;
+	color: var(--foreground);
+	background: var(--background);
+	border: 1px solid var(--line);
+	border-radius: 8px;
+	box-shadow: 0 12px 48px #0004;
+}
+.studio dialog::backdrop { background: #0006; }
+.studio dialog form { display: flex; flex-direction: column; max-height: 90vh; }
+.studio dialog header, .studio dialog footer { padding: 12px 18px; }
+.studio dialog header { border-bottom: 1px solid var(--line); }
+.studio dialog footer { border-top: 1px solid var(--line); justify-content: flex-end; }
+.studio .modal-content { overflow: auto; padding: 18px; }
+
+@media (max-width: 740px) {
+	.studio .model-layout { grid-template-columns: minmax(0, 1fr); height: auto; }
+	.studio .diagram { height: max(360px, 60vh); }
+	.studio .inspector { border-left: 0; border-top: 1px solid var(--line); }
+	.studio .starts, .studio .binding-grid, .studio .flow { grid-template-columns: 1fr; }
+	.studio .starts button { display: grid; grid-template-columns: auto 1fr; column-gap: 14px; padding: 14px; }
+	.studio .starts .material-icon { grid-row: span 2; align-self: center; margin: 0; }
+	.studio .welcome { padding-top: 24px; }
+	.studio .flow .material-icon { transform: rotate(90deg); justify-self: center; }
+	.studio .top, .studio nav { gap: 6px; padding-inline: 10px; }
+	.studio nav button { font-size: 12px; gap: 4px; }
+}
+
+@media (max-width: 440px) {
+	.studio nav button .material-icon { display: none; }
+	.studio .pair { grid-template-columns: minmax(0, 1fr); }
+	.studio .box { padding: 12px; }
+}
