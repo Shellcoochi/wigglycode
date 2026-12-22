@@ -2,6 +2,8 @@
 
 [产品目标与场景](studio/PRODUCT.md) · [操作手册](studio/README.md) · [模块入口](LOWCODE_DEVELOPMENT_README.md)
 
+下一轮按[系统设计工作台方案](studio/WORKBENCH.md)逐项验收。第一项从现有数据表搭建列表，在同一页面继续编辑每一项的内容、排版与详情入口。
+
 ## 已落地的主线
 
 | 阶段 | 验收路径 |
