@@ -174,6 +174,7 @@ export function PageWorkspace({ app, update, send, base, layouts, template, show
 				)}</div>
 			</div>}
 			<div className="rail-bottom">
+				{host.desktop && <button onClick={() => send('showHome')}><Icon name="home" />应用与模板</button>}
 				{!app.site && <button onClick={portal}><Icon name="globe" />门户网站模板</button>}
 				<button onClick={() => send('importDesign')}><Icon name="folder-opened" />导入设计</button>
 			</div>
@@ -203,7 +204,7 @@ export function PageWorkspace({ app, update, send, base, layouts, template, show
 		</div> : <div className="work-start">
 			<div className="row start-brand">
 				<strong>WigglyCode</strong><div className="grow" />
-				{host.home && <ActionButton icon="code" variant="ghost" onClick={() => host.postMessage({ command: 'closeHome' })}>代码模式</ActionButton>}
+				{host.home && <ActionButton icon="close" variant="ghost" onClick={() => host.postMessage({ command: 'closeHome' })}>关闭首页</ActionButton>}
 				{host.home ? <ActionButton icon="folder-opened" onClick={() => host.postMessage({ command: 'openProject' })}>打开应用</ActionButton>
 					: <ActionButton icon="folder-opened" onClick={() => send('importDesign')}>导入设计包</ActionButton>}
 			</div>

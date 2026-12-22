@@ -186,7 +186,7 @@ export class Studio {
 			return;
 		}
 		if (command === 'openSource') {
-			await vscode.commands.executeCommand('vscode.openWith', this.document.uri, 'default', vscode.ViewColumn.Beside);
+			await vscode.commands.executeCommand('vscode.openWith', this.document.uri, 'default', vscode.ViewColumn.Active);
 			return;
 		}
 		if (command === 'cancel') { this.request?.cancel(); return; }
@@ -231,6 +231,9 @@ export class Studio {
 
 	private async dispatch(command: string, payload: Payload) {
 		switch (command) {
+			case 'showHome':
+				await vscode.commands.executeCommand('wigglycode.lowcode.showHome');
+				return;
 			case 'showCode':
 				await vscode.commands.executeCommand('wigglycode.lowcode.showCode');
 				return;

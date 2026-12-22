@@ -10,7 +10,7 @@ import { Button } from '../components/ui/button';
 export type Action = 'save' | 'run' | 'stop' | 'plan' | 'generate' | 'exportSource' | 'exportDesign'
 	| 'preflight' | 'deploy' | 'rollback' | 'configureTarget' | 'inspectDeployment' | 'resumeDeployment' | 'stopDeployment'
 	| 'openCode' | 'checkCode' | 'debugCode' | 'configureAI' | 'ai' | 'importDesign'
-	| 'undo' | 'redo' | 'openSource' | 'cancel' | 'editPage' | 'openUrl' | 'showCode' | 'importPage';
+	| 'undo' | 'redo' | 'openSource' | 'cancel' | 'editPage' | 'openUrl' | 'showCode' | 'showHome' | 'importPage';
 
 export interface Status {
 	kind: 'busy' | 'ok' | 'error';

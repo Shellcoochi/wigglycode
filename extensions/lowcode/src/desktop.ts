@@ -53,6 +53,7 @@ export function activate(context: vscode.ExtensionContext): void {
 		}
 	};
 	context.subscriptions.push(
+		vscode.commands.registerCommand('wigglycode.lowcode.showHome', home),
 		vscode.commands.registerCommand('wigglycode.lowcode.openApplication', async () => {
 			try {
 				if (!vscode.workspace.workspaceFolders?.length) { home(); return; }
