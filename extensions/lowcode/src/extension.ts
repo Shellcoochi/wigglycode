@@ -8,11 +8,13 @@ import { LowCodeComponentsViewProvider } from './lowCodeComponentsView';
 import { LowCodeDesignerPanel, reportError } from './lowCodeDesignerPanel';
 import { LowCodeProjectProvider, type PageItem } from './lowCodeProjectProvider';
 import { LowCodeWorkbenchViewProvider } from './lowCodeWorkbenchViews';
+import { PageAI } from './pageAI';
 
 /** Bind commands to the active custom editor. Opening a page never replaces another page's session. */
 export function activate(context: vscode.ExtensionContext): void {
 	const projects = new LowCodeProjectProvider();
 	const editors = new LowCodeDesignerPanel(context.extensionUri);
+	const ai = new PageAI(context);
 	const webviewOptions = { retainContextWhenHidden: true };
 	context.subscriptions.push(projects, editors,
 		vscode.window.registerTreeDataProvider('wigglycode.project', projects),
@@ -53,6 +55,7 @@ export function activate(context: vscode.ExtensionContext): void {
 			await vscode.commands.executeCommand('vscode.openWith', uri, 'default', vscode.ViewColumn.Beside);
 		}
 	});
+	register('configureAI', () => ai.configure());
 	register('insertComponent', async (snippetId: string) => {
 		if (!editors.active) {
 			await open(await projects.choose());

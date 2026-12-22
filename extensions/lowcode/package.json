@@ -41,6 +41,7 @@
     "onCustomEditor:wigglycode.lowcode.designer",
     "onCommand:wigglycode.lowcode.newPage",
     "onCommand:wigglycode.lowcode.renamePage",
+    "onCommand:wigglycode.lowcode.configureAI",
     "onCommand:wigglycode.lowcode.openSource"
   ],
   "capabilities": {
@@ -155,6 +156,12 @@
       },
       {
         "category": "WigglyCode",
+        "command": "wigglycode.lowcode.configureAI",
+        "title": "配置 AI 模型",
+        "icon": "$(settings-gear)"
+      },
+      {
+        "category": "WigglyCode",
         "command": "wigglycode.lowcode.openSource",
         "title": "打开页面源文件",
         "icon": "$(json)"
@@ -238,6 +245,11 @@
           "command": "wigglycode.lowcode.newPage",
           "when": "view == wigglycode.project",
           "group": "navigation@1"
+        },
+        {
+          "command": "wigglycode.lowcode.configureAI",
+          "when": "view == wigglycode.project",
+          "group": "navigation@2"
         }
       ],
       "editor/title": [
