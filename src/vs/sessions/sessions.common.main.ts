@@ -216,8 +216,6 @@ import '../workbench/contrib/performance/browser/performance.contribution.js';
 // Notebook
 import '../workbench/contrib/notebook/browser/notebook.contribution.js';
 
-// Speech
-import '../workbench/contrib/speech/browser/speech.contribution.js';
 
 // Chat
 import '../workbench/contrib/chat/browser/chat.shared.contribution.js';

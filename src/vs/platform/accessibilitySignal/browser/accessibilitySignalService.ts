@@ -334,8 +334,6 @@ export class Sound {
 	public static readonly clear = Sound.register({ fileName: 'clear.mp3' });
 	public static readonly save = Sound.register({ fileName: 'save.mp3' });
 	public static readonly format = Sound.register({ fileName: 'format.mp3' });
-	public static readonly voiceRecordingStarted = Sound.register({ fileName: 'voiceRecordingStarted.mp3' });
-	public static readonly voiceRecordingStopped = Sound.register({ fileName: 'voiceRecordingStopped.mp3' });
 	public static readonly progress = Sound.register({ fileName: 'progress.mp3' });
 	public static readonly chatEditModifiedFile = Sound.register({ fileName: 'chatEditModifiedFile.mp3' });
 	public static readonly editsKept = Sound.register({ fileName: 'editsKept.mp3' });
@@ -661,34 +659,6 @@ export class AccessibilitySignal {
 		legacyAnnouncementSettingsKey: 'accessibility.alert.format',
 		announcementMessage: localize('accessibility.signals.format', 'Format'),
 		settingsKey: 'accessibility.signals.format'
-	});
-
-	public static readonly voiceRecordingStarted = AccessibilitySignal.register({
-		name: localize('accessibilitySignals.voiceRecordingStarted', 'Voice Recording Started'),
-		sound: Sound.voiceRecordingStarted,
-		legacySoundSettingsKey: 'audioCues.voiceRecordingStarted',
-		settingsKey: 'accessibility.signals.voiceRecordingStarted'
-	});
-
-	public static readonly voiceModeStarted = AccessibilitySignal.register({
-		name: localize('accessibilitySignals.voiceModeStarted', 'Voice Mode Started'),
-		sound: Sound.voiceRecordingStarted,
-		announcementMessage: localize('accessibility.signals.voiceModeStarted', 'Voice Mode Started'),
-		settingsKey: 'accessibility.signals.voiceModeStarted'
-	});
-
-	public static readonly voiceRecordingStopped = AccessibilitySignal.register({
-		name: localize('accessibilitySignals.voiceRecordingStopped', 'Voice Recording Stopped'),
-		sound: Sound.voiceRecordingStopped,
-		legacySoundSettingsKey: 'audioCues.voiceRecordingStopped',
-		settingsKey: 'accessibility.signals.voiceRecordingStopped'
-	});
-
-	public static readonly voiceModeStopped = AccessibilitySignal.register({
-		name: localize('accessibilitySignals.voiceModeStopped', 'Voice Mode Stopped'),
-		sound: Sound.voiceRecordingStopped,
-		announcementMessage: localize('accessibility.signals.voiceModeStopped', 'Voice Mode Stopped'),
-		settingsKey: 'accessibility.signals.voiceModeStopped'
 	});
 
 	public static readonly editsKept = AccessibilitySignal.register({

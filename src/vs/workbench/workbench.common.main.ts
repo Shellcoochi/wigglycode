@@ -222,8 +222,6 @@ import './contrib/performance/browser/performance.contribution.js';
 // Notebook
 import './contrib/notebook/browser/notebook.contribution.js';
 
-// Speech
-import './contrib/speech/browser/speech.contribution.js';
 
 // Chat
 import './contrib/chat/browser/chat.shared.contribution.js';
