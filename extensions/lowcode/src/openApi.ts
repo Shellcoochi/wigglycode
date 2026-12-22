@@ -3,11 +3,18 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import type { Application, Field, Table } from './application';
+import { editableField, tablePageId, type Application, type Field, type Table } from './application';
 
-const recordId = { type: 'integer', minimum: 1, maximum: Number.MAX_SAFE_INTEGER };
-const generated = { id: recordId, createdAt: { type: 'string', format: 'date-time' } };
-const idParameter = { in: 'path', name: 'id', required: true, schema: recordId };
+const positiveInteger = { type: 'integer', minimum: 1, maximum: Number.MAX_SAFE_INTEGER };
+const generated = { id: positiveInteger, createdAt: { type: 'string', format: 'date-time' } };
+const idParameter = { in: 'path', name: 'id', required: true, schema: positiveInteger };
+const text = { type: 'string' };
+const memberToken = { bearerAuth: [] };
+const optionalToken = { security: [{}, memberToken] };
+
+function complete(properties: Record<string, object>) {
+	return { type: 'object', properties, required: Object.keys(properties), additionalProperties: false };
+}
 
 function reference(name: string) {
 	return { $ref: '#/components/schemas/' + name };
@@ -28,7 +35,7 @@ function failure(description: string) {
 /** Query filters require a concrete value. JSON writes may also clear optional fields with null. */
 function fieldType(field: Field) {
 	switch (field.type) {
-		case 'reference': return { ...recordId, description: `关联 ${field.reference}.id` };
+		case 'reference': return { ...positiveInteger, description: `关联 ${field.reference}.id` };
 		case 'datetime': return { type: 'string', description: '日期时间，例如 2026-01-01T10:00:00Z' };
 		case 'text': return { type: 'string' };
 		case 'number':
@@ -37,26 +44,68 @@ function fieldType(field: Field) {
 }
 
 /** Distinguish a nullable column from one that can be omitted on insert or partial update. */
-function recordSchemas(table: Table) {
-	const writable = Object.fromEntries(table.fields.map(field => {
+function recordSchemas(table: Table, protectedApp: boolean) {
+	const writable: Record<string, object> = {};
+	const columns = Object.fromEntries(table.fields.map(field => {
 		const active = field.id === table.activeFieldId;
+		const flow = field.id === table.workflow?.fieldId ? table.workflow : undefined;
+		// Legacy, unrestricted APIs accept the active flag on insert and patch. Forms never bind it.
+		const canWrite = editableField(table, field.id) || (active && !protectedApp);
 		const value = fieldType(field);
-		return [field.id, {
+		const column = {
 			...value, title: field.label,
-			type: active || field.required ? value.type : [value.type, 'null'],
+			type: active || flow || field.required ? value.type : [value.type, 'null'],
+			...(!canWrite && { readOnly: true }),
 			...(field.required && field.type === 'text' && { pattern: '\\S' }),
 			...(active && { default: true }),
+			...(flow && { default: flow.initial, enum: [...new Set([flow.initial, ...flow.transitions.map(step => step.to)])] }),
+			...(table.catalog?.priceField === field.id && { minimum: 0.01, multipleOf: 0.01, maximum: Number.MAX_SAFE_INTEGER / 100 }),
+			...(table.catalog?.stockField === field.id && { ...positiveInteger, minimum: 0 }),
 			...(field.unique && { 'x-unique': true })
-		}];
+		};
+		if (canWrite) { writable[field.id] = column; }
+		return [field.id, column];
 	}));
-	const properties = { ...generated, ...writable };
 	const patch = { type: 'object', properties: writable, additionalProperties: false };
-	const required = table.fields.filter(field => field.required && field.id !== table.activeFieldId).map(field => field.id);
+	const required = table.fields.filter(field => field.required && editableField(table, field.id)).map(field => field.id);
 	return {
-		['Record.' + table.id]: { type: 'object', properties, required: Object.keys(properties), additionalProperties: false },
+		['Record.' + table.id]: complete({ ...generated, ...columns }),
 		['Create.' + table.id]: { ...patch, required },
 		['Patch.' + table.id]: patch
 	};
+}
+
+/** A guest can only read the pages explicitly granted to the public role. Invalid tokens never select this branch. */
+function sessionSchema(enabled: boolean, guest: boolean) {
+	const required = { const: enabled };
+	if (!enabled) { return complete({ required }); }
+	const grants = (actions: string[]) => ({
+		type: 'array',
+		items: complete({ pageId: text, actions: { type: 'array', items: { enum: actions } } })
+	});
+	return {
+		oneOf: [
+			guest ? complete({ required, guest: { const: true }, grants: grants(['view']) }) : complete({ required }),
+			complete({
+				required, member: complete({ name: text, organization: text, role: text }),
+				grants: grants(['view', 'create', 'update', 'disable', 'order', 'manageOrders'])
+			})
+		]
+	};
+}
+
+/** A protected schema is projected for the caller. Never embed the design's access policy in this response. */
+function applicationSchema(app: Application) {
+	const objects = { type: 'array', items: { type: 'object' } };
+	const schema = complete({
+		name: { const: app.name }, version: { const: app.version },
+		tables: objects, rules: objects, pages: objects
+	});
+	if (app.site) {
+		schema.properties.site = complete({ pages: objects, accent: text, footer: text });
+		if (!app.access) { schema.required.push('site'); }
+	}
+	return schema;
 }
 
 /** Match the filters allowed by database.mjs, including generated columns and literal search. */
@@ -70,33 +119,60 @@ function filters(table: Table) {
 
 /** Describe the generated server's public API, including endpoints that have no visual binding yet. */
 export function openApi(app: Application) {
+	const guest = app.access?.roles.find(role => role.id === app.access?.publicRoleId && role.grants.length);
+	const accessErrors = app.access ? {
+		401: failure('请登录，或检查成员令牌是否有效'), 403: failure('当前角色没有访问权限')
+	} : {};
 	const schemas: Record<string, object> = {
-		Error: { type: 'object', properties: { error: { type: 'string' } }, required: ['error'] }
+		Error: complete({ error: text })
 	};
+	const forms = Object.fromEntries(app.tables.map(table => [table.id, { type: 'object', title: table.name }]));
 	const paths: Record<string, object> = {
 		'/health': {
 			get: {
-				operationId: 'health', summary: '检查服务状态',
-				responses: { 200: response('当前服务版本', {
-					type: 'object', properties: { ok: { const: true }, version: { type: 'string' } }, required: ['ok', 'version']
-				}) }
+				operationId: 'health', summary: '检查服务状态', security: [],
+				responses: { 200: response('当前服务版本', complete({ ok: { const: true }, version: text })) }
+			}
+		},
+		'/auth/session': {
+			get: {
+				operationId: 'session', summary: '读取当前身份和页面权限',
+				...(app.access && optionalToken),
+				responses: {
+					200: response('required 表示已启用权限，guest 表示访客，member 包含成员、组织和角色名称',
+						sessionSchema(!!app.access, !!guest)),
+					...accessErrors
+				}
 			}
 		},
 		'/api/schema': {
 			get: {
 				operationId: 'schema', summary: '读取应用定义',
-				responses: { 200: response('当前应用的数据表、规则与页面绑定', { type: 'object', const: app }) }
+				...(guest && optionalToken),
+				responses: { 200: response('可访问的页面、数据表、规则和流转操作', applicationSchema(app)), ...accessErrors }
+			}
+		},
+		'/forms.json': {
+			get: {
+				operationId: 'forms', summary: '读取表单布局',
+				...(guest && optionalToken),
+				responses: {
+					200: response('按表标识索引的可见表单', { type: 'object', properties: forms, additionalProperties: false }),
+					...accessErrors
+				}
 			}
 		}
 	};
-	const readErrors = { 400: failure('参数错误'), 500: failure('服务内部错误') };
+	const readErrors = { ...accessErrors, 400: failure('参数错误'), 500: failure('服务内部错误') };
 	const missing = { 404: failure('记录不存在') };
 	const writeErrors = {
-		...readErrors, 403: failure('不允许跨站写入'), 409: failure('唯一字段冲突或违反关联规则'), 422: failure('手写校验未通过')
+		...readErrors, 403: failure(app.access ? '没有操作权限、直接写入状态字段或跨站写入' : '不允许跨站写入'),
+		409: failure('唯一字段冲突、违反关联规则或记录状态不允许此操作'), 422: failure('手写校验未通过')
 	};
 	const bodyErrors = { ...writeErrors, 413: failure('请求内容超过 1 MiB'), 415: failure('请提交 JSON 数据') };
 	for (const table of app.tables) {
-		Object.assign(schemas, recordSchemas(table));
+		Object.assign(schemas, recordSchemas(table, !!app.access));
+		const publicRead = guest?.grants.some(grant => grant.pageId === tablePageId(table.id) && grant.actions.includes('view'));
 		const row = reference('Record.' + table.id);
 		const path = '/api/' + table.id;
 		const operation = (action: string, label: string) => ({
@@ -105,7 +181,7 @@ export function openApi(app: Application) {
 		const request = (schema: string) => ({ required: true, ...json(reference(schema + '.' + table.id)) });
 		paths[path] = {
 			get: {
-				...operation('list', '查询'), parameters: filters(table),
+				...operation('list', '查询'), ...(publicRead && optionalToken), parameters: filters(table),
 				responses: { 200: response('按 ID 降序排列', { type: 'array', items: row }), ...readErrors }
 			},
 			post: {
@@ -116,11 +192,12 @@ export function openApi(app: Application) {
 		paths[path + '/{id}'] = {
 			parameters: [idParameter],
 			get: {
-				...operation('detail', '读取'),
+				...operation('detail', '读取'), ...(publicRead && optionalToken),
 				responses: { 200: response('记录详情', row), ...readErrors, ...missing }
 			},
 			patch: {
 				...operation('update', '编辑'), requestBody: request('Patch'),
+				...(table.workflow && { description: '仅初始状态的记录可编辑' }),
 				responses: { 200: response('更新后的记录', row), ...bodyErrors, ...missing }
 			}
 		};
@@ -129,7 +206,59 @@ export function openApi(app: Application) {
 				parameters: [idParameter],
 				post: {
 					...operation('disable', '停用'),
+					...(table.workflow && { description: '仅初始状态的记录可停用' }),
 					responses: { 200: response('停用后的记录', row), ...writeErrors, ...missing }
+				}
+			};
+		}
+		if (table.catalog) {
+			const line = { productId: positiveInteger, quantity: positiveInteger };
+			schemas.OrderRequest = complete({
+				requestId: { type: 'string', format: 'uuid', description: '每次新下单生成 UUID v4，重试时沿用原值' },
+				items: { type: 'array', minItems: 1, description: '每个商品只能出现一次', items: complete(line) }
+			});
+			schemas.Order = complete({
+				...generated, member: text, totalCents: positiveInteger,
+				items: { type: 'array', minItems: 1, items: complete({ ...line, name: text, priceCents: positiveInteger }) }
+			});
+			paths[path + '/orders'] = {
+				get: {
+					...operation('orders', '查看订单 · '), description: '会员查看本人的订单，具备订单管理权限的成员查看本表全部订单。',
+					responses: { 200: response('按订单编号倒序排列', { type: 'array', items: reference('Order') }), ...readErrors }
+				},
+				post: {
+					...operation('order', '下单 · '), requestBody: { required: true, ...json(reference('OrderRequest')) },
+					description: '服务端按当前单价扣减库存，金额以分返回。相同会员用同一请求标识重复提交相同明细只创建一个订单。',
+					responses: {
+						200: response('已存在的订单', reference('Order')), 201: response('新订单', reference('Order')),
+						...bodyErrors, ...missing, 409: failure('商品已停用、库存不足或请求标识对应其他明细')
+					}
+				}
+			};
+		}
+		if (table.workflow) {
+			schemas.HistoryEntry = complete({ ...generated, member: text, organization: text, role: text, action: text, from: text, to: text });
+			paths[path + '/{id}/history'] = {
+				parameters: [idParameter],
+				get: {
+					...operation('history', '查看流转历史 · '), description: '仅允许已登录且有该表查看权的成员读取',
+					responses: {
+						200: response('最近的操作排在最前', { type: 'array', items: reference('HistoryEntry') }),
+						...readErrors, ...missing
+					}
+				}
+			};
+			paths[path + '/{id}/transitions/{transitionId}'] = {
+				parameters: [idParameter, {
+					in: 'path', name: 'transitionId', required: true, description: '从当前成员的应用定义中选择流转操作',
+					schema: { type: 'string', enum: table.workflow.transitions.map(step => step.id) }
+				}],
+				post: {
+					...operation('transition', '流转'), description: '操作须匹配成员角色及记录当前状态。已停用的记录不能流转。',
+					responses: {
+						200: response('流转后的记录', row), ...writeErrors, ...missing,
+						409: failure('记录已停用或状态已变更，请刷新后重试')
+					}
 				}
 			};
 		}
@@ -137,6 +266,12 @@ export function openApi(app: Application) {
 	return {
 		openapi: '3.1.0', info: { title: app.name, version: String(app.version) },
 		tags: app.tables.map(table => ({ name: table.id, description: table.name })),
-		paths, components: { schemas }
+		...(app.access && { security: [memberToken] }),
+		paths, components: {
+			schemas,
+			...(app.access && { securitySchemes: {
+				bearerAuth: { type: 'http', scheme: 'bearer', description: '由部署管理员在服务端签发的成员令牌' }
+			} })
+		}
 	};
 }
