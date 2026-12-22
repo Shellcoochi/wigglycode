@@ -159,6 +159,12 @@ export class CustomEditorInput extends LazilyResolvedWebviewEditorInput {
 
 		capabilities |= EditorInputCapabilities.CanDropIntoEditor;
 
+		// The application studio owns navigation between pages, data and code.
+		// Standalone page editors still use the workbench's material and outline views.
+		if (this.viewType === 'wigglycode.lowcode.application') {
+			capabilities |= EditorInputCapabilities.OwnsWorkspaceNavigation;
+		}
+
 		if (!this.customEditorService.getCustomEditorCapabilities(this.viewType)?.supportsMultipleEditorsPerDocument) {
 			capabilities |= EditorInputCapabilities.Singleton;
 		}

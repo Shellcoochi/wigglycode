@@ -887,7 +887,13 @@ export const enum EditorInputCapabilities {
 	 * limit (`workbench.editor.limit`): it never counts towards the
 	 * limit and is never auto-closed to satisfy it.
 	 */
-	ExcludeFromEditorLimit = 1 << 12
+	ExcludeFromEditorLimit = 1 << 12,
+
+	/**
+	 * The input provides its own workspace navigation. When it occupies the
+	 * main editor area by itself, the workbench can set aside its file UI.
+	 */
+	OwnsWorkspaceNavigation = 1 << 13
 }
 
 export type IUntypedEditorInput = IResourceEditorInput | ITextResourceEditorInput | IUntitledTextResourceEditorInput | IResourceDiffEditorInput | IResourceMultiDiffEditorInput | IResourceSideBySideEditorInput | IResourceMergeEditorInput;

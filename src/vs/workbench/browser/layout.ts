@@ -3,7 +3,7 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { Disposable, DisposableMap, DisposableStore, IDisposable, toDisposable } from '../../base/common/lifecycle.js';
+import { Disposable, DisposableMap, DisposableStore, IDisposable, MutableDisposable, toDisposable } from '../../base/common/lifecycle.js';
 import { Event, Emitter } from '../../base/common/event.js';
 import { alert } from '../../base/browser/ui/aria/aria.js';
 import { EventType, addDisposableListener, getClientArea, size, IDimension, isAncestorUsingFlowTo, computeScreenAwareSize, getActiveDocument, getWindows, getActiveWindow, isActiveDocument, getWindow, getWindowId, getActiveElement, Dimension } from '../../base/browser/dom.js';
@@ -406,6 +406,19 @@ export abstract class Layout extends Disposable implements IWorkbenchLayoutServi
 
 			// Revalidate center layout when active editor changes: diff editor quits centered mode
 			this._register(this.mainPartEditorService.onDidActiveEditorChange(() => this.centerMainEditorLayout(this.stateModel.getRuntimeValue(LayoutStateKeys.MAIN_EDITOR_CENTERED))));
+
+			// Editor part options apply to all groups in the part. Keep the tab strips
+			// available for neighbouring editors whenever the user opens a split.
+			const mainPart = this.editorGroupService.mainPart;
+			const updateNavigation = () => this.setEditorNavigation(
+				!this.isZenModeActive() && mainPart.count === 1 &&
+				!!this.mainPartEditorService.activeEditor?.hasCapability(EditorInputCapabilities.OwnsWorkspaceNavigation)
+			);
+			this._register(this.mainPartEditorService.onDidActiveEditorChange(updateNavigation));
+			this._register(mainPart.onDidAddGroup(updateNavigation));
+			this._register(mainPart.onDidRemoveGroup(updateNavigation));
+			this._register(this.onDidChangeZenMode(updateNavigation));
+			updateNavigation();
 		});
 
 		// Configuration changes
@@ -1433,6 +1446,38 @@ export abstract class Layout extends Disposable implements IWorkbenchLayoutServi
 		}
 	}
 
+	private readonly navigationOptions = this._register(new MutableDisposable<IDisposable>());
+	private readonly hiddenForEditor = new Set<string>();
+
+	/** Yield the current window to an editor that supplies its own workspace navigation.
+	 * Only restore parts that were visible on entry. No user setting or other window is changed.
+	 */
+	private setEditorNavigation(active: boolean): void {
+		if (active === !!this.navigationOptions.value) {
+			return;
+		}
+
+		this.navigationOptions.value = active
+			? this.editorGroupService.mainPart.enforcePartOptions({ showTabs: 'none', editorActionsLocation: 'hidden' })
+			: undefined;
+
+		const update = (key: RuntimeStateKey<boolean>, setHidden: (hidden: boolean) => void) => {
+			const hidden = this.stateModel.getRuntimeValue(key);
+			if (active && !hidden) {
+				this.hiddenForEditor.add(key.name);
+				setHidden(true);
+			} else if (!active && this.hiddenForEditor.delete(key.name) && hidden) {
+				setHidden(false);
+			}
+		};
+
+		update(LayoutStateKeys.PANEL_HIDDEN, hidden => this.setPanelHidden(hidden, true));
+		update(LayoutStateKeys.AUXILIARYBAR_HIDDEN, hidden => this.setAuxiliaryBarHidden(hidden, true));
+		update(LayoutStateKeys.SIDEBAR_HIDDEN, hidden => this.setSideBarHidden(hidden));
+		update(LayoutStateKeys.ACTIVITYBAR_HIDDEN, hidden => this.setActivityBarHidden(hidden));
+		update(LayoutStateKeys.STATUSBAR_HIDDEN, hidden => this.setStatusBarHidden(hidden));
+	}
+
 	private isZenModeActive(): boolean {
 		return this.stateModel.getRuntimeValue(LayoutStateKeys.ZEN_MODE_ACTIVE);
 	}
@@ -1442,6 +1487,8 @@ export abstract class Layout extends Disposable implements IWorkbenchLayoutServi
 	}
 
 	toggleZenMode(skipLayout?: boolean, restoring = false): void {
+		// Zen mode must snapshot the actual workspace layout, not an editor's temporary layout.
+		this.setEditorNavigation(false);
 		const focusedPartPreTransition = this._getFocusedPart();
 
 		this.setZenModeActive(!this.isZenModeActive());
@@ -1721,7 +1768,7 @@ export abstract class Layout extends Disposable implements IWorkbenchLayoutServi
 				: this.workbenchGrid.getViewSize(this.auxiliaryBarPartView).width;
 			this.stateModel.setInitializationValue(LayoutStateKeys.AUXILIARYBAR_SIZE, auxiliaryBarSize as number);
 
-			this.stateModel.save(true, true);
+			this.stateModel.save(true, true, this.hiddenForEditor);
 		}));
 
 		this._register(Event.any(this.paneCompositeService.onDidPaneCompositeOpen, this.paneCompositeService.onDidPaneCompositeClose)(() => {
@@ -3120,7 +3167,7 @@ class LayoutStateModel extends Disposable {
 		this.setRuntimeValue(LayoutStateKeys.AUXILIARYBAR_HIDDEN, value);
 	}
 
-	save(workspace: boolean, global: boolean): void {
+	save(workspace: boolean, global: boolean, temporarilyHidden: ReadonlySet<string>): void {
 		let key: keyof typeof LayoutStateKeys;
 
 		const isZenMode = this.getRuntimeValue(LayoutStateKeys.ZEN_MODE_ACTIVE);
@@ -3133,7 +3180,8 @@ class LayoutStateModel extends Disposable {
 					continue; // Don't write out specific keys while in zen mode
 				}
 
-				this.saveKeyToStorage(stateKey);
+				// Reloading while a designer is active must retain the code workspace's visibility.
+				this.saveKeyToStorage(stateKey, temporarilyHidden.has(stateKey.name) ? false : undefined);
 			}
 		}
 	}
@@ -3195,8 +3243,7 @@ class LayoutStateModel extends Disposable {
 		this._onDidChangeState.fire({ key, value });
 	}
 
-	private saveKeyToStorage<T extends StorageKeyType>(key: WorkbenchLayoutStateKey<T>): void {
-		const value = this.stateCache.get(key.name) as T;
+	private saveKeyToStorage<T extends StorageKeyType>(key: WorkbenchLayoutStateKey<T>, value: T = this.stateCache.get(key.name) as T): void {
 		this.storageService.store(`${LayoutStateModel.STORAGE_PREFIX}${key.name}`, typeof value === 'object' ? JSON.stringify(value) : value, key.scope, key.target);
 	}
 

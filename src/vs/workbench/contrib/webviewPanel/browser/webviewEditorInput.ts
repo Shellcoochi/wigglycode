@@ -35,7 +35,9 @@ export class WebviewInput extends EditorInput {
 	}
 
 	public override get capabilities(): EditorInputCapabilities {
-		return EditorInputCapabilities.Readonly | EditorInputCapabilities.Singleton | EditorInputCapabilities.CanDropIntoEditor;
+		const capabilities = EditorInputCapabilities.Readonly | EditorInputCapabilities.Singleton | EditorInputCapabilities.CanDropIntoEditor;
+		// The project picker shares the application's workspace even before a folder is open.
+		return this.providerId === 'wigglycode.lowcode.home' ? capabilities | EditorInputCapabilities.OwnsWorkspaceNavigation : capabilities;
 	}
 
 	private readonly _resourceId = generateUuid();
