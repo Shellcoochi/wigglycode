@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import { applyApplicationOperations, customerApp, emptyApp, referencesFor, renameField, tablePageId, validateApplication, visitPage } from '../out/application.js';
 import { exportDesign, materialize, parseDesignArchive } from '../out/forms.js';
 import { applyPageOperations, findNode, validatePage } from '../out/pageModel.js';
-import { bindCollection, blankSitePage, cardDetail, cardField, collectionBlock, group, portalTemplate, siteBlock, sitePage } from '../out/site.js';
+import { bindCollection, blankSitePage, cardBindings, cardDetail, cardField, changeCardSource, collectionBlock, group, portalTemplate, siteBlock, sitePage } from '../out/site.js';
 
 test('无表门户直接通过工程校验，封面、插画、导航与排列在设计包往返后保持一致', () => {
 	const app = validateApplication({ ...emptyApp(), site: portalTemplate() });
@@ -111,7 +111,58 @@ test('同表两份卡片独立编排，嵌套字段改名保留绑定，后台�
 	assert.deepEqual(findNode(full.id, nodes), full);
 });
 
-test('卡片更换来源时重建单元，切换为统计后移除列数与内容', () => {
+test('保留卡片排版换表，嵌套的重复字段可分别映射，详情保持当前记录', () => {
+	const app = customerApp();
+	const [customers, followups] = app.tables;
+	const cards = collectionBlock('cards', customers, undefined, ['name', 'name', 'id', 'createdAt']);
+	const sibling = collectionBlock('cards', customers, undefined, ['name']);
+	sibling.id = 'sibling';
+	const [headline, name, id, created, detail] = cards.children;
+	name.title = '署名';
+	cards.title = '最新动态';
+	cards.props['data-columns'] = 2;
+	cards.children = [headline, group('byline', '摘要', [
+		siteBlock('image'), group('author', '作者', [name, id, created]), detail, siteBlock('button', 'home')
+	], { gap: 16 }, true)];
+	const page = sitePage('home', '首页', [cards, sibling]);
+	const original = structuredClone(page);
+	const bindings = cardBindings(cards, customers);
+	assert.deepEqual(bindings.map(item => item.field.id), ['name', 'name', 'id', 'createdAt']);
+	assert.deepEqual(bindings[1].path, ['摘要', '作者']);
+	const next = changeCardSource(page, cards.id, customers, followups, new Map([
+		[headline.id, 'content'], [name.id, 'owner'], [id.id, 'id'], [created.id, 'createdAt']
+	]));
+	validateApplication({ ...app, site: { pages: [next], accent: '#136e65', footer: '' } });
+	assert.deepEqual(page, original);
+	const expected = structuredClone(page.components);
+	findNode(cards.id, expected).props['data-collection'] = followups.id;
+	findNode(headline.id, expected).props['data-field'] = 'content';
+	findNode(headline.id, expected).title = '跟进内容';
+	findNode(name.id, expected).props['data-field'] = 'owner';
+	assert.deepEqual(next.components, expected);
+});
+
+test('换表时必须逐项确认，系统字段也不能隐式沿用，映射失败保留原稿', () => {
+	const [customers, followups] = customerApp().tables;
+	const cards = collectionBlock('cards', customers, undefined, ['name', 'id']);
+	const [name, id, detail] = cards.children;
+	const page = sitePage('home', '首页', [cards]);
+	const original = structuredClone(page);
+	const change = entries => changeCardSource(page, cards.id, customers, followups, new Map(entries));
+	const complete = [[name.id, 'content'], [id.id, 'id']];
+	assert.throws(() => change([complete[0]]), /ID.*选择新字段/);
+	assert.throws(() => change([complete[0], [id.id, 'phone']]), /跟进记录.*phone/);
+	assert.throws(() => change([...complete, [detail.id, 'owner']]), /字段映射/);
+	assert.throws(() => changeCardSource(page, cards.id, followups, customers, new Map()), /当前来源/);
+	assert.deepEqual(page, original);
+	cards.children = [detail];
+	cards.title = '客户 · 数据卡片';
+	const rebound = findNode(cards.id, change([]).components);
+	assert.deepEqual(rebound.children, [detail]);
+	assert.equal(rebound.title, '跟进记录 · 数据卡片');
+});
+
+test('重新生成卡片时重建单元，切换为统计后移除列数与内容', () => {
 	const app = customerApp();
 	const [customers, followups] = app.tables;
 	const cards = collectionBlock('cards', customers, undefined, ['id', 'phone']);

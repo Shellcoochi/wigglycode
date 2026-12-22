@@ -4,10 +4,12 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { useState } from 'react';
-import type { Application, Table } from '../../../src/application';
+import { displayFields, type Application, type Table } from '../../../src/application';
+import type { DesignerNode, PageSchema } from '../../../src/pageModel';
 import { fieldFor } from '../../../src/recordFields';
-import { Dialog, Icon } from './controls';
-import { pageFor } from './RecordFields';
+import { cardBindings, changeCardSource } from '../../../src/site';
+import { ActionButton, Dialog, Icon } from './controls';
+import { pageFor, tableFor } from './RecordFields';
 
 /** System fields are opt-in, just like the table's own fields. */
 export function cardFields(table: Table) {
@@ -21,7 +23,9 @@ export interface CardSource {
 
 /** Seed a new design from the existing view once. Subsequent edits belong to the card. */
 export function initialCards(app: Application, table: Table): CardSource {
-	return { table, fields: pageFor(app, table).columns };
+	const { display, columns } = pageFor(app, table);
+	// List headings may use fields absent from the remaining columns, e.g. an article title.
+	return { table, fields: [...new Set([...displayFields(display), ...columns])] };
 }
 
 /** Field selection is a draft until the containing dialog commits it as a single edit. */
@@ -39,7 +43,7 @@ export function CardFields({ source, change }: { source: CardSource; change: (so
 	</fieldset>;
 }
 
-/** Switching the source replaces a whole item design. Keep that change out of the live page until confirmed. */
+/** Regeneration replaces the whole item design. Keep that change out of the live page until confirmed. */
 export function CardDialog({ app, current, close, save }: {
 	app: Application;
 	current?: Table;
@@ -59,6 +63,47 @@ export function CardDialog({ app, current, close, save }: {
 			? <p className="issue">这会替换当前列表中每一项的排版、字段和按钮。原始记录和其他列表保持不变。</p>
 			: <small>每条记录生成一张卡片。插入后可直接调整其中的内容和排版。</small>}
 	</Dialog>;
+}
+
+/** Keep selections local to this dialog. A new table always requires fresh choices, even for matching field IDs. */
+export function ChangeCardSource({ app, page, node, commit }: {
+	app: Application; page: PageSchema; node: DesignerNode; commit: (page: PageSchema) => void;
+}) {
+	const [draft, setDraft] = useState<{ targetId?: string; mapping: Map<string, string> }>();
+	if (app.tables.length < 2) { return null; }
+	const source = tableFor(app, String(node.props!['data-collection']));
+	const target = draft?.targetId && tableFor(app, draft.targetId);
+	const bindings = target ? cardBindings(node, source) : [];
+	const fields = target ? cardFields(target) : [];
+	const close = () => setDraft(undefined);
+	return <>
+		<ActionButton icon="database" onClick={() => setDraft({ mapping: new Map() })}>更换来源</ActionButton>
+		{draft && <Dialog title="更换数据来源" confirm="确认更换" close={close}
+			disabled={!target || bindings.some(item => !draft.mapping.has(item.node.id))}
+			onConfirm={() => {
+				if (!target) { return; }
+				commit(changeCardSource(page, node.id, source, target, draft.mapping));
+				close();
+			}}>
+			<label>将「{source.name}」更换为<select required value={draft.targetId ?? ''}
+				onChange={event => setDraft({ targetId: event.target.value, mapping: new Map() })}>
+				<option value="" disabled>选择新表</option>
+				{app.tables.filter(table => table.id !== source.id).map(table =>
+					<option key={table.id} value={table.id}>{table.name} · {table.id}</option>)}
+			</select></label>
+			<small>保留排版和按钮。详情按钮将打开新表中的当前记录，查看权限由新表决定。</small>
+			{bindings.length > 0 && <strong>字段映射 · 已选 {draft.mapping.size} / {bindings.length}</strong>}
+			{bindings.map(({ node: item, field, path }, index) => <label key={item.id}>
+				{index + 1}. {[...path, item.title || field.label].join(' / ')}{item.title && item.title !== field.label && '（' + field.label + '）'}
+				<select required value={draft.mapping.get(item.id) ?? ''} onChange={event => setDraft({
+					...draft, mapping: new Map(draft.mapping).set(item.id, event.target.value)
+				})}>
+					<option value="" disabled>选择新字段</option>
+					{fields.map(option => <option key={option.id} value={option.id}>{option.label} · {option.id}</option>)}
+				</select>
+			</label>)}
+		</Dialog>}
+	</>;
 }
 
 /** The structure tree stays usable for records with many fields, including fields absent from the initial view. */

@@ -12,7 +12,7 @@ import { copyNode } from '../components/web-designer/hooks/use-clipboard';
 import { NumberSetter } from '../components/web-designer/setter/number-setter';
 import type { NodePatch } from '../components/web-designer/types';
 import { ActionButton, Dialog, Icon, type Editor } from './controls';
-import { CardDialog, cardFields, FieldPicker } from './DataCards';
+import { CardDialog, cardFields, ChangeCardSource, FieldPicker } from './DataCards';
 import { ModelDialog } from './Model';
 import { fieldFor, tableFor } from './RecordFields';
 import { findCard } from './pageMove';
@@ -212,6 +212,7 @@ function CollectionSettings({ app, page, node, commit, patch, addField, addDetai
 			{Object.entries(collectionViews).map(([id, label]) => <option key={id} value={id} disabled={id === 'shop' && !table.catalog}>{label}</option>)}
 		</select></label>
 		{cards && <>
+			<ChangeCardSource app={app} page={page} node={node} commit={commit} />
 			<div className="columns-control" role="group" aria-label="每行卡片数">
 				{[0, 1, 2, 3, 4].map(count => <button key={count} type="button"
 					aria-pressed={(node.props!['data-columns'] ?? 0) === count}

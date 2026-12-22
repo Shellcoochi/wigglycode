@@ -260,7 +260,47 @@ export function collectionBlock(view: View, table: Table, groupId?: string, fiel
 	return node;
 }
 
-/** Replacing a source rebuilds its item layout even when both tables happen to use the same field IDs. */
+/** Report each field occurrence in layout order. Its container path distinguishes repeated bindings in the dialog. */
+export function cardBindings(card: DesignerNode, source: Table) {
+	if (card.props?.['data-view'] !== 'cards' || card.props['data-collection'] !== source.id) {
+		throw new Error('请检查数据卡片的当前来源');
+	}
+	const bindings: { node: DesignerNode; field: Field; path: string[] }[] = [];
+	function collect(node: DesignerNode, path: string[]) {
+		const id = node.props?.['data-field'];
+		if (typeof id === 'string') {
+			bindings.push({ node, field: fieldFor(source, id), path });
+		}
+		node.children?.forEach(child => collect(child, [...path, node.title || node.componentName]));
+	}
+	card.children?.forEach(child => collect(child, []));
+	return bindings;
+}
+
+/** Remap by node ID in one edit. Detail actions already resolve their row from the enclosing card. */
+export function changeCardSource(page: PageSchema, id: string, source: Table, target: Table, mapping: ReadonlyMap<string, string>) {
+	const next = structuredClone(page);
+	const card = findNode(id, next.components);
+	if (!card) { throw new Error('请选择数据卡片'); }
+	const bindings = cardBindings(card, source);
+	for (const { node, field } of bindings) {
+		const targetId = mapping.get(node.id);
+		if (!targetId) { throw new Error('请为「' + (node.title || field.label) + '」选择新字段'); }
+		const replacement = fieldFor(target, targetId);
+		if (node.title === field.label) { node.title = replacement.label; }
+		node.props!['data-field'] = replacement.id;
+	}
+	if (mapping.size !== bindings.length) { throw new Error('字段映射包含卡片以外的内容'); }
+	// Starter lists include the source in their default layer name. Preserve user-defined names.
+	if (card.title === source.name + ' · ' + collectionViews.cards) {
+		card.title = target.name + ' · ' + collectionViews.cards;
+	}
+	card.props!['data-collection'] = target.id;
+	next.meta.updatedAt = new Date().toISOString();
+	return validatePage(next);
+}
+
+/** Explicit regeneration rebuilds the item layout even when both tables use the same field IDs. */
 export function bindCollection(page: PageSchema, id: string, view: View, table: Table, groupId?: string, fieldIds?: string[]) {
 	const next = structuredClone(page);
 	const node = findNode(id, next.components);

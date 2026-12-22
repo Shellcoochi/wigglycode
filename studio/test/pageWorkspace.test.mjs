@@ -11,6 +11,7 @@ import { buildSync } from 'esbuild';
 import { customerApp, emptyApp } from '../out/application.js';
 import { materialize } from '../out/forms.js';
 import { blankSitePage } from '../out/site.js';
+import { contentStudio } from '../out/starters.js';
 import { setupEditor } from './editorFixture.mjs';
 
 const root = join(import.meta.dirname, '..');
@@ -130,4 +131,42 @@ test('在卡片内用键盘将字段移进容器，切换文字和绑定，不�
 	assert.equal(canvas().querySelectorAll(`[data-renderer-id="${container}"] [data-field="phone"]`).length, 3);
 	await click('撤销');
 	assert.equal(find('.site-inspector textarea').value, '客户编号');
+});
+
+test('新卡片从列表的显示表达式取标题，再排列其余字段', async t => {
+	const { window, click, find, edit, draft } = await workspace(t, contentStudio());
+	await click('添加页面');
+	await edit(find('dialog input[placeholder]'), '文章归档');
+	await window.simulate(() => [...window.document.querySelectorAll('dialog button')].find(item => item.textContent === '数据卡片').click());
+	await click('创建页面');
+	const card = draft().site.pages.at(-1).components[0].children[0];
+	assert.equal(card.children[0].props['data-field'], 'title');
+});
+
+test('更换数据来源前须逐项指定新字段，提交后布局和详情按钮保留，撤销还原原表', async t => {
+	const app = customerApp();
+	app.site = { pages: [blankSitePage('目录')], accent: '#136e65', footer: '' };
+	const { click, choose, button, find, draft, window, canvas } = await workspace(t, app);
+	await click('数据卡片');
+	await click('插入卡片');
+	await click('2 列');
+	const card = () => draft().site.pages[0].components[0].children[0];
+	const ids = card().children.map(node => node.id);
+	await click('更换来源');
+	await choose(find('dialog select'), 'followups');
+	assert.ok(button('确认更换').disabled);
+	await click('取消');
+	assert.equal(card().props['data-collection'], 'customers');
+	await click('更换来源');
+	await choose(find('dialog select'), 'followups');
+	for (const select of [...window.document.querySelectorAll('dialog select')].slice(1)) {
+		await choose(select, 'content');
+	}
+	await click('确认更换');
+	assert.equal(card().props['data-collection'], 'followups');
+	assert.equal(card().props['data-columns'], 2);
+	assert.deepEqual(card().children.map(node => node.id), ids);
+	assert.match(canvas().querySelector('[data-record-id="2"]').textContent, /跟进内容示例 2/);
+	await click('撤销');
+	assert.equal(card().props['data-collection'], 'customers');
 });
