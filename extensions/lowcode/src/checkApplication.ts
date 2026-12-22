@@ -243,6 +243,12 @@ export async function checkApplication(extension: string, node: string, projectI
 		try {
 			const source = await buildSource(extension, node, join(temp, 'app'), projectId, design);
 			signal.throwIfAborted();
+			// Never grant a test identity access or weaken a role policy to run anonymous CRUD probes.
+			if (design.app.access || !design.app.tables.length) {
+				const plan = await runtime.plan(source.directory, join(temp, 'data'));
+				if (plan.blocked.length) { throw new ApplicationCheckError(plan.blocked.join('\n')); }
+				return ['页面、导航与构建检查通过', design.app.access ? '已检查授权结构，成员接口需登录后验证' : '纯网站无需业务接口'];
+			}
 			stage = '启动隔离服务';
 			const server = await runtime.run(source.directory, join(temp, 'data'));
 			stage = '业务接口检查';

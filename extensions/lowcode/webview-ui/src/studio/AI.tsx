@@ -3,7 +3,7 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import type { Application, Field } from '../../../src/application';
+import { pageCount, visitPage, type Application, type Field } from '../../../src/application';
 import { ActionButton, Dialog, Icon } from './controls';
 import { types as fieldTypes } from './Model';
 import { fieldFor, tableFor } from './RecordFields';
@@ -37,17 +37,17 @@ export function InstructionDialog({ app, instruction, edit, state, configure, su
 		cancel={state.phase === 'cancelling' ? '正在取消…' : generating ? '取消生成' : '取消'}>
 		<div className="row ai-context">
 			<Icon name="circuit-board" /><strong>{app.name}</strong>
-			<small>{app.tables.length} 张表 · {app.rules.length} 条规则 · {app.pages.length} 个页面</small>
+			<small>{app.tables.length} 张表 · {app.rules.length} 条规则 · {pageCount(app)} 个页面</small>
 			<span className="grow" />
 			<ActionButton icon="settings-gear" variant="ghost" disabled={generating} onClick={configure}>配置模型</ActionButton>
 		</div>
 		<label className="ai-instruction">开发需求
 			<textarea autoFocus rows={6} required readOnly={generating} value={instruction} onChange={e => edit(e.target.value)}
-				placeholder={app.tables.length
+				placeholder={pageCount(app)
 					? '描述要修改的表、字段、页面或业务规则，以及希望保留的内容。'
-					: '例如，创建一个客户跟进系统。客户编号应唯一，停用客户不能新增跟进。'} />
+					: '例如，创建一个建筑工作室网站，首页介绍服务，用按钮链接到作品、联系我们两个页面。'} />
 		</label>
-		<small>点击「生成方案」会向已配置的模型发送需求和当前设计结构。请勿填写密钥或真实业务记录。确认方案后才会写入工程。</small>
+		<small>生成方案时会向已配置的模型发送需求、设计结构和页面静态文案。请勿包含密钥或真实业务记录。确认后才会写入工程。</small>
 		{generating && <p className="busy" role="status">{state.phase === 'cancelling' ? '正在停止生成…' : state.message ?? '正在请求模型…'}</p>}
 		{state.error && <p className="error" role="alert">{state.error}</p>}
 	</Dialog>;
@@ -96,6 +96,18 @@ function describe(app: Application) {
 			['提交后刷新', page.refresh ? '是' : '否'],
 			['错误提示', page.errorMode === 'toast' ? '弹出提示' : '页面内显示']
 		]) });
+	}
+	for (const page of app.site?.pages ?? []) {
+		const values = new Map<string, Property>([['页面名称', page.meta.name]]);
+		visitPage(page.components[0], node => {
+			if (typeof node.props?.children === 'string') {
+				values.set(node.title + ' · ' + node.id, node.props.children);
+			}
+			if (typeof node.props?.['data-page'] === 'string') {
+				values.set('跳转 · ' + node.id, node.props['data-page']);
+			}
+		});
+		items.set('site.' + page.meta.id, { title: '网站页面 · ' + page.meta.name, values });
 	}
 	return items;
 }
