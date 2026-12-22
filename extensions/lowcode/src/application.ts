@@ -212,3 +212,59 @@ export function customerApp(): Application {
 			activeFieldId: 'active', message: '客户已停用，不能新增跟进记录', enabled: true }]
 	});
 }
+
+const changes = z.array(z.discriminatedUnion('type', [
+	z.object({ type: z.literal('name'), name: label }).strict(),
+	z.object({ type: z.literal('createTable'), table: table.omit({ x: true, y: true }) }).strict(),
+	z.object({ type: z.literal('addField'), tableId: key, field, filter: z.boolean().optional() }).strict(),
+	z.object({ type: z.literal('setRule'), rule }).strict(),
+	z.object({ type: z.literal('setPage'), page }).strict()
+])).min(1, '请给出工程操作');
+
+/** Models may contribute declarative edits, never migrations, source files or deployment commands. */
+export function applyApplicationOperations(base: Application, input: unknown) {
+	const app = structuredClone(base);
+	const summary: string[] = [];
+	for (const op of parseValue(changes, input)) {
+		switch (op.type) {
+			case 'name':
+				app.name = op.name;
+				summary.push('应用名称 · ' + op.name);
+				break;
+			case 'createTable': {
+				const n = app.tables.length;
+				const t = { ...op.table, x: 32 + n % 2 * 362, y: 58 + Math.floor(n / 2) * 380 };
+				app.tables.push(t);
+				app.pages.push(defaultPage(t));
+				summary.push(`新建 ${t.name}（${t.fields.map(f => f.label).join('、')}），生成接口和页面`);
+				break;
+			}
+			case 'addField': {
+				const t = app.tables.find(t => t.id === op.tableId);
+				const p = app.pages.find(p => p.tableId === op.tableId);
+				if (!t || !p) { throw new Error('找不到表 · ' + op.tableId); }
+				t.fields.push(op.field);
+				p.fields.push(op.field.id);
+				p.columns.push(op.field.id);
+				if (op.filter) { p.filters.push(op.field.id); }
+				summary.push(`${t.name} · 新增${op.field.required ? '必填' : '可选'}字段 ${op.field.label}${op.filter ? ' 和筛选项' : ''}`);
+				break;
+			}
+			case 'setRule': {
+				const index = app.rules.findIndex(r => r.id === op.rule.id);
+				app.rules.splice(index < 0 ? app.rules.length : index, 1, op.rule);
+				summary.push(`${op.rule.enabled ? '启用' : '关闭'}规则 · ${op.rule.message}`);
+				break;
+			}
+			case 'setPage': {
+				const index = app.pages.findIndex(p => p.tableId === op.page.tableId);
+				if (index < 0) { throw new Error('未建表 · ' + op.page.tableId); }
+				app.pages[index] = op.page;
+				summary.push(`更新页面 · ${op.page.title}（${op.page.fields.join('、')}）`);
+				break;
+			}
+		}
+	}
+	if (!app.tables.length) { throw new Error('请至少创建一张表'); }
+	return { app: validateApplication(app), summary };
+}

@@ -208,7 +208,7 @@ async function requestOperations(connection: Connection, prompt: Prompt, token: 
 	try {
 		result = JSON.parse(content);
 	} catch {
-		throw new Error(vscode.l10n.t("模型没有返回有效的页面操作 JSON。"));
+		throw new Error(vscode.l10n.t("模型没有返回有效的操作 JSON。"));
 	}
 	if (!Array.isArray(result?.operations) || Object.keys(result).length !== 1) {
 		throw new Error(vscode.l10n.t("模型应只返回包含 operations 数组的对象。"));
@@ -300,18 +300,23 @@ export class PageAI {
 
 	/** Return a proposed edit without changing a document or invoking any model-supplied tools. */
 	async generate(page: PageSchema, instruction: string, token: vscode.CancellationToken): Promise<PageOperation[]> {
-		const connection = await this.connection();
-		if (!connection) {
-			throw new Error(vscode.l10n.t("请先配置页面 AI 模型。"));
-		}
 		const user = JSON.stringify({ instruction, components: page.components.map(describeNode) });
-		const result = await requestOperations(connection, { system: editPrompt, user }, token);
+		const result = await this.request({ system: editPrompt, user }, token);
 		if (!result.length) {
 			throw new Error(vscode.l10n.t("模型未提出页面修改，请说明要更改的组件和内容。"));
 		}
 		const operations = parsePageOperations(result);
 		checkModelWrites(page, operations);
 		return operations;
+	}
+
+	/** Use the same secret store and response checks for application and page operations. */
+	async request(prompt: Prompt, token: vscode.CancellationToken): Promise<unknown[]> {
+		const connection = await this.connection();
+		if (!connection) {
+			throw new Error(vscode.l10n.t("请先配置 AI 模型。"));
+		}
+		return requestOperations(connection, prompt, token);
 	}
 
 	/** Re-read the current connection so a deletion or replacement in another window takes effect. */
