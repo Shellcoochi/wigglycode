@@ -7,6 +7,7 @@ import { z } from 'zod';
 import { accessSchema, validateAccess } from './access';
 import { validateWorkflow, workflowSchema } from './workflow';
 import { findNode, identifier as pageId, pageSchema, parseValue, validatePage, type DesignerNode } from './pageModel';
+import { fieldFor } from './recordFields';
 import { heading as headingStyle, section, sitePage, text, siteBlock } from './site';
 
 const identifier = /^[a-zA-Z][a-zA-Z0-9_]*$/;
@@ -52,10 +53,34 @@ export function pageCount(app: Application): number {
 	return app.pages.length + (app.site?.pages.length ?? 0);
 }
 
-/** Walk nested content rather than assuming that bindings live in top-level sections. */
-export function visitPage(node: DesignerNode, visit: (item: DesignerNode) => void): void {
-	visit(node);
-	node.children?.forEach(child => visitPage(child, visit));
+/** A card supplies the current record only to its descendants, including those inside layout containers. */
+export function visitPage(node: DesignerNode, visit: (item: DesignerNode, card?: DesignerNode) => void, card?: DesignerNode): void {
+	visit(node, card);
+	const owner = node.props?.['data-view'] === 'cards' ? node : card;
+	node.children?.forEach(child => visitPage(child, visit, owner));
+}
+
+/** Field values and detail actions have a single source of truth, the enclosing card's record. */
+function validateCardItem(node: DesignerNode, table?: Table) {
+	const fieldId = node.props?.['data-field'];
+	const label = node.props?.['data-label'];
+	const detail = node.props?.['data-detail'];
+	if (fieldId === undefined && label === undefined && detail === undefined) { return; }
+	if (!table) {
+		throw new Error('记录字段和详情按钮须放在数据卡片内 · ' + node.title);
+	}
+	if (detail !== undefined) {
+		if (node.componentName !== 'Button' || detail !== true || node.props?.['data-page'] !== undefined) {
+			throw new Error('详情按钮只能打开当前记录，不能同时跳转到其他页面 · ' + node.title);
+		}
+	}
+	if (fieldId !== undefined || label !== undefined) {
+		if (node.componentName !== 'Text' || typeof fieldId !== 'string' || label !== undefined && typeof label !== 'boolean'
+			|| node.props?.children !== undefined || node.bindings?.children) {
+			throw new Error('请检查数据卡片的字段绑定 · ' + node.title);
+		}
+		fieldFor(table, fieldId);
+	}
 }
 
 /** A public page can reference other pages, never a local data connection or its samples. */
@@ -64,10 +89,12 @@ function validateSite(app: Application): void {
 	const ids = app.site.pages.map(item => item.meta.id);
 	distinct(ids, '网站页面');
 	const routes = new Set([...ids, ...app.pages.map(item => tablePageId(item.tableId))]);
-	function inspect(node: DesignerNode) {
-		if (['data-page', 'data-collection', 'data-view', 'data-group'].some(prop => node.bindings?.[prop])) {
+	const fixedProps = ['data-page', 'data-collection', 'data-view', 'data-group', 'data-field', 'data-label', 'data-detail', 'data-columns'];
+	function inspect(node: DesignerNode, card?: DesignerNode) {
+		if (fixedProps.some(prop => node.bindings?.[prop])) {
 			throw new Error('页面链接与数据区块须使用固定的目标 · ' + node.title);
 		}
+		validateCardItem(node, card && app.tables.find(table => table.id === card.props!['data-collection']));
 		const link = node.props?.['data-page'];
 		if (link !== undefined && (node.componentName !== 'Button' || typeof link !== 'string' || !routes.has(link))) {
 			throw new Error('请检查页面链接 · ' + node.title + ' 指向的页面不存在');
@@ -75,9 +102,16 @@ function validateSite(app: Application): void {
 		const collection = node.props?.['data-collection'];
 		const view = node.props?.['data-view'];
 		const group = node.props?.['data-group'];
+		const columns = node.props?.['data-columns'];
+		if (columns !== undefined && (view !== 'cards' || typeof columns !== 'number' || !Number.isInteger(columns) || columns < 1 || columns > 4)) {
+			throw new Error('仅数据卡片可设置列数，范围为 1 到 4 · ' + node.title);
+		}
 		if (collection === undefined && view === undefined && group === undefined) { return; }
+		if (card) {
+			throw new Error('数据卡片内不能嵌套其他数据区块 · ' + node.title);
+		}
 		const table = app.tables.find(item => item.id === collection);
-		if (!table || node.id === 'root' || node.componentName !== 'Container' || node.children?.length
+		if (!table || node.id === 'root' || node.componentName !== 'Container' || view !== 'cards' && node.children?.length
 			|| (view !== 'cards' && view !== 'metric' && view !== 'board' && !(view === 'shop' && table.catalog))) {
 			throw new Error('请检查数据区块的关联表和展示方式 · ' + node.title);
 		}
@@ -250,9 +284,12 @@ export function defaultPage(t: Table): AppPage {
 export function referencesFor(app: Application, tableId: string, fieldId: string): string[] {
 	const result: string[] = [];
 	for (const item of app.site?.pages ?? []) {
-		visitPage(item.components[0], node => {
+		visitPage(item.components[0], (node, card) => {
 			if (node.props?.['data-collection'] === tableId && node.props['data-group'] === fieldId) {
 				result.push(item.meta.name + ' · 看板分组');
+			}
+			if (card?.props?.['data-collection'] === tableId && node.props?.['data-field'] === fieldId) {
+				result.push(item.meta.name + ' · 数据卡片 · ' + node.title);
 			}
 		});
 	}
@@ -282,6 +319,18 @@ function ruleParent(app: Application, r: Rule): string | undefined {
 	return app.tables.find(t => t.id === r.tableId)?.fields.find(f => f.id === r.referenceId)?.reference;
 }
 
+/** Refresh generated layer names in the working copy without overwriting a custom layer title. */
+export function setFieldLabel(app: Application, table: Table, field: Field, label: string) {
+	for (const page of app.site?.pages ?? []) {
+		visitPage(page.components[0], (node, card) => {
+			if (card?.props?.['data-collection'] === table.id && node.props?.['data-field'] === field.id && node.title === field.label) {
+				node.title = label;
+			}
+		});
+	}
+	field.label = label;
+}
+
 export function renameField(app: Application, tableId: string, from: string, to: string): Application {
 	const result = structuredClone(app);
 	const t = result.tables.find(t => t.id === tableId);
@@ -292,9 +341,12 @@ export function renameField(app: Application, tableId: string, from: string, to:
 	const replace = (id: string) => id === from ? to : id;
 	selected.id = parseValue(key, to);
 	for (const item of result.site?.pages ?? []) {
-		visitPage(item.components[0], node => {
+		visitPage(item.components[0], (node, card) => {
 			if (node.props?.['data-collection'] === tableId && node.props['data-group'] === from) {
 				node.props['data-group'] = to;
+			}
+			if (card?.props?.['data-collection'] === tableId && node.props?.['data-field'] === from) {
+				node.props['data-field'] = to;
 			}
 		});
 	}
@@ -452,7 +504,7 @@ export function applyApplicationOperations(base: Application, input: unknown) {
 				const selected = t.fields.find(f => f.id === op.fieldId);
 				if (!selected) { throw new Error(`找不到字段 · ${op.tableId}.${op.fieldId}`); }
 				summary.push(`${t.name} · 字段 ${selected.id} 的标签从「${selected.label}」改为「${op.label}」`);
-				selected.label = op.label;
+				setFieldLabel(app, t, selected, op.label);
 				break;
 			}
 			case 'setRule': {

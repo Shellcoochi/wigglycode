@@ -5,10 +5,10 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { customerApp, emptyApp, tablePageId, validateApplication } from '../out/application.js';
+import { applyApplicationOperations, customerApp, emptyApp, referencesFor, renameField, tablePageId, validateApplication, visitPage } from '../out/application.js';
 import { exportDesign, materialize, parseDesignArchive } from '../out/forms.js';
 import { applyPageOperations, findNode, validatePage } from '../out/pageModel.js';
-import { bindCollection, blankSitePage, collectionBlock, portalTemplate, siteBlock } from '../out/site.js';
+import { bindCollection, blankSitePage, cardDetail, cardField, collectionBlock, group, portalTemplate, siteBlock, sitePage } from '../out/site.js';
 
 test('无表门户直接通过工程校验，封面、插画、导航与排列在设计包往返后保持一致', () => {
 	const app = validateApplication({ ...emptyApp(), site: portalTemplate() });
@@ -70,4 +70,89 @@ test('数据区块切换表或视图时清除旧的分组字段，原始页面�
 	}
 	assert.throws(() => bindCollection(page, 'root', 'cards', customers), /数据区块/);
 	assert.deepEqual(validatePage(added), added);
+});
+
+test('同表两份卡片独立编排，嵌套字段改名保留绑定，后台列表修改与新增字段不改变卡片', () => {
+	const app = customerApp();
+	const [customers] = app.tables;
+	const compact = collectionBlock('cards', customers, undefined, ['name', 'createdAt']);
+	const full = collectionBlock('cards', customers, undefined, ['code', 'phone', 'id']);
+	full.id = 'full';
+	const name = compact.children[0];
+	const page = applyPageOperations(sitePage('home', '首页', [compact, full]), [
+		{ type: 'insert', parentId: compact.id, node: group('intro', '简介', []), index: 0 },
+		{ type: 'move', id: name.id, parentId: 'intro' },
+		{ type: 'update', id: compact.id, patch: { props: { 'data-columns': 3 } } }
+	]);
+	app.site = { pages: [page], accent: '#136e65', footer: '' };
+	const owners = new Map();
+	visitPage(page.components[0], (node, card) => owners.set(node.id, card?.id));
+	assert.equal(owners.get(name.id), compact.id);
+	assert.equal(owners.get(full.id), undefined);
+	assert.equal(owners.get(full.children[0].id), full.id);
+	assert.ok(referencesFor(app, customers.id, 'name').includes('首页 · 数据卡片 · 客户名称'));
+	const next = applyApplicationOperations(app, [
+		{ type: 'patchPage', tableId: customers.id, patch: { columns: ['active'] } },
+		{ type: 'addField', tableId: customers.id, field: { id: 'notes', label: '内部备注', type: 'text', required: false, unique: false } }
+	]).app;
+	assert.deepEqual(next.site, app.site);
+	const relabeled = applyApplicationOperations(next, [
+		{ type: 'setFieldLabel', tableId: customers.id, fieldId: 'name', label: '企业名称' }
+	]).app;
+	assert.equal(findNode(name.id, relabeled.site.pages[0].components).title, '企业名称');
+	assert.equal(name.title, '客户名称');
+	const renamed = renameField(next, customers.id, 'name', 'customerName');
+	const archive = exportDesign(materialize(renamed), []);
+	const { design } = parseDesignArchive(JSON.parse(JSON.stringify(archive)));
+	const nodes = design.app.site.pages[0].components;
+	assert.equal(findNode(name.id, nodes).props['data-field'], 'customerName');
+	assert.equal(findNode(name.id, page.components).props['data-field'], 'name');
+	assert.equal(findNode(compact.id, nodes).props['data-columns'], 3);
+	assert.deepEqual(findNode(full.id, nodes), full);
+});
+
+test('卡片更换来源时重建单元，切换为统计后移除列数与内容', () => {
+	const app = customerApp();
+	const [customers, followups] = app.tables;
+	const cards = collectionBlock('cards', customers, undefined, ['id', 'phone']);
+	cards.props['data-columns'] = 2;
+	cards.children.push(siteBlock('paragraph'));
+	const page = sitePage('home', '首页', [cards]);
+	const unchanged = bindCollection(page, cards.id, 'cards', customers);
+	assert.deepEqual(unchanged.components, page.components);
+	const rebound = bindCollection(page, cards.id, 'cards', followups, undefined, ['id', 'content']);
+	const items = findNode(cards.id, rebound.components).children;
+	assert.deepEqual(items.slice(0, -1).map(item => item.props['data-field']), ['id', 'content']);
+	assert.equal(items.at(-1).props['data-detail'], true);
+	assert.notEqual(items[0].id, cards.children[0].id);
+	const stats = bindCollection(rebound, cards.id, 'metric', followups);
+	const metric = findNode(cards.id, stats.components);
+	assert.deepEqual(metric.children, []);
+	assert.equal(Object.hasOwn(metric.props, 'data-columns'), false);
+	assert.throws(() => bindCollection(page, cards.id, 'cards', followups, undefined, ['phone']), /跟进记录.*phone/);
+});
+
+test('校验卡片作用域、绑定目标、详情动作与布局参数，允许移空单元后再编辑', () => {
+	const app = customerApp();
+	const [customers] = app.tables;
+	const cards = collectionBlock('cards', customers);
+	const check = node => validateApplication({
+		...app, site: { pages: [sitePage('home', '首页', [node])], accent: '#136e65', footer: '' }
+	});
+	const inside = node => check({ ...cards, children: [node] });
+	check({ ...cards, children: [] });
+	assert.throws(() => check(cardField(customers.fields[0])), /数据卡片内/);
+	assert.throws(() => check(cardDetail()), /数据卡片内/);
+	assert.throws(() => inside(group('nested', '嵌套', [collectionBlock('metric', customers)])), /不能嵌套/);
+	assert.throws(() => check({ ...collectionBlock('board', customers), children: [siteBlock('paragraph')] }), /数据区块/);
+	assert.throws(() => inside({ ...cards.children[0], props: { 'data-field': 'hidden' } }), /客户.*hidden/);
+	assert.throws(() => inside({ ...cards.children[0], props: { 'data-field': 'phone', children: '静态文案' } }), /字段绑定/);
+	assert.throws(() => inside({ ...cards.children[0], props: { 'data-label': true } }), /字段绑定/);
+	assert.throws(() => inside({ ...cardDetail(), props: { 'data-detail': true, 'data-page': 'home' } }), /详情按钮/);
+	for (const count of [0, 5, 2.4, '2']) {
+		assert.throws(() => check({ ...cards, props: { ...cards.props, 'data-columns': count } }), /列数/);
+	}
+	for (const key of ['data-field', 'data-label', 'data-detail', 'data-columns']) {
+		assert.throws(() => inside({ ...cardDetail(), bindings: { [key]: { type: 'static' } } }), /固定的目标/);
+	}
 });

@@ -8,8 +8,8 @@ import { customerApp, defaultPage, tablePageId, validateApplication, type Applic
 import { collectionBlock, group, picture, section, sitePage, text } from './site';
 
 /** A collection inside an existing section shares its horizontal margins. */
-function insetCollection(view: Parameters<typeof collectionBlock>[0], table: Table, groupId?: string) {
-	const block = collectionBlock(view, table, groupId);
+function insetCollection(view: Parameters<typeof collectionBlock>[0], table: Table, groupId?: string, fieldIds?: string[]) {
+	const block = collectionBlock(view, table, groupId, fieldIds);
 	block.id += '-' + table.id;
 	block.title = table.name + ' · ' + block.title;
 	delete block.props!.className;
@@ -43,7 +43,7 @@ export function contentStudio(): Application {
 		], { gap: 0, backgroundColor: '#183f39' }, true),
 		section('recent', '近期文章', [
 			text('heading', '区块标题', '近期文章', { fontSize: 24, fontWeight: 600, color: '#183f39' }, 'h2'),
-			insetCollection('cards', articles)
+			insetCollection('cards', articles, undefined, ['title', 'category', 'author', 'summary', 'createdAt'])
 		])
 	]);
 	const readHome: Grant = { pageId: home.meta.id, actions: ['view'] };

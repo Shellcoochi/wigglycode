@@ -3,8 +3,9 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import type { Application, Table } from './application';
+import type { Application, Field, Table } from './application';
 import { findNode, validatePage, type DesignerNode, type PageSchema } from './pageModel';
+import { fieldFor } from './recordFields';
 
 type Site = NonNullable<Application['site']>;
 type Style = NonNullable<DesignerNode['style']>;
@@ -220,18 +221,56 @@ function collectionProps(view: View, table: Table, groupId = table.fields[0].id)
 	};
 }
 
-/** Data blocks own their result area. It cannot also hold hand-authored children. */
-export function collectionBlock(view: View, table: Table, groupId?: string): DesignerNode {
-	const node = section('collection-' + view, collectionViews[view], []);
+/** Keep the field reference separate from static copy so text edits cannot overwrite a binding. */
+export function cardField(field: Field, showLabel = true): DesignerNode {
+	return {
+		id: crypto.randomUUID(), title: field.label, componentName: 'Text',
+		props: { as: 'div', 'data-field': field.id, 'data-label': showLabel },
+		style: { lineHeight: 1.6, whiteSpace: 'pre-line', color: '#405852' }
+	};
+}
+
+/** The detail action resolves the row at click time. It never stores an example record ID. */
+export function cardDetail(): DesignerNode {
+	return {
+		id: crypto.randomUUID(), title: '查看详情', componentName: 'Button',
+		props: { children: '查看详情', 'data-detail': true },
+		style: { backgroundColor: 'var(--site-accent)', color: '#ffffff', borderRadius: 8, marginTop: 'auto' }
+	};
+}
+
+/** Seed an independent item layout once. Later table or admin list changes must not expose new fields. */
+function cardContents(table: Table, fieldIds: string[] = table.fields.map(field => field.id)): DesignerNode[] {
+	const contents = fieldIds.map((id, index) => {
+		const item = cardField(fieldFor(table, id), index !== 0);
+		if (!index) {
+			item.style = { ...item.style, color: '#173e37', fontWeight: 600, fontSize: 18 };
+		}
+		return item;
+	});
+	contents.push(cardDetail());
+	return contents;
+}
+
+/** Only cards repeat a user-authored child tree. Other views own their entire result area. */
+export function collectionBlock(view: View, table: Table, groupId?: string, fieldIds?: string[]): DesignerNode {
+	const children = view === 'cards' ? cardContents(table, fieldIds) : [];
+	const node = section('collection-' + view, collectionViews[view], children);
 	node.props = { ...node.props, ...collectionProps(view, table, groupId) };
 	return node;
 }
 
-/** A normal property patch merges keys. A change of view must also remove the old grouping field. */
-export function bindCollection(page: PageSchema, id: string, view: View, table: Table, groupId?: string) {
+/** Replacing a source rebuilds its item layout even when both tables happen to use the same field IDs. */
+export function bindCollection(page: PageSchema, id: string, view: View, table: Table, groupId?: string, fieldIds?: string[]) {
 	const next = structuredClone(page);
 	const node = findNode(id, next.components);
 	if (!node?.props?.['data-collection']) { throw new Error('请选择数据区块'); }
+	if (view !== 'cards') {
+		delete node.props['data-columns'];
+		node.children = [];
+	} else if (node.props['data-view'] !== 'cards' || node.props['data-collection'] !== table.id || fieldIds !== undefined) {
+		node.children = cardContents(table, fieldIds);
+	}
 	delete node.props['data-group'];
 	Object.assign(node.props, collectionProps(view, table, groupId));
 	node.title = collectionViews[view];

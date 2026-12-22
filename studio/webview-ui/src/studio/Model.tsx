@@ -4,7 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { useRef, useState, type PointerEvent, type ReactNode } from 'react';
-import { defaultPage, referencesFor, renameField, type Application, type Field, type Table } from '../../../src/application';
+import { defaultPage, referencesFor, renameField, setFieldLabel, type Application, type Field, type Table } from '../../../src/application';
 import { productTable } from '../../../src/starters';
 import { Input } from '../components/ui/input';
 import { ActionButton, Dialog, Icon, TablePicker, nextId, type Editor } from './controls';
@@ -27,7 +27,9 @@ function saveField(app: Application, table: Table, original: Field | undefined, 
 	const page = result.pages.find(item => item.tableId === table.id)!;
 	const previousActive = target.activeFieldId;
 	if (original) {
-		target.fields[table.fields.indexOf(original)] = field;
+		const index = table.fields.indexOf(original);
+		if (original.label !== field.label) { setFieldLabel(result, target, target.fields[index], field.label); }
+		target.fields[index] = field;
 	} else {
 		target.fields.push(field);
 		page.columns.push(field.id);
