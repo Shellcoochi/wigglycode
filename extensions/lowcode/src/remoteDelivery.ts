@@ -10,6 +10,7 @@ import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { z } from 'zod';
 import type { Running } from './delivery';
+import { deploymentStatusSchema, type DeploymentStatus, type ExpectedRelease } from './deploymentStatus';
 import { identifier, parseValue } from './pageModel';
 
 export interface RemoteTarget {
@@ -18,7 +19,11 @@ export interface RemoteTarget {
 	projectId: string;
 }
 
-type Action = 'preflight' | 'deploy' | 'rollback' | 'stop';
+type Command =
+	| { action: 'inspect' }
+	| { action: 'preflight'; source: string }
+	| { action: 'deploy'; source: string; expected?: ExpectedRelease }
+	| { action: 'rollback' | 'resume' | 'stop'; expected?: ExpectedRelease };
 const plan = z.object({ sql: z.array(z.string()), blocked: z.array(z.string()) });
 const version = z.string().regex(/^[0-9a-f]{16}$/);
 const files = [
@@ -114,38 +119,48 @@ async function transmit(alias: string, input: string, log: (line: string) => voi
 export class RemoteDelivery {
 	constructor(private readonly extensionPath: string, private readonly log: (line: string) => void) { }
 
-	private async invoke(action: Action, target: RemoteTarget, source?: string): Promise<unknown> {
+	private async invoke(target: RemoteTarget, command: Command): Promise<unknown> {
 		await checkTarget(target);
 		const runtime = join(this.extensionPath, 'runtime');
 		const { alias, projectId, port } = target;
-		const files = source === undefined ? undefined : await bundle(source, runtime, projectId);
-		const data = Buffer.from(JSON.stringify({ action, projectId, port, files })).toString('base64');
+		const files = 'source' in command ? await bundle(command.source, runtime, projectId) : undefined;
+		const expected = 'expected' in command ? command.expected : undefined;
+		const data = Buffer.from(JSON.stringify({ action: command.action, projectId, port, expected, files })).toString('base64');
 		const script = await readFile(join(runtime, 'remote.py'), 'utf8');
 		this.log(`SSH · ${alias} · ~/.wiggly/${projectId} · ${port}`);
 		return await transmit(alias, script + `\nmain(json.loads(base64.b64decode('${data}')))\n`, this.log);
 	}
 
+	/** Only an explicit inspection asks the host for status. It never reads or sends a workspace bundle. */
+	async inspectDeployment(target: RemoteTarget): Promise<DeploymentStatus> {
+		return parseValue(deploymentStatusSchema, await this.invoke(target, { action: 'inspect' }));
+	}
+
 	async preflight(source: string, target: RemoteTarget): Promise<z.infer<typeof plan>> {
-		return parseValue(plan, await this.invoke('preflight', target, source));
+		return parseValue(plan, await this.invoke(target, { action: 'preflight', source }));
 	}
 
-	async deploy(source: string, target: RemoteTarget): Promise<Running> {
-		return this.validate(await this.invoke('deploy', target, source), target);
+	async deploy(source: string, target: RemoteTarget, expected?: ExpectedRelease): Promise<Running> {
+		return this.validate(await this.invoke(target, { action: 'deploy', source, expected }), target);
 	}
 
-	async rollback(target: RemoteTarget): Promise<Running> {
-		return this.validate(await this.invoke('rollback', target), target);
+	async rollback(target: RemoteTarget, expected?: ExpectedRelease): Promise<Running> {
+		return this.validate(await this.invoke(target, { action: 'rollback', expected }), target);
 	}
 
-	async stopDeployment(target: RemoteTarget): Promise<void> {
-		parseValue(z.object({ stopped: z.literal(true) }), await this.invoke('stop', target));
+	async resume(target: RemoteTarget, expected?: ExpectedRelease): Promise<Running> {
+		return this.validate(await this.invoke(target, { action: 'resume', expected }), target);
+	}
+
+	async stopDeployment(target: RemoteTarget, expected?: ExpectedRelease): Promise<void> {
+		parseValue(z.object({ stopped: z.literal(true) }), await this.invoke(target, { action: 'stop', expected }));
 	}
 
 	/** The published socket is loopback on the remote host, never on the editor's computer. */
 	private validate(result: unknown, target: RemoteTarget): Running {
 		const port = target.port;
 		const url = `http://127.0.0.1:${port}`;
-		const running = parseValue(z.object({ url: z.literal(url), port: z.literal(port), version }), result);
+		const running = parseValue(z.object({ url: z.literal(url), port: z.literal(port), version, reused: z.boolean().optional() }), result);
 		this.log(`远端已就绪 · ${url} · ${running.version}`);
 		this.log(`本地访问可使用 ssh -N -L 127.0.0.1:${port}:127.0.0.1:${port} ${target.alias}`);
 		return running;

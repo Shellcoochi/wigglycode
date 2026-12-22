@@ -11,6 +11,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shlex
 import shutil
 import socket
 import subprocess
@@ -51,6 +52,7 @@ class Release:
         if not re.fullmatch("[0-9a-f]{32}", release_id):
             raise ValueError("无效的远端版本目录")
         self.directory = root / release_id
+        self.version = None
         self.port = port
         self.project = "wiggly_" + release_id
         self.volume = self.project + "_data"
@@ -62,12 +64,16 @@ class Release:
             "-f", "compose.yaml", *args, port=self.port,
         )
 
+    def source_path(self, name):
+        path = self.directory / name
+        if Path(name).is_absolute() or ".." in Path(name).parts or path.is_symlink() or path.parent.is_symlink():
+            raise ValueError("无效的发布路径")
+        return path
+
     def write(self, files):
         self.directory.mkdir()
         for name, contents in files.items():
-            if Path(name).is_absolute() or ".." in Path(name).parts:
-                raise ValueError("无效的发布路径")
-            path = self.directory / name
+            path = self.source_path(name)
             path.parent.mkdir(exist_ok=True)
             # The parent release directory remains private. Inside the image USER node reads these files.
             if path.parent != self.directory:
@@ -79,6 +85,22 @@ class Release:
         (self.directory / ".compose.sha256").write_text(digest)
         self.check()
 
+    def matches(self, files):
+        """A build identifier alone does not prove that the deployed files are unchanged."""
+        if files["version.txt"].strip() != self.version:
+            return False
+        for name, contents in files.items():
+            path = self.source_path(name)
+            if not path.is_file() or path.read_bytes() != contents.encode("utf8"):
+                return False
+        return True
+
+    def details(self):
+        """Retain the manifest ID for confirmation even if a release directory has gone missing."""
+        config = shlex.quote(str(self.directory / "compose.yaml"))
+        return dict(id=self.directory.name, version=self.version or "无法读取", data=self.volume,
+                    log=f"docker compose -p {self.project} -f {config} logs app")
+
     def check(self):
         if self.directory.is_symlink() or not self.directory.is_dir():
             raise ValueError("版本目录无效")
@@ -89,6 +111,8 @@ class Release:
         if (self.directory / "project-id.txt").read_text().strip() != self.directory.parent.name:
             raise ValueError("远端版本属于其他工程")
         self.version = (self.directory / "version.txt").read_text().strip()
+        if not self.version:
+            raise ValueError("发布版本为空")
         digest = hashlib.sha256((self.directory / "compose.yaml").read_bytes()).hexdigest()
         if digest != (self.directory / ".compose.sha256").read_text():
             raise ValueError("远端 Compose 配置已被修改")
@@ -116,7 +140,7 @@ class Release:
             raise ValueError("部署版本与其数据库不匹配，请检查远端数据卷")
 
     def run(self, *args, previous=None):
-        options = ["run", "--rm", "--no-deps", "-T"]
+        options = ["run", "--rm", "--no-deps", "--pull", "never", "-T"]
         if previous:
             options += ["-v", previous.volume + ":/snapshot:ro"]
         return self.compose(*options, "app", "node", *args)
@@ -124,7 +148,7 @@ class Release:
     def plan(self, previous=None):
         """Run the candidate against a read-only mount of the previous database."""
         if previous:
-            output = self.compose("run", "--rm", "--no-deps", "-T", "-v", previous.volume + ":/snapshot:ro",
+            output = self.compose("run", "--rm", "--no-deps", "--pull", "never", "-T", "-v", previous.volume + ":/snapshot:ro",
                                   "-e", "DATA_DIR=/snapshot", "app", "node", "server.mjs", "--plan")
         else:
             output = self.run("server.mjs", "--plan")
@@ -166,9 +190,52 @@ class Release:
 
     def start(self):
         log("启动容器并检查版本 · " + self.version)
-        self.compose("up", "-d", "--no-build", "--wait", "--wait-timeout", "75", "app")
+        self.compose("up", "-d", "--no-build", "--no-recreate", "--pull", "never", "--wait", "--wait-timeout", "75", "app")
         self.check_volume()
         return self.health()
+
+    def resume(self):
+        """A stopped deployment must already have an image and a compatible SQLite snapshot."""
+        if not self.compose("images", "-q", "app"):
+            raise ValueError("当前版本的容器镜像不存在，请重新发布")
+        self.check_snapshot()
+        probe(self.port)
+        try:
+            return self.start()
+        except Exception:
+            self.stop()
+            raise
+
+
+def inspect_deployment(root, port, state):
+    """Inspect ownership, volumes, process state and HTTP health without running a helper container."""
+    if not state.get("active"):
+        return dict(state="unpublished")
+    result = {}
+    issues = []
+    for key, label in [("active", "当前版本"), ("previous", "上一版本")]:
+        if not state.get(key):
+            continue
+        release = Release(root, port, state[key])
+        try:
+            release.check()
+            release.check_volume()
+            if key == "active":
+                if release.running():
+                    release.health()
+                    result["state"] = "running"
+                else:
+                    result["state"] = "stopped"
+        except Exception as error:
+            result[key] = dict(release.details(), unavailable=True)
+            if key == "active":
+                result["state"] = "unhealthy"
+            issues.append(f"{label} · {error}")
+        else:
+            result[key] = release.details()
+    if issues:
+        result["issue"] = "\n".join(issues)
+    return result
 
 
 def save(path, state):
@@ -203,6 +270,12 @@ def activate(path, state, current, candidate, running, rollback):
         raise
 
 
+def check_expected(request, state):
+    """Compare both release IDs: different snapshots can have identical build versions."""
+    if "expected" in request and request["expected"] != {k: state.get(k) for k in ("active", "previous")}:
+        raise ValueError("部署版本已变化，请刷新状态后重试")
+
+
 def deliver(root, request):
     action, port = request["action"], request["port"]
     path = root / ".wiggly-deploy.json"
@@ -212,10 +285,18 @@ def deliver(root, request):
         state = json.loads(path.read_text())
         if state["projectId"] != root.name or state["port"] != port:
             raise ValueError("远端工程或端口与当前目标不符")
+        if state.get("previous") and (not state.get("active") or state["previous"] == state["active"]):
+            raise ValueError("部署记录中的当前版本与历史版本不匹配")
     else:
         if any(root.iterdir()):
             raise ValueError("远端目录包含其他文件，拒绝发布")
         state = dict(projectId=root.name, port=port)
+
+    check_expected(request, state)
+    if action == "inspect":
+        return inspect_deployment(root, port, state)
+    if action in ("resume", "stop") and not state.get("active"):
+        raise ValueError("远端尚未发布")
 
     log(f"正在检查 Docker Compose 和端口 {port}")
     docker(root, "compose", "version")
@@ -225,13 +306,16 @@ def deliver(root, request):
         current = Release(root, port, state["active"])
         current.check()
     if action == "stop":
-        if not current:
-            raise ValueError("远端尚未发布")
         current.stop()
         return dict(stopped=True)
+    running = current and current.running()
+    if action == "resume" and not running:
+        return current.resume()
+    if running and (action == "resume" or action == "deploy" and current.matches(request["files"])):
+        current.check_volume()
+        return dict(current.health(), reused=True)
     if current:
         current.check_snapshot()
-    running = current and current.running()
     if running:
         current.health()
     else:
@@ -259,7 +343,7 @@ def deliver(root, request):
             return plan
         if plan["blocked"]:
             raise ValueError("\n".join(plan["blocked"]))
-        log(f"远端日志 · docker compose -p {candidate.project} -f {candidate.directory}/compose.yaml logs app")
+        log("远端日志 · " + candidate.details()["log"])
         return activate(path, state, current, candidate, running, False)
     finally:
         # Only throwaway preflight projects can be removed. They have never accepted writes.
@@ -277,12 +361,19 @@ def main(request):
         project = request["projectId"]
         if not re.fullmatch("[A-Za-z0-9_-]+", project) or not 1 <= request["port"] <= 65535:
             raise ValueError("无效的远端目标")
-        if request["action"] not in ("preflight", "deploy", "rollback", "stop"):
+        if request["action"] not in ("inspect", "preflight", "deploy", "rollback", "resume", "stop"):
             raise ValueError("无效的远端操作")
         root = Path.home() / ".wiggly" / project
         if root.parent.is_symlink() or root.is_symlink():
             raise ValueError("拒绝发布到符号链接")
-        root.mkdir(parents=True, exist_ok=True)
+        if not root.exists():
+            check_expected(request, {})
+            if request["action"] == "inspect":
+                print(json.dumps(dict(state="unpublished")))
+                return
+            if request["action"] not in ("preflight", "deploy"):
+                raise ValueError("远端尚未发布")
+            root.mkdir(parents=True, exist_ok=True)
         lock = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
