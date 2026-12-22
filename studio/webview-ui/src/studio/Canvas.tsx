@@ -9,7 +9,12 @@ import type { Design } from '../../../src/forms';
 import { ApplicationView } from '../ApplicationView';
 import { connectPageMoves, findCard, type PageDrag, type PageSource } from './pageMove';
 
+/** An example record identifies the active rendering of a repeated node only in the designer. */
+export interface CardOccurrence { page: string; card: string; row: string }
+
 export type CanvasProps = Design & {
+	occurrence?: CardOccurrence;
+	setOccurrence?: (value: CardOccurrence) => void;
 	viewport: number;
 	pageId: string;
 	selectPage: (id: string) => void;
@@ -28,10 +33,9 @@ export type CanvasProps = Design & {
  * Mount the exported client inside an empty document. Its CSS, viewport units and media
  * queries use the artboard dimensions. No application script or server is loaded here.
  */
-export function Canvas({ app, forms, viewport, pageId, selectPage, selectedId, selectNode, moveNode, drag, shortcut, preview, form, closeForm, exitPreview }: CanvasProps) {
+export function Canvas({ app, forms, viewport, pageId, selectPage, selectedId, selectNode, moveNode, occurrence, setOccurrence, drag, shortcut, preview, form, closeForm, exitPreview }: CanvasProps) {
 	const frame = useRef<HTMLIFrameElement>(null);
 	const [body, setBody] = useState<HTMLElement>();
-	const [occurrence, setOccurrence] = useState<{ page: string; card: string; row: string }>();
 	const page = app.site?.pages.find(item => item.meta.id === pageId);
 	const movable = !!moveNode;
 	// Keep desktop media queries active even when the inspector narrows the drawing area.
@@ -135,7 +139,7 @@ export function Canvas({ app, forms, viewport, pageId, selectPage, selectedId, s
 
 	const place = useEffectEvent((source: PageSource, parentId: string, index: number, row?: string) => {
 		const card = findCard(page!, parentId);
-		if (card && row) { setOccurrence({ page: pageId, card: card.id, row }); }
+		if (card && row) { setOccurrence?.({ page: pageId, card: card.id, row }); }
 		if (source.kind === 'insert') { source.insert(parentId, index); }
 		else { moveNode!(source.id, parentId, index); }
 	});
@@ -165,7 +169,7 @@ export function Canvas({ app, forms, viewport, pageId, selectPage, selectedId, s
 			const id = element.dataset.rendererId!;
 			const row = (event.target as Element).closest<HTMLElement>('[data-record-id]')?.dataset.recordId;
 			const card = findCard(page!, id);
-			if (row && card) { setOccurrence({ page: pageId, card: card.id, row }); }
+			if (row && card) { setOccurrence?.({ page: pageId, card: card.id, row }); }
 			selectNode(id);
 		}
 		body.addEventListener('mouseover', highlight);

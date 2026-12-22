@@ -3,21 +3,21 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { customerApp, emptyApp, pageCount, tablePageId, type Application } from '../../../src/application';
 import { materialize, type Forms } from '../../../src/forms';
-import { applyPageOperations, findNode, type PageSchema } from '../../../src/pageModel';
+import { applyPageOperations, findNode, findParentNodeId, type PageSchema } from '../../../src/pageModel';
 import { blankSitePage, cardPage, collectionBlock, portalTemplate } from '../../../src/site';
 import { contentStudio, expenseApproval, salesBoard, storefront } from '../../../src/starters';
 import { host } from './host';
 import { Input } from '../components/ui/input';
-import { Canvas } from './Canvas';
+import { Canvas, type CardOccurrence } from './Canvas';
 import { Pages, type BindingMode } from './Bindings';
 import { ModelDialog } from './Model';
 import { SiteInspector } from './SiteInspector';
 import { CardFields, initialCards } from './DataCards';
 import { PageLayers } from './PageLayers';
-import { PagePalette, pageEditing } from './PagePalette';
+import { PagePalette, pageEditing, type PageEditing } from './PagePalette';
 import { PageDrag } from './pageMove';
 import { ActionButton, Dialog, Icon, type Editor } from './controls';
 import './workspace.css';
@@ -83,10 +83,45 @@ interface Props extends Editor {
 	shortcut: (event: KeyboardEvent) => void;
 }
 
+/** Keep history bookmarks in the workbench. A released undo branch can be collected with its application. */
+interface Bookmark {
+	route: string;
+	selection?: { pageId: string; id: string };
+	occurrence?: CardOccurrence;
+}
+
+/** Follow design ancestors, not DOM parents, so repeated rows only contribute a single item scope. */
+function SelectionPath({ editing }: { editing: PageEditing }) {
+	const { page, root, node, select, card, table } = editing;
+	const path = [];
+	for (let current = node; current && current !== root;) {
+		const { id, title } = current;
+		const list = current === card;
+		path.unshift(<li key={id}>
+			<button onClick={() => select(id)} aria-current={node === current ? 'location' : undefined}>
+				{list ? table!.name + '列表' : title}
+			</button>
+			{list && node !== card && <span>每项</span>}
+		</li>);
+		current = findNode(findParentNodeId(page.components, id)!, page.components);
+	}
+	const trail = useRef<HTMLOListElement>(null);
+	useLayoutEffect(() => {
+		const element = trail.current!;
+		element.scrollLeft = element.scrollWidth;
+	}, [node?.id]);
+	return <ol ref={trail} className="selection-path" aria-label="选中位置">
+		<li><button onClick={() => select()} aria-current={!node ? 'location' : undefined}>{page.meta.name}</button></li>
+		{path}
+	</ol>;
+}
+
 /** Page selection and viewport size are editor state. Neither is written to the published site. */
 export function PageWorkspace({ app, update, send, base, layouts, template, showTemplate, route, navigate, preview, exitPreview, shortcut }: Props) {
 	const [device, setDevice] = useState<Device>('desktop');
-	const [selection, setSelection] = useState<{ pageId: string; id: string }>();
+	const [selection, setSelection] = useState<Bookmark['selection']>();
+	const [occurrence, setOccurrence] = useState<CardOccurrence>();
+	const bookmarks = useRef(new WeakMap<Application, Bookmark>());
 	const [dialog, show] = useState<'add' | 'data' | 'rename' | 'delete'>();
 	const [name, rename] = useState('');
 	const [mode, setMode] = useState<BindingMode>('columns');
@@ -120,6 +155,20 @@ export function PageWorkspace({ app, update, send, base, layouts, template, show
 		try { return materialize(visible, layouts.forms, base); }
 		catch (error) { return { error: error.message as string }; }
 	}, [visible, layouts, base, template]);
+	// React cleans up the outgoing render before activating the incoming one. Restore only
+	// previously visited snapshots, leaving a new edit's explicit selection in place.
+	useLayoutEffect(() => {
+		if (expanded || !current) { return; }
+		const position = { route: current.id, selection, occurrence };
+		return () => { bookmarks.current.set(app, position); };
+	}, [app, current?.id, expanded, selection, occurrence]);
+	useLayoutEffect(() => {
+		const saved = bookmarks.current.get(app);
+		if (!saved) { return; }
+		navigate(saved.route);
+		setSelection(saved.selection);
+		setOccurrence(saved.occurrence);
+	}, [app, navigate]);
 	useEffect(() => { setMode('columns'); }, [current?.id]);
 	useEffect(() => {
 		const escape = (event: KeyboardEvent) => {
@@ -223,10 +272,11 @@ export function PageWorkspace({ app, update, send, base, layouts, template, show
 					{!template && layouts?.error ? <p role="alert">{layouts.error}</p> : !design ? <p>正在加载页面…</p>
 						: 'error' in design ? <p role="alert">{design.error}</p>
 							: <Canvas {...design} drag={drag} shortcut={shortcut} viewport={sizes[device]} pageId={current.id} selectPage={template ? setTemplatePage : navigate} selectedId={selected}
-								selectNode={pick} moveNode={page && !expanded ? moveNode : undefined}
+								selectNode={pick} occurrence={occurrence} setOccurrence={setOccurrence} moveNode={page && !expanded ? moveNode : undefined}
 								preview={expanded} form={!template && mode === 'fields'} closeForm={() => setMode('columns')} exitPreview={leave} />}
 				</div>
 			</div>
+			{editing && <SelectionPath editing={editing} />}
 		</div> : <div className="work-start">
 			<div className="row start-brand">
 				<strong>WigglyCode</strong><div className="grow" />

@@ -222,3 +222,28 @@ test('拖入数据卡片的落点保留到确认，取消不产生撤销记录',
 	await click('撤销');
 	assert.equal(items().length, 1);
 });
+
+test('画布内撤销删除会重新选中原卡片，路径可以回到列表，输入框保留本地快捷键', async t => {
+	const app = customerApp();
+	app.site = { pages: [blankSitePage('名录')], accent: '#136e65', footer: '' };
+	const { click, canvas, hit, window, find } = await workspace(t, app);
+	await click('数据卡片');
+	await click('插入卡片');
+	await hit('[data-record-id="3"] [data-field="name"]');
+	assert.equal(find('.selection-path').textContent, '名录客户列表每项客户名称');
+	await click('删除');
+	assert.equal(canvas().querySelector('[data-field="name"]'), null);
+	const undo = (element, shiftKey = false) => window.simulate(() => {
+		const view = element.ownerDocument.defaultView;
+		element.dispatchEvent(new view.KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true, shiftKey }));
+	});
+	await undo(find('.palette-search input'));
+	assert.equal(canvas().querySelector('[data-field="name"]'), null);
+	await undo(canvas().body);
+	assert.ok(canvas().querySelector('[data-record-id="3"] [data-field="name"][data-selected]'));
+	await undo(canvas().body, true);
+	assert.equal(canvas().querySelector('[data-field="name"]'), null);
+	await click('撤销');
+	await window.simulate(() => find('.selection-path li:nth-child(2) button').click());
+	assert.ok(canvas().querySelector('[data-view="cards"][data-selected]'));
+});
