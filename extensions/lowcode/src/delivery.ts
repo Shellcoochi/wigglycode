@@ -12,6 +12,7 @@ import { dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import { z } from 'zod';
+import { assertRelease, type DeploymentStatus, type ExpectedRelease } from './deploymentStatus';
 import { buildEnvironment } from './generation';
 import { identifier, parseValue } from './pageModel';
 
@@ -33,7 +34,7 @@ const files = [
 	'package.json', 'schema.sql', 'build.mjs', 'Dockerfile', 'compose.yaml'
 ];
 
-export type Running = z.infer<typeof status>;
+export type Running = z.infer<typeof status> & { reused?: boolean };
 export interface Target {
 	directory: string;
 	port: number;
@@ -70,11 +71,21 @@ async function checkPackage(source: string, required = files): Promise<string> {
 		}
 	}
 	for (const name of required) {
-		if (!(await inspect(join(source, name)))?.isFile()) {
+		const file = await inspect(join(source, name));
+		if (!file?.isFile() || file.nlink !== 1) {
 			throw new Error('缺少应用文件 · ' + name);
 		}
 	}
 	return parseValue(identifier, await readText(source, 'project-id.txt'));
+}
+
+/** Manual edits do not update version.txt. Compare every deployed file, excluding logs and application data. */
+async function samePackage(source: string, active: string): Promise<boolean> {
+	for (const name of files) {
+		const [left, right] = await Promise.all([readFile(join(source, name)), readFile(join(active, name))]);
+		if (!left.equals(right)) { return false; }
+	}
+	return true;
 }
 
 /** Probe the socket only when no running release owns it. */
@@ -89,11 +100,19 @@ async function checkPort(value: number): Promise<void> {
 /** Use only the requested loopback endpoint, even if a corrupt status file supplies another URL. */
 async function checkHealth(running: Running): Promise<void> {
 	const url = `http://${host}:${running.port}`;
-	const response = await fetch(url + '/health', { redirect: 'error', signal: AbortSignal.timeout(2500) });
-	const body = await response.json() as { ok: boolean; version: string };
-	if (running.url !== url || !response.ok || body.ok !== true || body.version !== running.version) {
-		throw new Error('健康检查失败 · ' + url);
+	if (running.url !== url) {
+		throw new Error('运行地址与部署配置不符');
 	}
+	try {
+		const response = await fetch(url + '/health', { redirect: 'error', signal: AbortSignal.timeout(2500) });
+		const body = await response.json() as { ok: boolean; version: string };
+		if (response.ok && body.ok === true && body.version === running.version) {
+			return;
+		}
+	} catch {
+		// A malformed response must not expose arbitrary service content to the deployment view.
+	}
+	throw new Error('健康检查失败 · ' + url);
 }
 
 async function readState(target: Target): Promise<State | undefined> {
@@ -105,14 +124,21 @@ async function readState(target: Target): Promise<State | undefined> {
 		return undefined;
 	}
 	const path = join(directory, manifest);
-	if (!(await inspect(path))) {
+	const record = await inspect(path);
+	if (!record) {
 		const entries = await readdir(directory);
 		if (entries.some(name => name !== '.wiggly-lock')) {
 			throw new Error('首次发布请选择空目录，当前目录包含其它文件');
 		}
 		return undefined;
 	}
+	if (!record.isFile() || record.nlink !== 1) {
+		throw new Error('无效的部署记录 · ' + path);
+	}
 	const state = parseValue(deployment, JSON.parse(await readFile(path, 'utf8')));
+	if (state.previous && (!state.active || state.previous === state.active)) {
+		throw new Error('部署记录中的当前版本与历史版本不匹配');
+	}
 	if (target.projectId !== undefined && target.projectId !== state.projectId) {
 		throw new Error('此目标属于其他工程，请核对目标目录');
 	}
@@ -124,7 +150,7 @@ async function readState(target: Target): Promise<State | undefined> {
 }
 
 /** Serialize changes across editor windows. Hold the lock until health checks and recovery finish. */
-async function withTarget<T>(target: Target, work: (state: State | undefined) => Promise<T>): Promise<T> {
+async function withTarget<T>(target: Target, expected: ExpectedRelease | undefined, work: (state: State | undefined) => Promise<T>): Promise<T> {
 	await readState(target);
 	await mkdir(target.directory, { recursive: true, mode: 0o700 });
 	const lock = join(target.directory, '.wiggly-lock');
@@ -137,7 +163,9 @@ async function withTarget<T>(target: Target, work: (state: State | undefined) =>
 		throw error;
 	}
 	try {
-		return await work(await readState(target));
+		const state = await readState(target);
+		assertRelease(state, expected);
+		return await work(state);
 	} finally {
 		await rmdir(lock);
 	}
@@ -195,11 +223,46 @@ async function readInstance(directory: string, listenPort: number) {
 	if (!info.isFile() || info.nlink !== 1) {
 		throw new Error('无效的服务控制文件 · ' + file);
 	}
-	const running = parseValue(instance, JSON.parse(await readFile(file, 'utf8')));
-	if (running.port !== listenPort || running.version !== await readText(directory, 'version.txt')) {
+	const text = await readFile(file, 'utf8');
+	let running: z.infer<typeof instance>;
+	try {
+		running = parseValue(instance, JSON.parse(text));
+	} catch {
+		throw new Error('无效的服务控制文件 · ' + file);
+	}
+	if (running.port !== listenPort || running.url !== `http://${host}:${listenPort}` || running.version !== await readText(directory, 'version.txt')) {
 		throw new Error('运行实例与部署记录不符 · ' + file);
 	}
 	return running;
+}
+
+/** Reuse requires both the original process and a matching application response. Never expose its PID. */
+async function healthyInstance(service: z.infer<typeof instance> | undefined): Promise<Running | undefined> {
+	if (!service || !isAlive(service.pid)) { return undefined; }
+	await checkHealth(service);
+	return { url: service.url, version: service.version, port: service.port };
+}
+
+/** Read only the identity files first, allowing an owned but damaged release to remain stoppable. */
+async function releaseInfo(target: Target, projectId: string, id: string) {
+	const directory = await releasePath(target, projectId, id, 'stop');
+	return {
+		id, version: parseValue(status.shape.version, await readText(directory, 'version.txt')),
+		data: join(directory, 'data', 'app.sqlite'), log: join(directory, 'server.log')
+	};
+}
+
+/** Retain the manifest's ID for confirmation even when an older release is no longer readable. */
+function missingRelease(target: Target, id: string) {
+	const directory = join(target.directory, 'releases', id);
+	return { id, version: '无法读取', data: join(directory, 'data', 'app.sqlite'), log: join(directory, 'server.log') };
+}
+
+/** Only a locked mutation may retire an exited process's file, after confirming the socket is free. */
+async function archiveExitedControl(directory: string, listenPort: number): Promise<void> {
+	await checkPort(listenPort);
+	const file = join(directory, control);
+	await rename(file, file + '.exited.' + randomUUID());
 }
 
 /** Stop through the private control file and wait for the server's SQLite close acknowledgment. */
@@ -208,12 +271,11 @@ async function stopRelease(directory: string, listenPort: number): Promise<boole
 	if (!running) {
 		return false;
 	}
-	const file = join(directory, control);
 	if (!isAlive(running.pid)) {
-		await checkPort(listenPort);
-		await rename(file, file + '.exited.' + randomUUID());
+		await archiveExitedControl(directory, listenPort);
 		return false;
 	}
+	const file = join(directory, control);
 	const handle = await open(file, 'r+');
 	try {
 		await handle.truncate();
@@ -347,9 +409,68 @@ export class Delivery {
 		}
 	}
 
-	/** Check target ownership, persistent data, port and SQL changes with the old release online. */
-	async preflight(source: string, target: Target): Promise<Plan> {
+	/** Read deployment metadata without reserving a port, creating files, or evaluating any application code. */
+	async inspectDeployment(target: Target): Promise<DeploymentStatus> {
 		const state = await readState(target);
+		if (!state?.active) { return { state: 'unpublished' }; }
+		const active = await releaseInfo(target, state.projectId, state.active);
+		const result: DeploymentStatus = { state: 'stopped', active };
+		const issues: string[] = [];
+		if (state.previous) {
+			try {
+				result.previous = await releaseInfo(target, state.projectId, state.previous);
+				await releasePath(target, state.projectId, state.previous);
+			} catch (error) {
+				result.previous ??= missingRelease(target, state.previous);
+				result.previous.unavailable = true;
+				issues.push('历史版本不可恢复 · ' + error.message);
+			}
+		}
+		try {
+			const directory = await releasePath(target, state.projectId, state.active);
+			const service = await readInstance(directory, target.port);
+			if (await healthyInstance(service)) {
+				result.state = 'running';
+			} else if (service) {
+				issues.push('服务已退出，重新启动时将清理旧控制文件');
+			}
+		} catch (error) {
+			result.state = 'unhealthy';
+			issues.push(error.message);
+		}
+		if (issues.length) { result.issue = issues.join('\n'); }
+		return result;
+	}
+
+	/** Restart the same code and database pair. A changed schema requires a separate release. */
+	async resume(target: Target, expected?: ExpectedRelease): Promise<Running> {
+		return await withTarget(target, expected, async state => {
+			if (!state?.active) {
+				throw new Error('目标尚无已发布版本');
+			}
+			const directory = await releasePath(target, state.projectId, state.active);
+			const instance = await readInstance(directory, target.port);
+			const running = await healthyInstance(instance);
+			if (running) {
+				this.log('当前部署已在运行 · ' + running.url);
+				return { ...running, reused: true };
+			}
+			const data = join(directory, 'data');
+			await access(data, constants.R_OK | constants.W_OK);
+			const changes = await this.plan(directory, data);
+			if (changes.blocked.length || changes.sql.length) {
+				throw new Error('当前版本与其数据库结构不匹配，已取消启动');
+			}
+			if (instance) {
+				await archiveExitedControl(directory, target.port);
+			}
+			this.log('正在启动已发布版本 · ' + directory);
+			return await this.start(directory, data, target.port);
+		});
+	}
+
+	/** Check target ownership, persistent data and port availability with the old release online. */
+	private async prepare(source: string, target: Target, state: State | undefined) {
 		const projectId = await checkPackage(source);
 		if (state && state.projectId !== projectId || target.projectId !== undefined && target.projectId !== projectId) {
 			throw new Error('此目标属于其他工程，请选择独立部署目录');
@@ -361,24 +482,32 @@ export class Delivery {
 		}
 		await mkdir(directory, { recursive: true, mode: 0o700 });
 		await access(directory, constants.W_OK);
-		const active = state?.active && await releasePath(target, projectId, state.active);
-		const data = join(active || directory, 'data');
+		const active = state?.active ? await releasePath(target, projectId, state.active) : undefined;
+		const data = join(active ?? directory, 'data');
 		if (active) {
 			await access(data, constants.R_OK | constants.W_OK);
 		}
-		const service = active && await readInstance(active, target.port);
-		if (service && isAlive(service.pid)) {
-			await checkHealth(service);
-		} else {
+		const running = active ? await healthyInstance(await readInstance(active, target.port)) : undefined;
+		if (!running) {
 			await checkPort(target.port);
 		}
 		this.log(`部署目标 · ${directory} · 端口 ${target.port}`);
+		return { data, active, running };
+	}
+
+	async preflight(source: string, target: Target): Promise<Plan> {
+		const { data } = await this.prepare(source, target, await readState(target));
 		return await this.plan(source, data);
 	}
 
-	async deploy(source: string, target: Target): Promise<Running> {
-		return await withTarget(target, async state => {
-			const changes = await this.preflight(source, target);
+	async deploy(source: string, target: Target, expected?: ExpectedRelease): Promise<Running> {
+		return await withTarget(target, expected, async state => {
+			const { data, active, running } = await this.prepare(source, target, state);
+			if (active && running && await samePackage(source, active)) {
+				this.log('部署文件未变化，沿用当前服务 · ' + running.url);
+				return { ...running, reused: true };
+			}
+			const changes = await this.plan(source, data);
 			if (changes.blocked.length) {
 				throw new Error(changes.blocked.join('\n'));
 			}
@@ -406,8 +535,8 @@ export class Delivery {
 	}
 
 	/** Keep the new release and its data available for a subsequent switch back. */
-	async rollback(target: Target): Promise<Running> {
-		return await withTarget(target, async state => {
+	async rollback(target: Target, expected?: ExpectedRelease): Promise<Running> {
+		return await withTarget(target, expected, async state => {
 			if (!state?.previous || !state.active) {
 				throw new Error('尚无可恢复的历史版本');
 			}
@@ -459,8 +588,8 @@ export class Delivery {
 		}
 	}
 
-	async stopDeployment(target: Target): Promise<void> {
-		await withTarget(target, async state => {
+	async stopDeployment(target: Target, expected?: ExpectedRelease): Promise<void> {
+		await withTarget(target, expected, async state => {
 			if (!state?.active) {
 				throw new Error('目标尚无已发布版本');
 			}
