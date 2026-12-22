@@ -4,6 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 
+import { z } from 'zod';
 import { validateApplication, type Application, type Field } from './application';
 import { findNode, validatePage, type DesignerNode, type PageSchema } from './pageModel';
 
@@ -128,25 +129,81 @@ export function materialize(input: unknown, layouts: Forms = {}, before?: Applic
 	return { app, forms };
 }
 
-/** Design archives carry declarative content only. Local connection details and sample records stay local. */
-export function portable(design: Design): Design {
-	const { app, forms } = materialize(design.app, design.forms);
-	for (const page of Object.values(forms)) {
-		for (const source of page.dataSources) {
-			source.config = {};
-		}
+const archive = z.discriminatedUnion('format', [
+	z.object({ format: z.literal('wiggly-design/1'), app: z.unknown(), forms: z.record(z.unknown()) }).strict(),
+	z.object({ format: z.literal('wiggly-design/2'), app: z.unknown(), pages: z.array(z.unknown()) }).strict()
+]);
+
+/** Keep source identifiers and bindings. Connection settings and sample records belong to the local workspace. */
+function portablePage(input: unknown): PageSchema {
+	const page = validatePage(input);
+	for (const source of page.dataSources) {
+		source.config = {};
 	}
-	return { app, forms };
+	return page;
+}
+
+/**
+ * The manifest owns page order. Replacing an existing Map entry preserves its position while
+ * newly generated forms follow the application order. Only exact active form IDs are bindings.
+ * Unlike materialize(), archive validation must never synthesize a missing form or input.
+ */
+function collectPages(app: Application, ordered: unknown[], replacements?: Record<string, unknown>) {
+	const pages = new Map<string, PageSchema>();
+	const names = new Set<string>();
+	function append(page: PageSchema) {
+		const id = page.meta.id;
+		if (names.has(id.toLowerCase())) { throw new Error('设计包页面 ID 重复 · ' + id); }
+		names.add(id.toLowerCase());
+		pages.set(id, page);
+	}
+	for (const input of ordered) {
+		append(portablePage(input));
+	}
+
+	const forms: Forms = {};
+	for (const binding of app.pages) {
+		const { tableId } = binding;
+		const id = formId(tableId);
+		if (replacements) {
+			if (!Object.hasOwn(replacements, tableId)) { throw new Error('设计包缺少表单 · ' + binding.title); }
+			const next = portablePage(replacements[tableId]);
+			if (next.meta.id !== id) { throw new Error('表单文件标识不匹配 · ' + id); }
+			if (pages.has(id)) { pages.set(id, next); }
+			else { append(next); }
+		}
+		const page = pages.get(id);
+		if (!page) { throw new Error('设计包缺少表单 · ' + binding.title); }
+		checkBindings(page, binding.fields);
+		forms[tableId] = page;
+	}
+	if (replacements && Object.keys(replacements).length !== app.pages.length) {
+		throw new Error('设计包表单与应用页面不匹配');
+	}
+	return { design: { app, forms }, pages: [...pages.values()] };
+}
+
+/** Runtime generation includes only the active table forms. */
+export function portable(design: Design): Design {
+	return collectPages(validateApplication(design.app), [], design.forms).design;
+}
+
+/** The full design archive also preserves independent pages and layouts of removed tables. */
+export function exportDesign(design: Design, pages: PageSchema[]) {
+	const app = validateApplication(design.app);
+	const ordered = collectPages(app, pages, design.forms);
+	return { format: 'wiggly-design/2' as const, app, pages: ordered.pages };
+}
+
+/** Version 1 had no independent pages or tree order, so its order follows the application. */
+export function parseDesignArchive(input: unknown) {
+	const result = archive.safeParse(input);
+	if (!result.success) { throw new Error('请选择有效的 WigglyCode 设计包（wiggly-design/1 或 wiggly-design/2）'); }
+	const data = result.data;
+	const app = validateApplication(data.app);
+	return data.format === 'wiggly-design/1' ? collectPages(app, [], data.forms) : collectPages(app, data.pages);
 }
 
 export function parseDesign(input: unknown): Design {
-	if (!input || typeof input !== 'object' || !('format' in input) || input.format !== 'wiggly-design/1'
-		|| !('app' in input) || !('forms' in input) || !input.forms || typeof input.forms !== 'object' || Array.isArray(input.forms)) {
-		throw new Error('请选择 WigglyCode 设计包（wiggly-design/1）');
-	}
-	const app = validateApplication(input.app);
-	for (const page of app.pages) {
-		if (!Object.hasOwn(input.forms, page.tableId)) { throw new Error('设计包缺少表单 · ' + page.title); }
-	}
-	return portable({ app, forms: input.forms as Forms });
+	return parseDesignArchive(input).design;
 }
