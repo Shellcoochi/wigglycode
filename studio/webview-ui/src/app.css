@@ -390,8 +390,43 @@ dt { color: #67757e; }
 .site-cards {
 	display: grid;
 	grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
-	gap: 16px;
+	gap: var(--card-gap, 16px);
 }
+/* Reserve the chosen column count, then reduce it as the enclosing container narrows. */
+[data-columns] > .site-cards {
+	--card-width: calc((100% + var(--card-gap, 16px)) / var(--card-columns) - var(--card-gap, 16px));
+	grid-template-columns: repeat(auto-fill, minmax(min(100%, max(200px, var(--card-width))), 1fr));
+}
+.site-card-item {
+	display: flex;
+	flex-direction: column;
+	gap: var(--item-gap, 12px);
+	min-width: 0;
+	padding: var(--item-padding, 20px);
+	border: var(--item-border, 1px) solid var(--border);
+	border-radius: var(--item-radius, 14px);
+	background: var(--item-background, white);
+	overflow-wrap: anywhere;
+	font-variant-numeric: tabular-nums;
+}
+.site-card-item [data-field][data-label="true"] {
+	display: grid;
+	width: 100%;
+	grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+	gap: 12px;
+	align-items: baseline;
+}
+.site-card-item [data-detail] { max-width: 100%; white-space: normal; height: auto; }
+.site-card-item [data-detail]:enabled:hover { filter: brightness(.92); }
+.site-card-item:empty { display: none; }
+[data-editable] .site-card-item:empty {
+	display: grid;
+	min-height: 100px;
+	place-items: center;
+	border-style: dashed;
+	color: var(--color-muted-foreground);
+}
+[data-editable] .site-card-item:empty::before { content: "放入字段或组件"; }
 .site-metric {
 	display: grid;
 	gap: 4px;

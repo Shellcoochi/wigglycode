@@ -336,11 +336,11 @@ type ViewProps = Design & (
 );
 
 /** Bind only declared page buttons. Never interpret design text as a URL or a script. */
-function PortalPage({ page, selectPage, app, forms, records }: Design & DataView & { page: PageSchema } & Pick<Navigation, 'selectPage'>) {
+function PortalPage({ page, selectPage, app, forms, records, samples }: Design & DataView & { page: PageSchema; samples?: Choices } & Pick<Navigation, 'selectPage'>) {
 	const bindings = useMemo(() => getBindingContext(page), [page]);
 	const tables = useMemo(() => collectionTables(app, page), [app, page]);
 	const { dialogs, open, refresh, revision } = useRecordDialogs({ app, forms, records });
-	const { data, error } = useQuery(useCallback(signal => choicesFor(records, app, signal, tables), [app, records, tables, revision]));
+	const { data, error } = useQuery(useCallback(signal => choicesFor(records, app, signal, tables), [app, records, tables, revision]), samples);
 	return <main className="site-content" onClick={event => {
 		// Canvas clicks come from another Window, so a parent-realm instanceof check would fail.
 		const target = (event.target as Element).closest<HTMLButtonElement>('button[data-page]');
@@ -360,7 +360,11 @@ function PortalPage({ page, selectPage, app, forms, records }: Design & DataView
 export function ApplicationView({ app, forms, preview, navigation, records: supplied, account, login, logout }: ViewProps) {
 	const { pageId, selectPage } = preview ?? navigation;
 	const mode = preview?.mode;
-	const records = useMemo(() => supplied ?? previewRecords(app), [app, mode, supplied]);
+	const { records, samples } = useMemo(() => {
+		if (supplied) { return { records: supplied }; }
+		const records = previewRecords(app);
+		return { records, samples: mode === 'design' ? records.initialRows : undefined };
+	}, [app, mode, supplied]);
 	const site = app.site;
 	// Guest cards still need the table schema and column bindings, without adding management links.
 	const guest = account && 'guest' in account;
@@ -396,7 +400,7 @@ export function ApplicationView({ app, forms, preview, navigation, records: supp
 	const body = <AccountContext.Provider value={account}>
 		<ShoppingSession key={mode} records={records} login={guest ? login : undefined}
 			allowed={(table, action) => preview ? action === 'order' : can(account, table, action)}>
-			{content ? <PortalPage key={current} app={app} forms={forms} records={records} page={content} selectPage={selectPage} />
+			{content ? <PortalPage key={current} app={app} forms={forms} records={records} samples={samples} page={content} selectPage={selectPage} />
 				: page ? <RecordList key={current} app={app} page={page} forms={forms} records={records} preview={preview} />
 					: <main className="empty"><h2>找不到该页面</h2><Button onClick={() => selectPage(home)}>返回首页</Button></main>}
 		</ShoppingSession>

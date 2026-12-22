@@ -10,10 +10,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { buildSync } from 'esbuild';
+import { JSDOM } from 'jsdom';
 import { customerApp, emptyApp, tablePageId, validateApplication } from '../out/application.js';
 import { materialize } from '../out/forms.js';
 import { findNode } from '../out/pageModel.js';
-import { blankSitePage, collectionBlock, portalTemplate } from '../out/site.js';
+import { blankSitePage, cardField, collectionBlock, group, portalTemplate, siteBlock } from '../out/site.js';
 import { storefront } from '../out/starters.js';
 
 // Exercise both sources through the shared React tree. No browser, network or editor process is required.
@@ -118,6 +119,61 @@ test('门户卡片与看板共享绑定表和关联表，统计指标不加载�
 	assert.match(html, /class="site-board"[\s\S]*客户名称示例/);
 	assert.match(html, /class="site-cards"[\s\S]*跟进内容示例/);
 	assert.match(html, /data-renderer-id="board"/);
+});
+
+test('同表两份卡片分别按自己的字段加载关联，重复单元保留设计标识、目标页和当前记录', async () => {
+	const app = customerApp();
+	const [customers, followups] = app.tables;
+	const page = blankSitePage('跟进摘要');
+	app.site = { pages: [page], accent: '#096957', footer: '' };
+	const summary = collectionBlock('cards', followups, undefined, ['content']);
+	const owners = collectionBlock('cards', followups, undefined, ['owner']);
+	owners.id = 'owners';
+	page.components[0].children = [summary, owners];
+	// The admin list has a foreign key that neither card uses yet.
+	assert.deepEqual([...collectionTables(app, page)], ['followups']);
+	app.pages[1].columns = ['owner'];
+	const relation = cardField(followups.fields.find(field => field.id === 'customerId'));
+	const link = siteBlock('button', page.meta.id);
+	summary.children.push(group('related', '关联客户', [relation, link]));
+	summary.props['data-columns'] = 2;
+	assert.deepEqual([...collectionTables(app, page)], ['followups', 'customers']);
+	const design = validateApplication(app);
+	const store = previewRecords(design);
+	const data = { customers: await store.list(customers, ''), followups: await store.list(followups, '') };
+	assert.equal(data.followups.length, 3);
+	assert.equal(data.customers.length, 1);
+	const canvas = new JSDOM(render(design, page.meta.id, 'design')).window.document;
+	const runtime = new JSDOM(blocks(design, page, data)).window.document;
+	const [main, people] = runtime.querySelectorAll('.site-cards');
+	assert.deepEqual([...canvas.querySelectorAll('.site-cards')].map(list => list.outerHTML), [main.outerHTML, people.outerHTML]);
+	assert.equal(main.style.getPropertyValue('--card-columns'), '2');
+	assert.equal(main.querySelector('[data-field="owner"]'), null);
+	assert.equal(people.querySelector('[data-field="content"], [data-field="customerId"]'), null);
+	for (const row of data.followups) {
+		const item = main.querySelector('[data-record-id="' + row.id + '"]');
+		assert.equal(item.querySelector('[data-field="content"]').textContent, row.content);
+		assert.match(item.querySelector('[data-renderer-id="' + relation.id + '"]').textContent, /客户名称示例/);
+		assert.equal(item.querySelector('button[data-page]').dataset.page, page.meta.id);
+		assert.equal(item.querySelector('button[data-detail]').textContent, '查看详情');
+		assert.equal(people.querySelector('[data-record-id="' + row.id + '"] [data-field="owner"]').textContent, row.owner);
+	}
+	assert.match(blocks(design, page, { followups: [] }), /暂无跟进记录/);
+});
+
+test('重复预览的样例遵守唯一约束，保存任一行不会与其他样例冲突', async () => {
+	const app = customerApp();
+	const [customers, followups] = app.tables;
+	customers.fields.push({ id: 'flag', label: '标记', type: 'boolean', required: false, unique: true });
+	followups.fields.find(field => field.id === 'customerId').unique = true;
+	const page = blankSitePage('跟进');
+	page.components[0].children = [collectionBlock('cards', customers), { ...collectionBlock('cards', followups), id: 'relations' }];
+	app.site = { pages: [page], accent: '#096957', footer: '' };
+	const records = previewRecords(validateApplication(app));
+	assert.deepEqual((await records.list(customers, '')).map(row => row.flag), [true, false]);
+	assert.deepEqual((await records.list(followups, '')).map(row => row.customerId), [1]);
+	await records.write({ table: customers, action: 'update', id: 2 }, { name: '青山' });
+	assert.equal((await records.detail(customers, 2)).name, '青山');
 });
 
 test('受保护的应用先登录，令牌仅进入请求头，读取和写入均受会话约束', async () => {

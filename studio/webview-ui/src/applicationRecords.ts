@@ -4,8 +4,8 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { useEffect, useState } from 'react';
-import type { Application, Table } from '../../src/application';
-import { sampleRows, type Row, type Value } from './studio/RecordFields';
+import { visitPage, type Application, type Table } from '../../src/application';
+import { sampleRows, type Choices, type Row, type Value } from './studio/RecordFields';
 
 export type RecordTask = { table: Table } & (
 	| { action: 'create'; initial?: Record<string, number> }
@@ -69,10 +69,11 @@ export function availableTransitions({ workflow, activeFieldId }: Table, row: Ro
 	return workflow.transitions.filter(step => step.from === row[workflow.fieldId]);
 }
 
-/** Stop stale requests when a user changes a filter, navigates, or closes a record. */
-export function useQuery<T>(load: (signal: AbortSignal) => Promise<T>) {
+/** A design snapshot is already in memory. Never unmount the selected row for a loading state between edits. */
+export function useQuery<T>(load: (signal: AbortSignal) => Promise<T>, snapshot?: T) {
 	const [result, setResult] = useState<{ load: typeof load; data?: T; error?: string }>();
 	useEffect(() => {
+		if (snapshot !== undefined) { return; }
 		const controller = new AbortController();
 		load(controller.signal).then(data => {
 			if (!controller.signal.aborted) { setResult({ load, data }); }
@@ -80,7 +81,8 @@ export function useQuery<T>(load: (signal: AbortSignal) => Promise<T>) {
 			if (!controller.signal.aborted) { setResult({ load, error: error.message }); }
 		});
 		return () => controller.abort();
-	}, [load]);
+	}, [load, snapshot]);
+	if (snapshot !== undefined) { return { data: snapshot, error: undefined }; }
 	return result?.load === load ? result : { data: undefined, error: undefined };
 }
 
@@ -103,11 +105,18 @@ function matches(row: Row, filters: URLSearchParams) {
  * Designer interaction stays in memory, including foreign-key lookups and mutations.
  * A new design or preview session discards these records. Server hooks never run in the designer.
  */
-export function previewRecords(app: Application): Records {
-	const tables = new Map(app.tables.map(table => [table.id, sampleRows(table)]));
+export function previewRecords(app: Application): Records & { initialRows: Choices } {
+	const repeated = new Set<string>();
+	for (const page of app.site?.pages ?? []) {
+		visitPage(page.components[0], node => {
+			if (node.props?.['data-view'] === 'cards') { repeated.add(node.props['data-collection'] as string); }
+		});
+	}
+	const tables = new Map(app.tables.map(table => [table.id, sampleRows(table, repeated.has(table.id))]));
 	const history = new Map<string, HistoryEntry[]>();
 	const orders = new Map<string, Map<string, Order>>();
 	return {
+		initialRows: Object.fromEntries(tables),
 		async list(table, query) {
 			const filters = new URLSearchParams(query);
 			return tables.get(table.id)!.filter(row => matches(row, filters));
