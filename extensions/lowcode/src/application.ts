@@ -1,0 +1,214 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+import { z } from 'zod';
+import { parseValue } from './pageModel';
+
+const key = z.string().regex(/^[a-zA-Z][a-zA-Z0-9_]*$/, '标识以字母开头，仅允许字母、数字和下划线');
+const label = z.string().trim().min(1, '请填写名称');
+const field = z.object({
+	id: key, label, type: z.enum(['text', 'number', 'boolean', 'datetime', 'reference']),
+	required: z.boolean(), unique: z.boolean(), reference: key.optional()
+}).strict();
+const table = z.object({
+	id: key, name: label, x: z.number().finite(), y: z.number().finite(),
+	fields: z.array(field).min(1, '每张表至少需要一个业务字段'), activeFieldId: key.optional()
+}).strict();
+const rule = z.object({
+	id: key, tableId: key, referenceId: key, activeFieldId: key, message: label, enabled: z.boolean()
+}).strict();
+const page = z.object({
+	tableId: key, title: label, fields: z.array(key), columns: z.array(key).min(1, '请选择列表列'),
+	filters: z.array(key), display: z.string(), refresh: z.boolean(), errorMode: z.enum(['inline', 'toast']).optional()
+}).strict();
+const definition = z.object({
+	version: z.literal(1), name: label, tables: z.array(table), rules: z.array(rule), pages: z.array(page)
+}).strict();
+
+export type Application = z.infer<typeof definition>;
+export type Table = z.infer<typeof table>;
+export type Field = z.infer<typeof field>;
+export type Rule = z.infer<typeof rule>;
+export type AppPage = z.infer<typeof page>;
+
+/** Only interpolate field identifiers. No input is evaluated as JavaScript or SQL. */
+function interpolate(expression: string, read: (id: string) => string): string {
+	const stripped = expression.replace(/\{\{\s*([a-zA-Z][a-zA-Z0-9_]*)\s*\}\}/g, '');
+	if (/[{}]/.test(stripped)) {
+		throw new Error('显示表达式只接受 {{字段标识}} 和普通文字');
+	}
+	return expression.replace(/\{\{\s*([a-zA-Z][a-zA-Z0-9_]*)\s*\}\}/g, (_, id: string) => read(id));
+}
+
+export function renderDisplay(expression: string, record: Record<string, unknown>): string {
+	return interpolate(expression, id => {
+		if (!Object.hasOwn(record, id)) {
+			throw new Error('表达式引用了不存在的字段 ' + id);
+		}
+		return String(record[id] ?? '');
+	});
+}
+
+function distinct(ids: string[], at: string): void {
+	const seen = new Set<string>();
+	for (const id of ids) {
+		const normalized = id.toLowerCase();
+		if (seen.has(normalized)) {
+			throw new Error(`${at} 的标识重复 · ${id}`);
+		}
+		seen.add(normalized);
+	}
+}
+
+/** Validate cross-table references before the editor or generator changes any files. */
+export function validateApplication(input: unknown): Application {
+	const app = parseValue(definition, input);
+	const byId = new Map(app.tables.map(t => [t.id, t]));
+	distinct(app.tables.map(t => t.id), '数据表');
+	distinct(app.pages.map(p => p.tableId), '页面');
+	distinct(app.rules.map(r => r.id), '规则');
+	for (const t of app.tables) {
+		if (/^(?:schema$|sqlite_|constructor$|prototype$|toString$)/i.test(t.id)) {
+			throw new Error('表标识为保留名称 · ' + t.id);
+		}
+		distinct(['id', 'createdAt', 'q', 'constructor', 'prototype', ...t.fields.map(f => f.id)], t.name);
+		if (t.activeFieldId && !t.fields.some(f => f.id === t.activeFieldId && f.type === 'boolean' && !f.unique)) {
+			throw new Error(`${t.name} 的启用状态应绑定非唯一布尔字段`);
+		}
+		for (const f of t.fields) {
+			if (f.type === 'reference' ? !f.reference || !byId.has(f.reference) : f.reference !== undefined) {
+				throw new Error(`${t.name}.${f.id} 的关联表无效`);
+			}
+		}
+		if (!app.pages.some(p => p.tableId === t.id)) {
+			throw new Error(t.name + ' 缺少页面');
+		}
+	}
+	for (const r of app.rules) {
+		const rel = byId.get(r.tableId)?.fields.find(f => f.id === r.referenceId);
+		const parent = rel?.reference && byId.get(rel.reference);
+		if (!parent || !parent.fields.some(f => f.id === r.activeFieldId && f.type === 'boolean')) {
+			throw new Error(`规则 ${r.id} 的关联字段或状态字段不存在`);
+		}
+	}
+	for (const p of app.pages) {
+		const t = byId.get(p.tableId);
+		if (!t) {
+			throw new Error(`${p.title} 引用的表 ${p.tableId} 不存在`);
+		}
+		const ids = t.fields.map(f => f.id);
+		const readable = [...ids, 'id', 'createdAt'];
+		for (const k of ['fields', 'columns', 'filters'] as const) {
+			distinct(p[k], p.title + '.' + k);
+			for (const id of p[k]) {
+				if (k === 'fields' ? !ids.includes(id) || id === t.activeFieldId : !readable.includes(id)) {
+					throw new Error(`${p.title}.${k} 无法绑定字段 ${id}`);
+				}
+			}
+		}
+		for (const f of t.fields) {
+			if (f.required && f.id !== t.activeFieldId && !p.fields.includes(f.id)) {
+				throw new Error(`${p.title}.fields 缺少必填字段 ${f.id}`);
+			}
+		}
+		try {
+			renderDisplay(p.display, Object.fromEntries(readable.map(k => [k, ''])));
+		} catch (error) {
+			throw new Error(`${p.title}.display · ${error.message}`);
+		}
+	}
+	return app;
+}
+
+export function defaultPage(t: Table): AppPage {
+	const fields = t.fields.filter(f => f.id !== t.activeFieldId).map(f => f.id);
+	return {
+		tableId: t.id, title: t.name, fields, columns: t.fields.map(f => f.id),
+		filters: t.fields.filter(f => f.type === 'boolean' || f.type === 'reference').map(f => f.id),
+		display: '', refresh: true
+	};
+}
+
+/** Report field consumers before an identifier change. Display names never alter the SQL schema. */
+export function referencesFor(app: Application, tableId: string, fieldId: string): string[] {
+	const result: string[] = [];
+	const t = app.tables.find(t => t.id === tableId);
+	if (t?.activeFieldId === fieldId) {
+		result.push('启用状态');
+	}
+	for (const p of app.pages.filter(p => p.tableId === tableId)) {
+		if (p.fields.includes(fieldId)) { result.push(p.title + ' · 表单'); }
+		if (p.columns.includes(fieldId)) { result.push(p.title + ' · 列表'); }
+		if (p.filters.includes(fieldId)) { result.push(p.title + ' · 筛选'); }
+		if (new RegExp('\\{\\{\\s*' + parseValue(key, fieldId) + '\\s*\\}\\}').test(p.display)) {
+			result.push(p.title + ' · 显示表达式');
+		}
+	}
+	for (const r of app.rules) {
+		if (r.tableId === tableId && r.referenceId === fieldId || r.activeFieldId === fieldId && ruleParent(app, r) === tableId) {
+			result.push('写入规则 · ' + r.id);
+		}
+	}
+	return result;
+}
+
+function ruleParent(app: Application, r: Rule): string | undefined {
+	return app.tables.find(t => t.id === r.tableId)?.fields.find(f => f.id === r.referenceId)?.reference;
+}
+
+export function renameField(app: Application, tableId: string, from: string, to: string): Application {
+	const result = structuredClone(app);
+	const t = result.tables.find(t => t.id === tableId);
+	const selected = t?.fields.find(f => f.id === from);
+	if (!t || !selected) {
+		throw new Error('字段不存在 · ' + from);
+	}
+	const replace = (id: string) => id === from ? to : id;
+	selected.id = parseValue(key, to);
+	if (t.activeFieldId === from) { t.activeFieldId = to; }
+	for (const p of result.pages.filter(p => p.tableId === tableId)) {
+		p.fields = p.fields.map(replace);
+		p.columns = p.columns.map(replace);
+		p.filters = p.filters.map(replace);
+		p.display = interpolate(p.display, id => '{{' + replace(id) + '}}');
+	}
+	for (const r of result.rules) {
+		if (ruleParent(app, r) === tableId) { r.activeFieldId = replace(r.activeFieldId); }
+		if (r.tableId === tableId) { r.referenceId = replace(r.referenceId); }
+	}
+	return result;
+}
+
+export function emptyApp(): Application {
+	return { version: 1, name: '我的应用', tables: [], rules: [], pages: [] };
+}
+
+/** Editable starting point for the no-code path. Generation uses only the submitted design. */
+export function customerApp(): Application {
+	const customers: Table = {
+		id: 'customers', name: '客户', x: 32, y: 58, activeFieldId: 'active',
+		fields: [
+			{ id: 'code', label: '客户编号', type: 'text', required: true, unique: true },
+			{ id: 'name', label: '客户名称', type: 'text', required: true, unique: false },
+			{ id: 'phone', label: '联系电话', type: 'text', required: false, unique: false },
+			{ id: 'active', label: '启用', type: 'boolean', required: true, unique: false }
+		]
+	};
+	const followups: Table = {
+		id: 'followups', name: '跟进记录', x: 394, y: 114,
+		fields: [
+			{ id: 'customerId', label: '客户', type: 'reference', reference: 'customers', required: true, unique: false },
+			{ id: 'content', label: '跟进内容', type: 'text', required: true, unique: false },
+			{ id: 'owner', label: '跟进人', type: 'text', required: false, unique: false }
+		]
+	};
+	return validateApplication({
+		version: 1, name: '客户跟进系统', tables: [customers, followups],
+		pages: [{ ...defaultPage(customers), display: '{{code}} · {{name}}' },
+			{ ...defaultPage(followups), columns: ['customerId', 'content', 'owner', 'createdAt'] }],
+		rules: [{ id: 'activeCustomer', tableId: 'followups', referenceId: 'customerId',
+			activeFieldId: 'active', message: '客户已停用，不能新增跟进记录', enabled: true }]
+	});
+}
