@@ -1,0 +1,171 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+
+import { execFile } from 'node:child_process';
+import { createHash, randomUUID } from 'node:crypto';
+import { lstat, mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { dirname, join, relative, sep } from 'node:path';
+import { buffer } from 'node:stream/consumers';
+import { promisify } from 'node:util';
+import { ZipFile } from 'yazl';
+import { portable, type Design } from './forms';
+import { openApi } from './openApi';
+import { identifier, parseValue } from './pageModel';
+
+const execute = promisify(execFile);
+const manifest = '.wiggly-files.json';
+const json = (value: unknown) => JSON.stringify(value, null, 2) + '\n';
+const hash = (text: string) => createHash('sha256').update(text).digest('hex');
+
+export const customFile = 'custom/validate.mjs';
+
+export interface Source {
+	directory: string;
+	version: string;
+	files: Record<string, string>;
+}
+
+/** Build only extension-owned templates. Syntax checks never import user-written modules. */
+export async function buildSource(extension: string, node: string, directory: string, projectId: string, design: Design, custom?: string): Promise<Source> {
+	const { app, forms } = portable(design);
+	if (!app.tables.length) { throw new Error('请先创建数据表'); }
+	const read = (file: string) => readFile(join(extension, file), 'utf8');
+	const files: Record<string, string> = {
+		'application.json': json(app),
+		'openapi.json': json(openApi(app)),
+		'project-id.txt': parseValue(identifier, projectId) + '\n',
+		'public/forms.json': json(forms),
+		'public/index.html': await read('runtime/index.html'),
+		'public/app.js': await read('webview-dist/app.js'),
+		'public/app.css': await read('webview-dist/app.css'),
+		'frontend/build.mjs': await read('runtime/frontend.mjs'),
+		[customFile]: custom ?? await read('runtime/validate.mjs'),
+		'.env.example': 'HOST=127.0.0.1\nPORT=3000\nDATA_DIR=./data\n',
+		'.dockerignore': '.env\ndata/\n.git/\n*.log\nfrontend/\n',
+		'package.json': json({
+			name: 'wiggly-application', private: true, type: 'module', engines: { node: '>=24' },
+			scripts: {
+				build: 'node build.mjs',
+				plan: 'node --env-file-if-exists=.env server.mjs --plan',
+				start: 'node --env-file-if-exists=.env server.mjs'
+			}
+		})
+	};
+	for (const name of ['README.md', 'Dockerfile', 'compose.yaml', 'build.mjs', 'server.mjs', 'database.mjs']) {
+		files[name] = await read('runtime/' + name);
+	}
+	const sources: Record<string, string> = JSON.parse(await read('webview-dist/client-sources.json'));
+	for (const [name, text] of Object.entries(sources)) {
+		if (name !== 'package.json' && !/^(?:webview-ui\/)?src\/[\w./-]+$/.test(name) || name.includes('..')) {
+			throw new Error('前端源码路径无效 · ' + name);
+		}
+		files['frontend/' + name] = text;
+	}
+	for (const [name, text] of Object.entries(files)) {
+		const file = join(directory, name);
+		await mkdir(dirname(file), { recursive: true });
+		await writeFile(file, text, { flag: 'wx' });
+	}
+	const env = { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot };
+	try {
+		const result = await execute(node, ['--version'], { env, timeout: 5000 });
+		if (Number(result.stdout.trim().slice(1).split('.')[0]) < 24) { throw new Error(result.stdout.trim()); }
+	} catch (error) {
+		throw new Error('构建需要 Node.js 24 或更高版本，请检查 PATH · ' + error.message);
+	}
+	await execute(node, ['build.mjs'], { cwd: directory, env, timeout: 30000 });
+	files['schema.sql'] = await readFile(join(directory, 'schema.sql'), 'utf8');
+	const version = hash(json(files)).slice(0, 16);
+	files['version.txt'] = version + '\n';
+	await writeFile(join(directory, 'version.txt'), files['version.txt'], { flag: 'wx' });
+	return { directory, version, files };
+}
+
+/** Zip exactly the files produced by the build, even when the output directory also holds local changes. */
+export async function sourceArchive(source: Source): Promise<Buffer> {
+	const archive = new ZipFile();
+	const result = buffer(archive.outputStream);
+	for (const name of Object.keys(source.files).sort()) {
+		archive.addBuffer(Buffer.from(source.files[name]), name, { mtime: new Date(2000, 0, 1) });
+	}
+	archive.end();
+	return result;
+}
+
+async function describe(path: string) {
+	try {
+		const entry = await lstat(path);
+		if (entry.isSymbolicLink()) { throw new Error('不能生成到链接目录 · ' + path); }
+		return entry;
+	} catch (error) {
+		if (error.code !== 'ENOENT') { throw error; }
+		return undefined;
+	}
+}
+
+/** Do not remove untracked files such as local databases, .env or newly created source files. */
+async function inspect(directory: string) {
+	const metadata = join(directory, manifest);
+	if (!await describe(metadata)) { throw new Error('生成目录没有构建清单，请先移走原目录 · ' + directory); }
+	const expected: Record<string, string> = JSON.parse(await readFile(metadata, 'utf8'));
+	const actual: Record<string, string> = {};
+	for (const entry of await readdir(directory, { withFileTypes: true, recursive: true })) {
+		const file = join(entry.parentPath, entry.name);
+		const name = relative(directory, file).split(sep).join('/');
+		if (entry.isDirectory() || name === manifest) { continue; }
+		if (!entry.isFile() || !Object.hasOwn(expected, name)) {
+			throw new Error('请先移走生成目录中的自建文件 · ' + name);
+		}
+		actual[name] = hash(await readFile(file, 'utf8'));
+	}
+	const changed = Object.keys(expected).filter(name => expected[name] !== actual[name]);
+	return { changed, fingerprint: hash(json(Object.entries(actual).sort())) };
+}
+
+export interface Difference {
+	current: string;
+	next: string;
+	files: string[];
+}
+
+/** Stage in a sibling directory so failed builds and declined overwrites keep the last good output. */
+export async function generate(extension: string, node: string, root: string, projectId: string, design: Design, confirm: (diff: Difference) => Promise<boolean>): Promise<Source> {
+	const base = join(root, '.wiggly');
+	const directory = join(base, 'generated');
+	await describe(base);
+	await mkdir(base, { recursive: true });
+	const stage = await mkdtemp(join(base, 'build-'));
+	try {
+		const hook = join(root, customFile);
+		await describe(dirname(hook));
+		const custom = await describe(hook) ? await readFile(hook, 'utf8') : undefined;
+		const source = await buildSource(extension, node, stage, projectId, design, custom);
+		const hashes = Object.fromEntries(Object.entries(source.files).map(([name, text]) => [name, hash(text)]));
+		await writeFile(join(stage, manifest), json(hashes));
+		const exists = await describe(directory);
+		if (exists) {
+			const { changed, fingerprint } = await inspect(directory);
+			if (changed.length) {
+				if (!await confirm({ current: directory, next: stage, files: changed })) {
+					throw new Error('已保留原生成文件');
+				}
+				if (fingerprint !== (await inspect(directory)).fingerprint) { throw new Error('确认期间文件已变更，请重新生成'); }
+			}
+		}
+		const previous = join(base, 'previous-' + randomUUID());
+		if (exists) { await rename(directory, previous); }
+		try {
+			await rename(stage, directory);
+		} catch (error) {
+			if (exists) { await rename(previous, directory); }
+			throw error;
+		}
+		if (exists) { await rm(previous, { recursive: true }); }
+		return { ...source, directory };
+	} finally {
+		await rm(stage, { recursive: true, force: true });
+	}
+}
