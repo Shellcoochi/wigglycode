@@ -1,0 +1,72 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+import type { Grant } from '../../src/access';
+import type { Application, Table } from '../../src/application';
+import type { PageSchema } from '../../src/pageModel';
+import type { HistoryEntry, Order, Records } from './applicationRecords';
+import type { Row } from './studio/RecordFields';
+
+export type Account = { grants: Grant[] } & (
+	| { guest: true }
+	| { member: { name: string; organization: string; role: string } }
+);
+
+type Session = { required: false } | { required: true } | ({ required: true } & Account);
+
+export interface Client {
+	app: Application;
+	forms: Record<string, PageSchema>;
+	records: Records;
+	account?: Account;
+}
+
+const pathFor = (table: Table) => '/api/' + table.id;
+
+/**
+ * Probe for access requirements before fetching any design or business data. The credential
+ * belongs only to this transport. Logout aborts every active request, including open dialogs.
+ */
+export async function openSession(token: string, lifetime: AbortSignal, expired: (reason: string) => void, send = fetch): Promise<Client | undefined> {
+	async function request<T>(path: string, options?: RequestInit): Promise<T> {
+		const headers = new Headers(options?.headers);
+		if (token) { headers.set('Authorization', 'Bearer ' + token); }
+		const signal = options?.signal ? AbortSignal.any([lifetime, options.signal]) : lifetime;
+		const response = await send(path, { ...options, headers, signal, cache: 'no-store', redirect: 'error' });
+		const data = await response.json();
+		if (!response.ok) {
+			if (response.status === 401 && !signal.aborted) { expired(data.error); }
+			throw new Error(data.error);
+		}
+		return data;
+	}
+
+	const session = await request<Session>('/auth/session');
+	if (session.required && !('grants' in session)) { return; }
+	if (session.required && session.grants.length === 0) {
+		throw new Error('暂无可访问的页面，请联系管理员为你的角色分配页面权限。');
+	}
+	const [app, forms] = await Promise.all([
+		request<Application>('/api/schema'), request<Record<string, PageSchema>>('/forms.json')
+	]);
+	const records: Records = {
+		list: (table, query, signal) => request<Row[]>(pathFor(table) + (query ? '?' + query : ''), { signal }),
+		detail: (table, id, signal) => request<Row>(pathFor(table) + '/' + id, { signal }),
+		history: (table, id, signal) => request<HistoryEntry[]>(pathFor(table) + '/' + id + '/history', { signal }),
+		transition: (table, id, transitionId) => request<Row>(pathFor(table) + '/' + id + '/transitions/' + transitionId, { method: 'POST' }),
+		orders: (table, signal) => request<Order[]>(pathFor(table) + '/orders', { signal }),
+		placeOrder: (table, order) => request<Order>(pathFor(table) + '/orders', {
+			method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(order)
+		}),
+		write(task, record) {
+			const url = pathFor(task.table) + (task.action === 'create' ? '' : '/' + task.id);
+			return request<Row>(url + (task.action === 'disable' ? '/disable' : ''), {
+				method: task.action === 'update' ? 'PATCH' : 'POST',
+				headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(record)
+			});
+		}
+	};
+	return { app, forms, records, account: session.required ? session : undefined };
+}

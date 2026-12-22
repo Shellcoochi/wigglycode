@@ -3,296 +3,85 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type FormEvent } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createRoot } from 'react-dom/client';
-import { toast } from 'sonner';
-import type { Application, AppPage, Field, Table } from '../../src/application';
-import type { PageSchema } from '../../src/pageModel';
+import { openSession, type Client } from './applicationClient';
+import { ApplicationView } from './ApplicationView';
 import { Button } from './components/ui/button';
 import { Input } from './components/ui/input';
-import { Toaster } from './components/ui/sonner';
-import { Button as FormButton } from './components/web-designer/material/button/button';
-import { TextInput } from './components/web-designer/material/text-input/text-input';
-import { getBindingContext, SafeRenderer } from './components/web-designer/renderer';
-import { ActionButton, Icon } from './studio/controls';
-import { caption, dateFormat, fieldFor, FieldInput, pageFor, tableFor, valueOf, type Choices, type Row, type Value } from './studio/RecordFields';
 import './app.css';
 
-type Design = { app: Application; forms: Record<string, PageSchema> };
-type Task = { table: Table } & (
-	| { action: 'create'; initial?: Record<string, number> }
-	| { action: 'detail' | 'update' | 'disable'; id: number }
-);
-
-const pathFor = (table: Table) => '/api/' + table.id;
-
-async function request<T>(path: string, options?: RequestInit): Promise<T> {
-	const response = await fetch(path, options);
-	const data = await response.json();
-	if (!response.ok) {
-		throw new Error(data.error);
-	}
-	return data;
+/** Hash routes keep deep links and browser history independent of server URL rewriting. */
+function subscribe(notify: () => void) {
+	window.addEventListener('hashchange', notify);
+	return () => window.removeEventListener('hashchange', notify);
 }
 
-/** Stop stale requests when a user changes a filter, navigates, or closes a record. */
-function useQuery<T>(load: (signal: AbortSignal) => Promise<T>) {
-	const [result, setResult] = useState<{ data?: T; error?: string }>({});
-	useEffect(() => {
+const route = () => window.location.hash.slice(2);
+const selectPage = (pageId: string) => { window.location.hash = '/' + pageId; };
+
+type State = { status: 'loading' } | { status: 'login' | 'error'; message?: string } | { status: 'ready'; client: Client };
+
+function Application() {
+	const pageId = useSyncExternalStore(subscribe, route);
+	const [state, setState] = useState<State>({ status: 'loading' });
+	const [publicAccess, setPublicAccess] = useState(false);
+	const lifetime = useRef<AbortController>(null);
+
+	function showLogin(message?: string) {
+		lifetime.current?.abort();
+		setState({ status: 'login', message });
+	}
+
+	// Re-read the default session on logout. The public role may have changed since sign-in.
+	function logout() {
+		history.replaceState(null, '', location.pathname + location.search);
+		void connect();
+	}
+
+	async function connect(token = '') {
+		lifetime.current?.abort();
 		const controller = new AbortController();
-		setResult({});
-		load(controller.signal).then(data => {
-			if (!controller.signal.aborted) { setResult({ data }); }
-		}, error => {
-			if (!controller.signal.aborted) { setResult({ error: error.message }); }
-		});
-		return () => controller.abort();
-	}, [load]);
-	return result;
-}
-
-async function choicesFor(table: Table, signal: AbortSignal): Promise<Choices> {
-	const keys = new Set(table.fields.flatMap(field => field.reference ? [field.reference] : []));
-	return Object.fromEntries(await Promise.all([...keys].map(async id =>
-		[id, await request<Row[]>('/api/' + id, { signal })] as const
-	)));
-}
-
-function Issue({ page, error }: { page: AppPage; error?: string }) {
-	useEffect(() => {
-		if (error && page.errorMode === 'toast') { toast.error(error); }
-	}, [page, error]);
-	return error && page.errorMode !== 'toast' ? <p className="issue" role="alert">{error}</p> : null;
-}
-
-function decode(field: Field, value: FormDataEntryValue | null, previous?: Value): Value {
-	if (value === '' || value === null) { return null; }
-	switch (field.type) {
-		case 'reference':
-		case 'number': return Number(value);
-		case 'boolean': return value === 'true';
-		case 'datetime':
-			if (typeof previous === 'string' && Date.parse(previous) === Date.parse(String(value))) { return previous; }
-			return String(value);
-		default: return String(value);
-	}
-}
-
-interface LayoutProps extends Design {
-	table: Table;
-	choices: Choices;
-	initial?: Record<string, Value>;
-	submit: (record: Record<string, Value>) => void;
-	busy: boolean;
-}
-
-/** Only explicitly bound materials participate in the API request. Preserve the user's node layout and bindings. */
-function RecordForm({ app, forms, table, initial, choices, submit, busy }: LayoutProps) {
-	const schema = forms[table.id];
-	const context = useMemo(() => getBindingContext(schema), [schema]);
-	const components = useMemo(() => ({
-		TextInput(props: ComponentProps<typeof TextInput> & { 'data-field'?: string }) {
-			const id = props['data-field'];
-			return id ? <FieldInput app={app} table={table} choices={choices} field={fieldFor(table, id)}
-				props={props} initial={initial?.[id]} /> : <TextInput {...props} />;
-		},
-		Button(props: ComponentProps<typeof FormButton> & { 'data-action'?: string }) {
-			return <FormButton {...props} type={props['data-action'] === 'submit' ? 'submit' : 'button'} />;
-		}
-	}), [app, table, choices, initial]);
-	function save(event: FormEvent<HTMLFormElement>) {
-		event.preventDefault();
-		const data = new FormData(event.currentTarget);
-		submit(Object.fromEntries(pageFor(app, table).fields.map(id => [id, decode(fieldFor(table, id), data.get(id), initial?.[id])])));
-	}
-	return <form className="record-form" onSubmit={save}>
-		<fieldset disabled={busy}>
-			<SafeRenderer schema={schema.components} components={components} {...context} />
-		</fieldset>
-	</form>;
-}
-
-interface TaskProps extends Design {
-	task: Task;
-	open: (task: Task) => void;
-	close: (saved?: boolean) => void;
-}
-
-function RecordDialog({ app, forms, task, open, close }: TaskProps) {
-	const dialog = useRef<HTMLDialogElement>(null);
-	const { table, action } = task;
-	const page = pageFor(app, table);
-	const [busy, setBusy] = useState(false);
-	const [issue, setIssue] = useState<string>();
-	const title = action === 'detail' ? table.name + '详情' :
-		({ create: '新增', update: '编辑', disable: '停用' })[action] + table.name;
-	const url = pathFor(table) + (task.action === 'create' ? '' : '/' + task.id);
-	const { data, error } = useQuery(useCallback(async signal => {
-		const links = task.action === 'detail' ? app.tables.flatMap(child => child.fields
-			.filter(field => field.reference === table.id)
-			.map(async field => ({ child, field, rows: await request<Row[]>(pathFor(child) + '?' + field.id + '=' + task.id, { signal }) }))) : [];
-		const [row, choices, related] = await Promise.all([
-			task.action === 'create' ? undefined : request<Row>(url, { signal }),
-			choicesFor(table, signal), Promise.all(links)
-		]);
-		return { row, choices, related };
-	}, [app, task, table, url]));
-	useLayoutEffect(() => {
-		const element = dialog.current!;
-		element.showModal();
-		return () => element.close();
-	}, []);
-
-	async function save(record?: Record<string, Value>) {
-		setBusy(true);
-		setIssue(undefined);
+		lifetime.current = controller;
+		setState({ status: 'loading' });
 		try {
-			await request<Row>(url + (action === 'disable' ? '/disable' : ''), {
-				method: action === 'update' ? 'PATCH' : 'POST',
-				headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(record)
-			});
-			close(true);
-			toast.success((action === 'disable' ? '已停用' : '已保存') + table.name);
+			const client = await openSession(token, controller.signal, showLogin);
+			if (controller.signal.aborted) { return; }
+			if (!token) { setPublicAccess(!!client?.account && 'guest' in client.account); }
+			setState(client ? { status: 'ready', client } : { status: 'login' });
 		} catch (error) {
-			setIssue(error.message);
-			setBusy(false);
+			if (!controller.signal.aborted) { setState({ status: token ? 'login' : 'error', message: error.message }); }
 		}
 	}
 
-	const row = data?.row;
-	return <dialog ref={dialog} aria-label={title} onCancel={event => { event.preventDefault(); if (!busy) { close(); } }}>
-		<header><h2>{title}</h2><ActionButton icon="close" variant="ghost" title="关闭" disabled={busy} onClick={() => close()} /></header>
-		<div className="dialog-body">
-			{!data && !error && <p className="muted">正在加载…</p>}
-			{data && (action === 'create' || action === 'update') &&
-				<RecordForm app={app} forms={forms} table={table} choices={data.choices}
-					initial={task.action === 'create' ? task.initial : row} busy={busy} submit={save} />}
-			{data && row && action === 'detail' && <>
-				<div className="identity"><h3>{caption(app, table, row)}</h3>
-					<ActionButton icon="edit" onClick={() => open({ action: 'update', table, id: row.id })}>编辑</ActionButton>
-				</div>
-				<dl>{[...table.fields, fieldFor(table, 'createdAt')].map(field =>
-					<div key={field.id}><dt>{field.label}</dt><dd>{valueOf(app, table, field, row, data.choices)}</dd></div>
-				)}</dl>
-				{data.related.map(({ child, field, rows }) => <section className="related" key={child.id + '.' + field.id}>
-					<header><h3>{child.name} <small>{rows.length}</small></h3>
-						<ActionButton icon="add" onClick={() => open({ action: 'create', table: child, initial: { [field.id]: row.id } })}>
-							新增{child.name}
-						</ActionButton>
-					</header>
-					{rows.length === 0 && <p className="muted">暂无{child.name}</p>}
-					{rows.map(linked => <button key={linked.id} onClick={() => open({ action: 'detail', table: child, id: linked.id })}>
-						<span>{caption(app, child, linked)}</span><small>{dateFormat.format(new Date(linked.createdAt))}</small>
-					</button>)}
-				</section>)}
-			</>}
-			{row && action === 'disable' && <>
-				<p>确认停用「{caption(app, table, row)}」吗？已有记录将保留。</p>
-				<footer><Button variant="outline" onClick={() => close()} disabled={busy}>取消</Button>
-					<Button variant="destructive" onClick={() => save()} disabled={busy}>确认停用</Button></footer>
-			</>}
-			<Issue page={page} error={issue ?? error} />
-		</div>
-		<Toaster position="top-center" />
-	</dialog>;
-}
+	useEffect(() => {
+		void connect();
+		return () => lifetime.current?.abort();
+	}, []);
+	useEffect(() => {
+		if (state.status === 'ready') { document.title = state.client.app.name; }
+	}, [state]);
 
-function RecordList({ app, forms, page }: Design & { page: AppPage }) {
-	const table = tableFor(app, page.tableId);
-	const [query, setQuery] = useState('');
-	const [revision, setRevision] = useState(0);
-	const [stack, setStack] = useState<Task[]>([]);
-	const current = stack.at(-1);
-	const open = (task: Task) => setStack(items => [...items, task]);
-	const refresh = () => setRevision(value => value + 1);
-	const { data, error } = useQuery(useCallback(async signal => {
-		const [rows, choices] = await Promise.all([
-			request<Row[]>(pathFor(table) + '?' + query, { signal }), choicesFor(table, signal)
-		]);
-		return { rows, choices };
-	}, [table, query, revision]));
-	const columns = page.columns.map(id => fieldFor(table, id));
-
-	function search(event: FormEvent<HTMLFormElement>) {
-		event.preventDefault();
-		const params = new URLSearchParams();
-		for (const [id, value] of new FormData(event.currentTarget)) {
-			if (value !== '') {
-				params.set(id, id === 'createdAt' ? new Date(String(value)).toISOString() : String(value));
-			}
-		}
-		setQuery(params.toString());
+	if (state.status === 'ready') {
+		return <ApplicationView {...state.client} navigation={{ pageId, selectPage }} login={() => showLogin()} logout={logout} />;
 	}
-
-	return <main>
-		<header className="page-heading">
-			<h1>{page.title}</h1>
-			<ActionButton icon="add" variant="default" size="default" onClick={() => open({ table, action: 'create' })}>新增{table.name}</ActionButton>
-		</header>
-		<section className="records" aria-label={page.title + '列表'}>
-			<form className="toolbar" onSubmit={search} onReset={() => setQuery('')}>
-				<label className="search"><Icon name="search" /><Input type="search" name="q" placeholder={'搜索' + table.name} aria-label="搜索" /></label>
-				{data && page.filters.map(id => <FieldInput key={id} app={app} table={table} field={fieldFor(table, id)} filter choices={data.choices}
-					initial={new URLSearchParams(query).get(id)} />)}
-				<Button type="submit" variant="secondary">查询</Button>
-				{query && <Button type="reset" variant="ghost">清除筛选</Button>}
-				<ActionButton icon="refresh" title="刷新列表" variant="ghost" size="icon" onClick={refresh} />
-			</form>
-			<Issue page={page} error={error} />
-			<div className="table-wrap">
-				<table>
-					<thead><tr>{page.display && <th>{table.name}</th>}{columns.map(field => <th key={field.id}>{field.label}</th>)}<th>操作</th></tr></thead>
-					<tbody>{data?.rows.map(row => {
-						const detail = () => open({ table, action: 'detail', id: row.id });
-						return <tr key={row.id}>
-							{page.display && <td data-label={table.name}><button className="record-link" onClick={detail}>{caption(app, table, row)}</button></td>}
-							{columns.map(field => <td key={field.id} data-label={field.label}>{valueOf(app, table, field, row, data.choices)}</td>)}
-							<td><div className="actions">
-								<button onClick={detail}>详情</button>
-								<button onClick={() => open({ table, action: 'update', id: row.id })}>编辑</button>
-								{table.activeFieldId && row[table.activeFieldId] &&
-									<button className="danger" onClick={() => open({ table, action: 'disable', id: row.id })}>停用</button>}
-							</div></td>
-						</tr>;
-					})}</tbody>
-				</table>
-			</div>
-			{!error && !data && <div className="empty">正在加载…</div>}
-			{data && data.rows.length === 0 && <div className="empty">
-				<div className="empty-art"><Icon name={query ? 'search' : 'note'} /></div>
-				<h3>{query ? '未找到匹配记录' : '暂无' + table.name}</h3>
-				<p>{query ? '试试其他关键词或清除筛选条件' : '点击「新增' + table.name + '」创建第一条记录'}</p>
-			</div>}
-			{data && <footer>共 {data.rows.length} 条记录</footer>}
-		</section>
-		{current ? <RecordDialog key={stack.length} task={current} app={app} forms={forms} open={open} close={saved => {
-			setStack(items => items.slice(0, -1));
-			if (saved && pageFor(app, current.table).refresh) { refresh(); }
-		}} /> : <Toaster position="top-center" />}
+	if (state.status === 'loading') { return <main className="entry muted" role="status">正在加载…</main>; }
+	const signingIn = state.status === 'login';
+	return <main className="entry">
+		<form method="post" onSubmit={event => {
+			event.preventDefault();
+			const token = signingIn ? String(new FormData(event.currentTarget).get('token')).trim() : '';
+			void connect(token);
+		}}>
+			<h1>{signingIn ? '登录应用' : '暂时无法打开应用'}</h1>
+			{signingIn && <label>访问令牌
+				<Input name="token" type="password" autoComplete="off" placeholder="请输入管理员分配的访问令牌" required />
+			</label>}
+			{state.message && <p className="issue" role="alert">{state.message}</p>}
+			<Button type="submit">{signingIn ? '登录' : '重试'}</Button>
+			{signingIn && publicAccess && <Button type="button" variant="ghost" onClick={logout}>返回公开页面</Button>}
+		</form>
 	</main>;
 }
 
-function ApplicationView({ app, forms }: Design) {
-	const [page, setPage] = useState(app.pages[0]);
-	return <div className="workspace">
-		<aside>
-			<div className="brand"><span><Icon name="layers" /></span>{app.name}</div>
-			<nav aria-label="业务页面">{app.pages.map(item =>
-				<button key={item.tableId} aria-current={item === page ? 'page' : undefined} onClick={() => setPage(item)}>
-					<Icon name={tableFor(app, item.tableId).fields.some(field => field.reference) ? 'note' : 'table'} />
-					{item.title}
-				</button>
-			)}</nav>
-		</aside>
-		{page && <RecordList key={page.tableId} app={app} forms={forms} page={page} />}
-	</div>;
-}
-
-const root = createRoot(document.getElementById('root')!);
-Promise.all([request<Application>('/api/schema'), request<Design['forms']>('/forms.json')]).then(
-	([app, forms]) => {
-		document.title = app.name;
-		root.render(<ApplicationView app={app} forms={forms} />);
-	},
-	error => root.render(<p role="alert" className="issue">应用加载失败 · {error.message}</p>)
-);
+createRoot(document.getElementById('root')!).render(<Application />);
