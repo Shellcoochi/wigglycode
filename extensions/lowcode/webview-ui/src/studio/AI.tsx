@@ -4,17 +4,12 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { pageCount, visitPage, type Application, type Field } from '../../../src/application';
+import type { Proposal } from '../../../src/protocol';
 import { ActionButton, Dialog, Icon } from './controls';
 import { types as fieldTypes } from './Model';
 import { fieldFor, tableFor } from './RecordFields';
 
-export interface Proposal {
-	app: Application;
-	version: number;
-	proposalId: string;
-	summary: string[];
-	checks: string[];
-}
+export type { Proposal };
 
 export interface AIState {
 	phase: 'editing' | 'generating' | 'cancelling' | 'applying';

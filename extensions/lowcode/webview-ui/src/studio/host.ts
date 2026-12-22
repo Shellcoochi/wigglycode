@@ -6,42 +6,30 @@
 
 import { emptyApp, type Application } from '../../../src/application';
 import { exportDesign, materialize, parseDesignArchive } from '../../../src/forms';
-import type { DeploymentView } from '../../../src/deploymentStatus';
-import type { PageSchema } from '../../../src/pageModel';
-import type { Status } from './controls';
-import type { Layouts } from './PageWorkspace';
-import type { Proposal } from './AI';
+import type { DesktopBridge, HostMessage, Status, StudioMessage } from '../../../src/protocol';
+export type { DocumentState, Draft } from '../../../src/protocol';
 
-export interface DocumentState { app: Application; version: number }
-export interface Draft { app: Application; base: Application }
-
-type HostMessage = { command: 'layouts'; payload: Layouts }
-	| { command: 'importPage'; payload: PageSchema }
-	| { command: 'document'; payload: DocumentState & { accepted?: boolean; draft?: Draft; opened?: boolean } }
-	| { command: 'status'; payload: Status }
-	| { command: 'deployment'; payload: DeploymentView | null }
-	| { command: 'proposal'; payload: Proposal };
+declare global {
+	interface Window {
+		readonly wiggly?: DesktopBridge;
+	}
+}
 
 type Receive = (data: HostMessage) => void;
 interface Host {
 	desktop: boolean;
 	home: boolean;
 	listen: (receive: Receive) => () => void;
-	postMessage: (message: { command: string; payload?: Record<string, unknown> }) => void;
+	postMessage: (message: StudioMessage) => void;
 }
 
-/** Only a desktop host can access workspace files, credentials or deployment commands. */
-function desktopHost(): Host {
-	const api = acquireVsCodeApi();
+/** A packaged desktop window provides a narrow, isolated bridge. No Node API is exposed to the page. */
+function desktopHost(api: DesktopBridge): Host {
 	return {
 		desktop: true,
-		home: document.documentElement.dataset.view === 'home',
-		postMessage: message => api.postMessage(message),
-		listen(receive) {
-			const listener = (event: MessageEvent<HostMessage>) => receive(event.data);
-			window.addEventListener('message', listener);
-			return () => window.removeEventListener('message', listener);
-		}
+		home: new URLSearchParams(location.search).get('view') === 'home',
+		postMessage: api.postMessage,
+		listen: api.listen
 	};
 }
 
@@ -116,4 +104,4 @@ function fileHost(): Host {
 	};
 }
 
-export const host = typeof acquireVsCodeApi === 'function' ? desktopHost() : fileHost();
+export const host = window.wiggly ? desktopHost(window.wiggly) : fileHost();

@@ -7,6 +7,12 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { pageCount, validateApplication, type Application } from '../../src/application';
 import type { DeploymentView } from '../../src/deploymentStatus';
+import type { TargetInput } from '../../src/publish';
+import type { PageSchema } from '../../src/pageModel';
+import { FormEditor } from './index';
+import { ModelSettings } from './studio/ModelSettings';
+import { CodePanel } from './studio/CodePanel';
+import { ChoosePage, TargetDialog } from './studio/DesktopDialogs';
 import { Input } from './components/ui/input';
 import { InstructionDialog, ProposalPreview, type AIState, type Proposal } from './studio/AI';
 import { Services } from './studio/Bindings';
@@ -92,6 +98,12 @@ function workspace({ app, version }: DocumentState, draft?: Application): Worksp
 }
 
 function Studio() {
+	const [modelSettings, setModelSettings] = useState(false);
+	const [editing, editForm] = useState<PageSchema>();
+	const [file, openFile] = useState<'design' | 'validation'>();
+	const [target, setTarget] = useState<TargetInput>();
+	const [selection, choose] = useState<{ id: string; name: string }[]>();
+	const [debug, setDebug] = useState<{ message: string; details: string } | null>(null);
 	const [state, setState] = useState<Workspace>();
 	const [proposal, setProposal] = useState<Proposal>();
 	const [conflict, setConflict] = useState<DocumentState>();
@@ -125,17 +137,18 @@ function Studio() {
 			return;
 		}
 		persisted.current = app ? { app, base: state.app } : undefined;
-		host.postMessage({ command: 'draft', payload: { app, base: state.app } });
+		host.postMessage({ command: 'draft', payload: { app, base: state.app, version: state.version } });
 	}, [state]);
 
 	useLayoutEffect(() => {
 		// Group local edits until the host accepts the whole document. A different external
-		// revision must not silently replace unsaved work in the webview.
+		// revision must not silently replace unsaved work in the designer.
 		const unsubscribe = host.listen(data => {
 			switch (data.command) {
 				case 'document': {
 					const current = latest.current;
 					const incoming = data.payload;
+					if (!incoming.accepted) { editForm(undefined); }
 					setProposal(undefined);
 					if (incoming.opened) {
 						setTab('pages');
@@ -165,6 +178,10 @@ function Studio() {
 					}
 					break;
 				}
+				case 'editPage': editForm(data.payload); break;
+				case 'target': setTarget(data.payload); break;
+				case 'choosePage': choose(data.payload); break;
+				case 'debug': setDebug(data.payload); break;
 				case 'layouts':
 					setLayouts(data.payload);
 					break;
@@ -223,6 +240,9 @@ function Studio() {
 	}, []);
 
 	function send(command: Action, data?: Record<string, string>) {
+		if (command === 'configureAI') { setModelSettings(true); return; }
+		if (command === 'openCode') { openFile('validation'); return; }
+		if (command === 'showCode' || command === 'openSource') { openFile('design'); return; }
 		if (command === 'preflight' || command === 'configureTarget' || command === 'deploy' || command === 'rollback') {
 			setReport(undefined);
 		}
@@ -244,6 +264,7 @@ function Studio() {
 
 	useLayoutEffect(() => {
 		function shortcut(event: KeyboardEvent) {
+			if (document.querySelector('dialog[open], [data-form-editor]')) { return; }
 			if (event.isComposing || event.altKey || !(event.ctrlKey || event.metaKey)) { return; }
 			const key = event.key.toLowerCase();
 			if (key !== 's' && key !== 'z' && key !== 'y') { return; }
@@ -261,7 +282,7 @@ function Studio() {
 	if (!state) {
 		return <div className="studio content stack">
 			<p className={status?.kind}>{status?.message ?? '正在读取应用设计…'}</p>
-			{status?.kind === 'error' && <ActionButton icon="code" onClick={() => send('openSource')}>打开设计文件</ActionButton>}
+			{host.desktop && status?.kind === 'error' && <ActionButton icon="home" onClick={() => send('showHome')}>返回应用与模板</ActionButton>}
 		</div>;
 	}
 	const app = state.history[state.index];
@@ -347,7 +368,18 @@ function Studio() {
 			update({ ...app, name });
 			rename(undefined);
 		}}><label>应用名称<Input required value={name} onChange={e => rename(e.target.value)} /></label></Dialog>}
-		{ai && ai.phase !== 'applying' && <InstructionDialog app={app} instruction={instruction} state={ai}
+		{modelSettings && <ModelSettings onClose={() => setModelSettings(false)} />}
+		{file && <CodePanel file={file} close={() => openFile(undefined)} />}
+		{editing && layouts?.forms && <FormEditor page={editing} design={{ app, forms: layouts.forms }} save={page => window.wiggly!.savePage(page, state.version)} close={() => editForm(undefined)} />}
+		{target && <TargetDialog current={target} finish={value => { setTarget(undefined); window.wiggly!.respondTarget(value); }} />}
+		{selection && <ChoosePage pages={selection} finish={pageId => {
+			choose(undefined);
+			if (pageId) { send('importPage', { pageId }); }
+		}} />}
+		{debug && <Dialog title={debug.message} confirm="停止调试" cancel="关闭调试" close={() => send('cancel')} onConfirm={() => send('cancel')}>
+			<pre>{debug.details}</pre>
+		</Dialog>}
+		{!modelSettings && ai && ai.phase !== 'applying' && <InstructionDialog app={app} instruction={instruction} state={ai}
 			edit={setInstruction} configure={() => send('configureAI')} submit={() => {
 				cancelling.current = false;
 				setAI({ phase: 'generating' });

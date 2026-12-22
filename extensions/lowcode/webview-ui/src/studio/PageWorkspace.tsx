@@ -204,7 +204,7 @@ export function PageWorkspace({ app, update, send, base, layouts, template, show
 		</div> : <div className="work-start">
 			<div className="row start-brand">
 				<strong>WigglyCode</strong><div className="grow" />
-				{host.home && <ActionButton icon="close" variant="ghost" onClick={() => host.postMessage({ command: 'closeHome' })}>关闭首页</ActionButton>}
+				{host.home && new URLSearchParams(location.search).get('back') === '1' && <ActionButton icon="close" variant="ghost" onClick={() => host.postMessage({ command: 'closeHome' })}>返回设计</ActionButton>}
 				{host.home ? <ActionButton icon="folder-opened" onClick={() => host.postMessage({ command: 'openProject' })}>打开应用</ActionButton>
 					: <ActionButton icon="folder-opened" onClick={() => send('importDesign')}>导入设计包</ActionButton>}
 			</div>
@@ -214,6 +214,7 @@ export function PageWorkspace({ app, update, send, base, layouts, template, show
 				<ActionButton icon="add" variant="default" onClick={() => host.home ? update(emptyApp()) : show('add')}>
 					{host.home ? '新建空白应用' : '添加页面'}
 				</ActionButton>
+				{host.desktop && !host.home && <ActionButton icon="home" onClick={() => send('showHome')}>应用与模板</ActionButton>}
 				{host.desktop && !host.home && <ActionButton icon="sparkle" onClick={() => send('ai')}>用 AI 创建</ActionButton>}
 			</div>
 			<div className="start-options">

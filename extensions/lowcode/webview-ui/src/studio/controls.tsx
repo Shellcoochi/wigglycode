@@ -12,14 +12,7 @@ export type Action = 'save' | 'run' | 'stop' | 'plan' | 'generate' | 'exportSour
 	| 'openCode' | 'checkCode' | 'debugCode' | 'configureAI' | 'ai' | 'importDesign'
 	| 'undo' | 'redo' | 'openSource' | 'cancel' | 'editPage' | 'openUrl' | 'showCode' | 'showHome' | 'importPage';
 
-export interface Status {
-	kind: 'busy' | 'ok' | 'error';
-	message: string;
-	operation?: 'preflight';
-	details?: string;
-	url?: string;
-	version?: string;
-}
+export type { Status } from '../../../src/protocol';
 
 export interface Editor {
 	app: Application;
