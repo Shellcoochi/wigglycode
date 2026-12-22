@@ -25,7 +25,7 @@ function fieldGroup(f: Field): DesignerNode {
 		props: { direction: 'col', gap: 'xs' },
 		children: [
 			{ id: 'label_' + f.id, componentName: 'Text', title: '标签', props: { children: f.label, as: 'label' } },
-			{ id: 'input_' + f.id, componentName: 'TextInput', title: f.label, props: { 'data-field': f.id } }
+			{ id: 'input_' + f.id, componentName: 'TextInput', title: f.label, props: { 'data-field': f.id, ...(f.multiline ? { multiline: true } : {}) } }
 		]
 	};
 }
@@ -45,6 +45,10 @@ function synchronize(nodes: DesignerNode[], fields: Field[], previous: Field[]):
 				continue;
 			}
 			if (node.title === old.label) { node.title = current.label; }
+			if (node.id === 'input_' + old.id && node.props && old.multiline !== current.multiline) {
+				if (current.multiline) { node.props.multiline = true; }
+				else { delete node.props.multiline; }
+			}
 			if (node.id === 'label_' + old.id && node.props?.children === old.label) {
 				node.props.children = current.label;
 			}
@@ -129,10 +133,9 @@ export function materialize(input: unknown, layouts: Forms = {}, before?: Applic
 	return { app, forms };
 }
 
-const archive = z.discriminatedUnion('format', [
-	z.object({ format: z.literal('wiggly-design/1'), app: z.unknown(), forms: z.record(z.unknown()) }).strict(),
-	z.object({ format: z.literal('wiggly-design/2'), app: z.unknown(), pages: z.array(z.unknown()) }).strict()
-]);
+const archive = z.object({
+	format: z.literal('wiggly-design/2'), app: z.unknown(), pages: z.array(z.unknown())
+}).strict();
 
 /** Keep source identifiers and bindings. Connection settings and sample records belong to the local workspace. */
 export function portablePage(input: unknown): PageSchema {
@@ -195,13 +198,12 @@ export function exportDesign(design: Design, pages: PageSchema[]) {
 	return { format: 'wiggly-design/2' as const, app, pages: ordered.pages };
 }
 
-/** Version 1 had no independent pages or tree order, so its order follows the application. */
 export function parseDesignArchive(input: unknown) {
 	const result = archive.safeParse(input);
-	if (!result.success) { throw new Error('请选择有效的 WigglyCode 设计包（wiggly-design/1 或 wiggly-design/2）'); }
+	if (!result.success) { throw new Error('请选择有效的 WigglyCode 设计包（wiggly-design/2）'); }
 	const data = result.data;
 	const app = validateApplication(data.app);
-	return data.format === 'wiggly-design/1' ? collectPages(app, [], data.forms) : collectPages(app, data.pages);
+	return collectPages(app, data.pages);
 }
 
 export function parseDesign(input: unknown): Design {

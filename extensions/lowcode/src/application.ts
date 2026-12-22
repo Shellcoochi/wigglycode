@@ -4,18 +4,22 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { z } from 'zod';
-import { parseValue } from './pageModel';
+import { accessSchema, validateAccess } from './access';
+import { validateWorkflow, workflowSchema } from './workflow';
+import { findNode, identifier as pageId, pageSchema, parseValue, validatePage, type DesignerNode } from './pageModel';
+import { heading as headingStyle, section, sitePage, text, siteBlock } from './site';
 
 const identifier = /^[a-zA-Z][a-zA-Z0-9_]*$/;
 const key = z.string().regex(identifier, '标识以字母开头，仅允许字母、数字和下划线');
 const label = z.string().trim().min(1, '请填写名称');
 const field = z.object({
 	id: key, label, type: z.enum(['text', 'number', 'boolean', 'datetime', 'reference']),
-	required: z.boolean(), unique: z.boolean(), reference: key.optional()
+	required: z.boolean(), unique: z.boolean(), reference: key.optional(), multiline: z.boolean().optional()
 }).strict();
 const table = z.object({
 	id: key, name: label, x: z.number().finite(), y: z.number().finite(),
-	fields: z.array(field).min(1, '每张表至少需要一个业务字段'), activeFieldId: key.optional()
+	fields: z.array(field).min(1, '每张表至少需要一个业务字段'), activeFieldId: key.optional(), workflow: workflowSchema.optional(),
+	catalog: z.object({ nameField: key, priceField: key, stockField: key }).strict().optional()
 }).strict();
 const rule = z.object({
 	id: key, tableId: key, referenceId: key, activeFieldId: key, message: label, enabled: z.boolean()
@@ -24,8 +28,13 @@ const page = z.object({
 	tableId: key, title: label, fields: z.array(key), columns: z.array(key).min(1, '请选择列表列'),
 	filters: z.array(key), display: z.string(), refresh: z.boolean(), errorMode: z.enum(['inline', 'toast']).optional()
 }).strict();
+/** A site owns its navigation order. Only record pages require a table. */
+const site = z.object({
+	pages: z.array(pageSchema).min(1), accent: z.string().regex(/^#[0-9a-fA-F]{6}$/), footer: z.string()
+}).strict();
 const definition = z.object({
-	version: z.literal(1), name: label, tables: z.array(table), rules: z.array(rule), pages: z.array(page)
+	version: z.literal(1), name: label, tables: z.array(table), rules: z.array(rule), pages: z.array(page),
+	site: site.optional(), access: accessSchema.optional()
 }).strict();
 
 export type Application = z.infer<typeof definition>;
@@ -33,6 +42,57 @@ export type Table = z.infer<typeof table>;
 export type Field = z.infer<typeof field>;
 export type Rule = z.infer<typeof rule>;
 export type AppPage = z.infer<typeof page>;
+
+/** A colon is outside the page identifier alphabet, so a table and a site page may share a name. */
+export function tablePageId(tableId: string): string {
+	return 'table:' + tableId;
+}
+
+export function pageCount(app: Application): number {
+	return app.pages.length + (app.site?.pages.length ?? 0);
+}
+
+/** Walk nested content rather than assuming that bindings live in top-level sections. */
+export function visitPage(node: DesignerNode, visit: (item: DesignerNode) => void): void {
+	visit(node);
+	node.children?.forEach(child => visitPage(child, visit));
+}
+
+/** A public page can reference other pages, never a local data connection or its samples. */
+function validateSite(app: Application): void {
+	if (!app.site) { return; }
+	const ids = app.site.pages.map(item => item.meta.id);
+	distinct(ids, '网站页面');
+	const routes = new Set([...ids, ...app.pages.map(item => tablePageId(item.tableId))]);
+	function inspect(node: DesignerNode) {
+		if (['data-page', 'data-collection', 'data-view', 'data-group'].some(prop => node.bindings?.[prop])) {
+			throw new Error('页面链接与数据区块须使用固定的目标 · ' + node.title);
+		}
+		const link = node.props?.['data-page'];
+		if (link !== undefined && (node.componentName !== 'Button' || typeof link !== 'string' || !routes.has(link))) {
+			throw new Error('请检查页面链接 · ' + node.title + ' 指向的页面不存在');
+		}
+		const collection = node.props?.['data-collection'];
+		const view = node.props?.['data-view'];
+		const group = node.props?.['data-group'];
+		if (collection === undefined && view === undefined && group === undefined) { return; }
+		const table = app.tables.find(item => item.id === collection);
+		if (!table || node.id === 'root' || node.componentName !== 'Container' || node.children?.length
+			|| (view !== 'cards' && view !== 'metric' && view !== 'board' && !(view === 'shop' && table.catalog))) {
+			throw new Error('请检查数据区块的关联表和展示方式 · ' + node.title);
+		}
+		if (view === 'board' ? !table.fields.some(field => field.id === group) : group !== undefined) {
+			throw new Error('请检查分组字段 · ' + node.title);
+		}
+	}
+	for (const item of app.site.pages) {
+		validatePage(item);
+		if (item.dataSources.some(source => Object.keys(source.config).length)) {
+			throw new Error(item.meta.name + ' · 公开页面不能包含本地数据源连接或样本');
+		}
+		visitPage(item.components[0], inspect);
+	}
+}
 
 /** Offsets match textarea selection ranges (UTF-16). Displayed columns count Unicode code points. */
 export class DisplayExpressionError extends Error {
@@ -89,9 +149,26 @@ function distinct(ids: string[], at: string): void {
 	}
 }
 
+/** Prices and remaining units are independent values. Fulfilment cannot update a locked form. */
+function validateCatalog(app: Application, table: Table) {
+	if (!table.catalog) { return; }
+	if (!app.access) { throw new Error('请先在「权限」中启用成员访问，再指定商品表'); }
+	if (table.workflow) { throw new Error('商品库存需独立更新，请将审批流程绑定到单独的业务表'); }
+	const { nameField, priceField, stockField } = table.catalog;
+	const product = table.fields.find(field => field.id === nameField);
+	if (!product?.required || product.type !== 'text' || product.multiline) {
+		throw new Error(table.name + ' · 商品名称需要必填的单行文本字段');
+	}
+	if (priceField === stockField || ![priceField, stockField].every(id =>
+		table.fields.some(field => field.id === id && field.type === 'number' && field.required && !field.unique))) {
+		throw new Error(table.name + ' · 单价和库存需要两个不同的必填、非唯一数字字段');
+	}
+}
+
 /** Validate cross-table references before the editor or generator changes any files. */
 export function validateApplication(input: unknown): Application {
 	const app = parseValue(definition, input);
+	validateSite(app);
 	const byId = new Map(app.tables.map(t => [t.id, t]));
 	distinct(app.tables.map(t => t.id), '数据表');
 	distinct(app.pages.map(p => p.tableId), '页面');
@@ -101,10 +178,15 @@ export function validateApplication(input: unknown): Application {
 			throw new Error('表标识为保留名称 · ' + t.id);
 		}
 		distinct(['id', 'createdAt', 'q', 'constructor', 'prototype', ...t.fields.map(f => f.id)], t.name);
+		validateWorkflow(app, t, tablePageId(t.id));
+		validateCatalog(app, t);
 		if (t.activeFieldId && !t.fields.some(f => f.id === t.activeFieldId && f.type === 'boolean' && !f.unique)) {
 			throw new Error(`${t.name} 的启用状态应绑定非唯一布尔字段`);
 		}
 		for (const f of t.fields) {
+			if (f.multiline !== undefined && f.type !== 'text') {
+				throw new Error(t.name + ' · 只有文本字段可以设置多行输入');
+			}
 			if (f.type === 'reference' ? !f.reference || !byId.has(f.reference) : f.reference !== undefined) {
 				throw new Error(`${t.name}.${f.id} 的关联表无效`);
 			}
@@ -130,7 +212,7 @@ export function validateApplication(input: unknown): Application {
 		for (const k of ['fields', 'columns', 'filters'] as const) {
 			distinct(p[k], p.title + '.' + k);
 			for (const id of p[k]) {
-				if (k === 'fields' ? !ids.includes(id) || id === t.activeFieldId : !readable.includes(id)) {
+				if (k === 'fields' ? !ids.includes(id) || !editableField(t, id) : !readable.includes(id)) {
 					throw new Error(`${p.title}.${k} 无法绑定字段 ${id}`);
 				}
 			}
@@ -146,11 +228,17 @@ export function validateApplication(input: unknown): Application {
 			throw new Error(`${p.title}.display · ${error.message}`);
 		}
 	}
+	validateAccess(app, tablePageId, distinct);
 	return app;
 }
 
+/** Lifecycle fields are written by dedicated, authorized operations, never by form submission. */
+export function editableField(table: Table, id: string) {
+	return id !== table.activeFieldId && id !== table.workflow?.fieldId;
+}
+
 export function defaultPage(t: Table): AppPage {
-	const fields = t.fields.filter(f => f.id !== t.activeFieldId).map(f => f.id);
+	const fields = t.fields.filter(f => editableField(t, f.id)).map(f => f.id);
 	return {
 		tableId: t.id, title: t.name, fields, columns: t.fields.map(f => f.id),
 		filters: t.fields.filter(f => f.type === 'boolean' || f.type === 'reference').map(f => f.id),
@@ -161,7 +249,16 @@ export function defaultPage(t: Table): AppPage {
 /** Report field consumers before an identifier change. Display names never alter the SQL schema. */
 export function referencesFor(app: Application, tableId: string, fieldId: string): string[] {
 	const result: string[] = [];
+	for (const item of app.site?.pages ?? []) {
+		visitPage(item.components[0], node => {
+			if (node.props?.['data-collection'] === tableId && node.props['data-group'] === fieldId) {
+				result.push(item.meta.name + ' · 看板分组');
+			}
+		});
+	}
 	const t = app.tables.find(t => t.id === tableId);
+	if (t?.workflow?.fieldId === fieldId) { result.push('流程状态'); }
+	if (t?.catalog && Object.values(t.catalog).includes(fieldId)) { result.push('商品信息'); }
 	if (t?.activeFieldId === fieldId) {
 		result.push('启用状态');
 	}
@@ -194,7 +291,20 @@ export function renameField(app: Application, tableId: string, from: string, to:
 	}
 	const replace = (id: string) => id === from ? to : id;
 	selected.id = parseValue(key, to);
+	for (const item of result.site?.pages ?? []) {
+		visitPage(item.components[0], node => {
+			if (node.props?.['data-collection'] === tableId && node.props['data-group'] === from) {
+				node.props['data-group'] = to;
+			}
+		});
+	}
 	if (t.activeFieldId === from) { t.activeFieldId = to; }
+	if (t.workflow?.fieldId === from) { t.workflow.fieldId = to; }
+	if (t.catalog) {
+		for (const prop of ['nameField', 'priceField', 'stockField'] as const) {
+			t.catalog[prop] = replace(t.catalog[prop]);
+		}
+	}
 	for (const p of result.pages.filter(p => p.tableId === tableId)) {
 		p.fields = p.fields.map(replace);
 		p.columns = p.columns.map(replace);
@@ -248,7 +358,14 @@ const pagePatch = page.omit({ tableId: true }).partial().strict().refine(
 
 const changes = z.array(z.discriminatedUnion('type', [
 	z.object({ type: z.literal('name'), name: label }).strict(),
-	z.object({ type: z.literal('createTable'), table: table.omit({ x: true, y: true }) }).strict(),
+	z.object({
+		type: z.literal('createPage'), id: pageId, name: label,
+		sections: z.array(z.object({
+			heading: label, body: label, link: z.object({ label, pageId }).strict().optional()
+		}).strict()).min(1)
+	}).strict(),
+	z.object({ type: z.literal('setPageText'), pageId, nodeId: pageId, text: label }).strict(),
+	z.object({ type: z.literal('createTable'), table: table.omit({ x: true, y: true, workflow: true, catalog: true }) }).strict(),
 	z.object({ type: z.literal('addField'), tableId: key, field, filter: z.boolean().optional() }).strict(),
 	z.object({ type: z.literal('setFieldLabel'), tableId: key, fieldId: key, label }).strict(),
 	z.object({ type: z.literal('setRule'), rule }).strict(),
@@ -275,6 +392,37 @@ export function applyApplicationOperations(base: Application, input: unknown) {
 	const summary: string[] = [];
 	for (const op of parseValue(changes, input)) {
 		switch (op.type) {
+			case 'createPage': {
+				const blocks = op.sections.map(({ heading, body, link }, index) => {
+					const id = 'section_' + index;
+					const nodes = [
+						text(id + '_title', '标题', heading, headingStyle, index ? 'h2' : 'h1'),
+						text(id + '_body', '正文', body, { fontSize: 16, maxWidth: 720 })
+					];
+					if (link) {
+						const button = siteBlock('button', link.pageId);
+						button.id = id + '_link';
+						button.props!.children = link.label;
+						nodes.push(button);
+					}
+					return section(id, heading, nodes);
+				});
+				app.site ??= { pages: [], accent: '#136e65', footer: '' };
+				app.site.pages.push(sitePage(op.id, op.name, blocks));
+				summary.push('新建页面 · ' + op.name);
+				break;
+			}
+			case 'setPageText': {
+				const page = app.site?.pages.find(item => item.meta.id === op.pageId);
+				const node = page && findNode(op.nodeId, page.components);
+				if (!page || !node || !['Text', 'Button'].includes(node.componentName)
+					|| typeof node.props?.children !== 'string' || node.bindings?.children) {
+					throw new Error('未找到可修改的静态文本 · ' + op.pageId + '.' + op.nodeId);
+				}
+				node.props.children = op.text;
+				summary.push(page.meta.name + ' · 修改' + node.title);
+				break;
+			}
 			case 'name':
 				app.name = op.name;
 				summary.push('应用名称 · ' + op.name);
@@ -329,6 +477,6 @@ export function applyApplicationOperations(base: Application, input: unknown) {
 			}
 		}
 	}
-	if (!app.tables.length) { throw new Error('请至少创建一张表'); }
+	if (!pageCount(app)) { throw new Error('请至少创建一个页面或数据表'); }
 	return { app: validateApplication(app), summary };
 }

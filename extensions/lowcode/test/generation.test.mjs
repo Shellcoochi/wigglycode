@@ -19,7 +19,7 @@ import { promisify } from 'node:util';
 import { fromBuffer } from 'yauzl';
 import { customerApp } from '../out/application.js';
 import { Delivery } from '../out/delivery.js';
-import { materialize, parseDesign, portable } from '../out/forms.js';
+import { exportDesign, materialize, parseDesign, portable } from '../out/forms.js';
 import { buildEnvironment, customFile, exportSource, generate, sourceArchive } from '../out/generation.js';
 
 const extension = join(import.meta.dirname, '..');
@@ -84,7 +84,7 @@ test('重复生成和源码压缩包逐字节一致，设计包可重开且不�
 	const clean = portable(design);
 	assert.deepEqual(clean.forms.customers.dataSources[0].config, {});
 	assert.match(JSON.stringify(design), /PRIVATE_KEY_001/);
-	const saved = JSON.stringify({ format: 'wiggly-design/1', ...clean });
+	const saved = JSON.stringify(exportDesign(clean, []));
 	assert.doesNotMatch(saved, /PRIVATE_KEY_001|PRIVATE_ROW_001/);
 	const first = await build();
 	const second = await build(parseDesign(JSON.parse(saved)));

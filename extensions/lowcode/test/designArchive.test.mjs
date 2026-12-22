@@ -71,17 +71,6 @@ test('保持清单中独立页和历史布局的相对位置，就地替换活�
 	assert.deepEqual({ design, pages }, original);
 });
 
-test('兼容旧版表单包，使用应用页面顺序并保留原解析入口', () => {
-	const { app, forms } = materialize(customerApp());
-	forms.customers.dataSources = independent('private').dataSources;
-	const input = { format: 'wiggly-design/1', app, forms: { followups: forms.followups, customers: forms.customers } };
-	const restored = parseDesignArchive(input);
-	assert.deepEqual(restored.pages.map(page => page.meta.id), ['form_customers', 'form_followups']);
-	assert.deepEqual(parseDesign(input), restored.design);
-	assert.doesNotMatch(JSON.stringify(restored), /private-/);
-	assert.equal(input.forms.customers.dataSources[0].config.headers.Authorization, 'private-key');
-});
-
 test('拒绝未知版本、错误结构、缺失和错配的表单，不能静默生成替代布局', () => {
 	const design = materialize(customerApp());
 	const { app, forms } = design;
@@ -90,10 +79,7 @@ test('拒绝未知版本、错误结构、缺失和错配的表单，不能静�
 	for (const input of [
 		null, { ...archive, format: 'unknown' }, { ...archive, pages: {} }, { ...archive, pages: [null] },
 		{ ...archive, pages: [forms.customers] }, { ...archive, forms },
-		{ ...legacy, forms: [] }, { ...legacy, forms: { customers: forms.customers } },
-		{ ...legacy, forms: { ...forms, customers: null } },
-		{ ...legacy, forms: { ...forms, customers: forms.followups } },
-		{ ...legacy, forms: { ...forms, extra: independent('extra') } }
+		legacy
 	]) {
 		assert.throws(() => parseDesignArchive(input));
 	}
@@ -122,7 +108,6 @@ test('独立页面校验数据绑定，表单完整检查输入和提交按钮',
 		const design = materialize(customerApp());
 		const root = design.forms.customers.components[0];
 		root.children = root.children.filter(node => node.id !== id);
-		assert.throws(() => parseDesignArchive({ format: 'wiggly-design/1', ...design }), /输入绑定/);
 		assert.throws(() => parseDesignArchive({ format: 'wiggly-design/2', app: design.app, pages: Object.values(design.forms) }), /输入绑定/);
 		assert.throws(() => exportDesign(design, []), /输入绑定/);
 	}

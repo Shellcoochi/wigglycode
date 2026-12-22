@@ -111,7 +111,7 @@ const nodeSchema: z.ZodType<DesignerNode> = editable.extend({
 	children: z.lazy(() => z.array(nodeSchema)).optional()
 });
 
-const pageSchema = z.object({
+export const pageSchema = z.object({
 	meta: z.object({
 		id: identifier, name: label, version: z.literal('1.0.0'),
 		description: z.string().optional(), createdAt: z.string().optional(), updatedAt: z.string().optional()

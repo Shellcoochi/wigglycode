@@ -11,7 +11,7 @@ import { schemaSql } from '../runtime/database.mjs';
 
 const require = createRequire(import.meta.url);
 const { applyApplicationOperations, customerApp, displayFields, DisplayExpressionError, referencesFor, renameField, renderDisplay, validateApplication } = require('../out/application.js');
-const { materialize, parseDesign, portable } = require('../out/forms.js');
+const { exportDesign, materialize, parseDesign, portable } = require('../out/forms.js');
 
 test('显示表达式按首次出现顺序提供示例字段，输入值按原文插入', () => {
 	const expression = '{{ code }} · {{name}} / {{code}} / {{\n active\t}}';
@@ -80,7 +80,7 @@ test('adding a field preserves manual positions and nested content, with stable 
 	assert.deepEqual(updated.slice(0, 3), nodes.slice(0, 3));
 	assert.deepEqual(updated.slice(3).map(n => n.id), ['field_source', 'submit']);
 	assert.deepEqual(materialize(next, design.forms, next), design);
-	assert.deepEqual(parseDesign({ format: 'wiggly-design/1', ...design }), design);
+	assert.deepEqual(parseDesign(exportDesign(design, [])), design);
 	updated[0].children.pop();
 	assert.throws(() => materialize(next, design.forms, next), /输入绑定/);
 });
