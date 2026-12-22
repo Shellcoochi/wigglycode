@@ -118,6 +118,7 @@ test('保留卡片排版换表，嵌套的重复字段可分别映射，详情�
 	const sibling = collectionBlock('cards', customers, undefined, ['name']);
 	sibling.id = 'sibling';
 	const [headline, name, id, created, detail] = cards.children;
+	headline.props['data-detail'] = true;
 	name.title = '署名';
 	cards.title = '最新动态';
 	cards.props['data-columns'] = 2;
@@ -199,7 +200,14 @@ test('校验卡片作用域、绑定目标、详情动作与布局参数，允�
 	assert.throws(() => inside({ ...cards.children[0], props: { 'data-field': 'hidden' } }), /客户.*hidden/);
 	assert.throws(() => inside({ ...cards.children[0], props: { 'data-field': 'phone', children: '静态文案' } }), /字段绑定/);
 	assert.throws(() => inside({ ...cards.children[0], props: { 'data-label': true } }), /字段绑定/);
-	assert.throws(() => inside({ ...cardDetail(), props: { 'data-detail': true, 'data-page': 'home' } }), /详情按钮/);
+	assert.throws(() => inside({ ...cardDetail(), props: { 'data-detail': true, 'data-page': 'home' } }), /同时跳转/);
+	const title = siteBlock('heading');
+	title.props['data-detail'] = true;
+	inside(title);
+	assert.throws(() => check(title), /数据卡片内/);
+	assert.throws(() => inside({ ...title, props: { ...title.props, 'data-page': 'home' } }), /同时跳转/);
+	assert.throws(() => inside({ ...title, props: { ...title.props, 'data-detail': 'true' } }), /当前记录详情/);
+	assert.throws(() => inside({ ...siteBlock('image'), props: { 'data-detail': true } }), /只有文字和按钮/);
 	for (const count of [0, 5, 2.4, '2']) {
 		assert.throws(() => check({ ...cards, props: { ...cards.props, 'data-columns': count } }), /列数/);
 	}

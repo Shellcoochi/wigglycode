@@ -247,3 +247,21 @@ test('画布内撤销删除会重新选中原卡片，路径可以回到列表�
 	await window.simulate(() => find('.selection-path li:nth-child(2) button').click());
 	assert.ok(canvas().querySelector('[data-view="cards"][data-selected]'));
 });
+
+test('把卡片标题设为详情入口，设计中可继续选择，预览按点击的记录打开', async t => {
+	const { window, find, canvas, hit, click } = await workspace(t, contentStudio());
+	const title = '[data-record-id="2"] [data-field="title"]';
+	await hit('[data-record-id="3"] [data-field="title"]');
+	const toggle = () => window.simulate(() => find('.text-action input').click());
+	await toggle();
+	assert.equal(canvas().querySelectorAll('.site-text-detail').length, 3);
+	await hit(title + ' .site-text-detail');
+	assert.equal(canvas().querySelector('dialog[open]'), null);
+	assert.ok(canvas().querySelector(title + '[data-selected]'));
+	await toggle();
+	assert.equal(canvas().querySelector('.site-text-detail'), null);
+	await click('撤销');
+	await click('预览');
+	await hit(title + ' .site-text-detail');
+	assert.match(canvas().querySelector('dialog[open] dl').textContent, /标题示例 2/);
+});

@@ -25,6 +25,7 @@
 .site-inspector .site-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .studio .site-grid [data-slot="button"] { width: 100%; justify-content: start; gap: 6px; }
 .studio .site-grid .material-icon { color: var(--quiet); }
+.studio .site-inspector .text-action { display: flex; flex-direction: row; align-items: center; gap: 7px; }
 .site-inspector .site-order { display: flex; gap: 6px; }
 .studio .site-order [data-slot="button"] { flex: 1; }
 .studio .site-inspector .site-color { display: flex; align-items: center; justify-content: space-between; }

@@ -134,8 +134,11 @@ test('同表两份卡片分别按自己的字段加载关联，重复单元保�
 	assert.deepEqual([...collectionTables(app, page)], ['followups']);
 	app.pages[1].columns = ['owner'];
 	const relation = cardField(followups.fields.find(field => field.id === 'customerId'));
+	relation.props['data-detail'] = true;
+	const heading = siteBlock('heading');
+	heading.props['data-detail'] = true;
 	const link = siteBlock('button', page.meta.id);
-	summary.children.push(group('related', '关联客户', [relation, link]));
+	summary.children.push(group('related', '关联客户', [heading, relation, link]));
 	summary.props['data-columns'] = 2;
 	assert.deepEqual([...collectionTables(app, page)], ['followups', 'customers']);
 	const design = validateApplication(app);
@@ -152,8 +155,15 @@ test('同表两份卡片分别按自己的字段加载关联，重复单元保�
 	assert.equal(people.querySelector('[data-field="content"], [data-field="customerId"]'), null);
 	for (const row of data.followups) {
 		const item = main.querySelector('[data-record-id="' + row.id + '"]');
-		assert.equal(item.querySelector('[data-field="content"]').textContent, row.content);
-		assert.match(item.querySelector('[data-renderer-id="' + relation.id + '"]').textContent, /客户名称示例/);
+		const content = item.querySelector('[data-field="content"]');
+		assert.equal(content.textContent, row.content);
+		assert.equal(content.querySelector('button'), null);
+		const customer = item.querySelector('[data-renderer-id="' + relation.id + '"]');
+		assert.equal(customer.querySelector('.muted').textContent, '客户');
+		assert.match(customer.querySelector('button[aria-haspopup="dialog"]').textContent, /客户名称示例/);
+		const title = item.querySelector('h2[data-detail] > button[type="button"]');
+		assert.equal(title.textContent, '标题');
+		assert.equal(title.tabIndex, 0);
 		assert.equal(item.querySelector('button[data-page]').dataset.page, page.meta.id);
 		assert.equal(item.querySelector('button[data-detail]').textContent, '查看详情');
 		assert.equal(people.querySelector('[data-record-id="' + row.id + '"] [data-field="owner"]').textContent, row.owner);

@@ -67,7 +67,7 @@ function moveIssue(page: PageSchema, source: PageSource, parentId: string): stri
 	const destination = findCard(page, parentId);
 	if (source.kind === 'insert') {
 		if (destination && source.collection) { return '卡片内不能嵌套数据区块'; }
-		if (source.cardId && source.cardId !== destination?.id) { return '字段和详情按钮只能放入原列表'; }
+		if (source.cardId && source.cardId !== destination?.id) { return '字段和详情入口只能放入原列表'; }
 		return;
 	}
 	const item = findNode(source.id, page.components);
@@ -80,7 +80,7 @@ function moveIssue(page: PageSchema, source: PageSource, parentId: string): stri
 			issue = '卡片内不能嵌套数据区块';
 		}
 		if (!card && (child.props?.['data-field'] || child.props?.['data-detail']) && origin !== destination) {
-			issue = '字段和详情按钮只能在原列表内移动';
+			issue = '字段和详情入口只能在原列表内移动';
 		}
 	});
 	return issue;

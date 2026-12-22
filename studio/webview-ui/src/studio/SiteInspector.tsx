@@ -119,6 +119,11 @@ function Properties({ app, node, patch, table }: {
 				})}><option value="system">系统</option><option value="serif">宋体</option></select></label>
 			</div>
 			{color('color', '文字颜色', '#1b2b34')}
+			{table && <label className="text-action">
+				<input type="checkbox" checked={!!props['data-detail']} aria-label="点击文字打开当前记录详情"
+					onChange={event => event.target.checked ? patch({ props: { 'data-detail': true } }) : patch({}, ['data-detail'])} />
+				点击文字打开当前记录详情
+			</label>}
 		</>;
 		case 'Button': return <>
 			<label>按钮文字<Input value={String(props.children ?? '')} onChange={event => patch({ props: { children: event.target.value } })} /></label>

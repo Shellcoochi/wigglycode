@@ -91,7 +91,7 @@ export function ChangeCardSource({ app, page, node, commit }: {
 				{app.tables.filter(table => table.id !== source.id).map(table =>
 					<option key={table.id} value={table.id}>{table.name} · {table.id}</option>)}
 			</select></label>
-			<small>保留排版和按钮。详情按钮将打开新表中的当前记录，查看权限由新表决定。</small>
+			<small>保留原排版。详情入口将打开新表中的当前记录，查看权限由新表决定。</small>
 			{bindings.length > 0 && <strong>字段映射 · 已选 {draft.mapping.size} / {bindings.length}</strong>}
 			{bindings.map(({ node: item, field, path }, index) => <label key={item.id}>
 				{index + 1}. {[...path, item.title || field.label].join(' / ')}{item.title && item.title !== field.label && '（' + field.label + '）'}

@@ -69,16 +69,25 @@ interface CardRecord {
 
 const CardContext = createContext<CardRecord | undefined>(undefined);
 
-/** Keep the material's original props, including typography and the designer's node ID. */
-function CardText(props: ComponentProps<typeof Text> & { 'data-field'?: string; 'data-label'?: boolean }) {
+/** Both entry points use the enclosing row, never the value displayed by a bound field. */
+function openCardDetail({ open, table, row }: CardRecord) {
+	open({ action: 'detail', table, id: row.id });
+}
+
+/** Preserve the heading or paragraph and its node ID. The native button handles Enter and Space. */
+function CardText(props: ComponentProps<typeof Text> & { 'data-field'?: string; 'data-label'?: boolean; 'data-detail'?: boolean }) {
 	const card = useContext(CardContext);
 	const id = props['data-field'];
-	if (!id) { return <Text {...props} />; }
+	const detail = props['data-detail'];
+	if (!id && !detail) { return <Text {...props} />; }
 	const { app, table, row, data } = card!;
-	const field = fieldFor(table, id);
+	const field = id && fieldFor(table, id);
+	const content = field ? valueOf(app, table, field, row, data) : props.children;
 	return <Text {...props}>
-		{props['data-label'] && <span className="muted">{field.label}</span>}
-		<span>{valueOf(app, table, field, row, data)}</span>
+		{field && props['data-label'] && <span className="muted">{field.label}</span>}
+		{detail
+			? <button type="button" className="site-text-detail" aria-haspopup="dialog" onClick={() => openCardDetail(card!)}>{content}</button>
+			: <span>{content}</span>}
 	</Text>;
 }
 
@@ -86,8 +95,7 @@ function CardText(props: ComponentProps<typeof Text> & { 'data-field'?: string; 
 function CardButton(props: ComponentProps<typeof Button> & { 'data-detail'?: boolean }) {
 	const card = useContext(CardContext);
 	if (!props['data-detail']) { return <Button {...props} />; }
-	const { table, row, open } = card!;
-	return <Button {...props} type="button" onClick={() => open({ action: 'detail', table, id: row.id })} />;
+	return <Button {...props} type="button" onClick={() => openCardDetail(card!)} />;
 }
 
 /** Keep record titles, dates, status labels and relation captions identical to the business list. */

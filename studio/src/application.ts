@@ -67,12 +67,11 @@ function validateCardItem(node: DesignerNode, table?: Table) {
 	const detail = node.props?.['data-detail'];
 	if (fieldId === undefined && label === undefined && detail === undefined) { return; }
 	if (!table) {
-		throw new Error('记录字段和详情按钮须放在数据卡片内 · ' + node.title);
+		throw new Error('记录字段和详情入口须放在数据卡片内 · ' + node.title);
 	}
-	if (detail !== undefined) {
-		if (node.componentName !== 'Button' || detail !== true || node.props?.['data-page'] !== undefined) {
-			throw new Error('详情按钮只能打开当前记录，不能同时跳转到其他页面 · ' + node.title);
-		}
+	if (detail !== undefined && (node.componentName !== 'Button' && node.componentName !== 'Text'
+		|| detail !== true || node.props?.['data-page'] !== undefined)) {
+		throw new Error('只有文字和按钮可打开当前记录详情，不能同时跳转到其他页面 · ' + node.title);
 	}
 	if (fieldId !== undefined || label !== undefined) {
 		if (node.componentName !== 'Text' || typeof fieldId !== 'string' || label !== undefined && typeof label !== 'boolean'
