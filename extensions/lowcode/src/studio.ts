@@ -1,0 +1,345 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+
+import { existsSync } from 'node:fs';
+import { join, resolve, sep } from 'node:path';
+import * as vscode from 'vscode';
+import { validateApplication, type Application } from './application';
+import { applicationPrompt, proposeApplication } from './applicationAI';
+import { readApplication, snapshot } from './applicationProject';
+import { checkApplication } from './checkApplication';
+import { type Delivery, type Running, type Target } from './delivery';
+import type { activate } from './extension';
+import { parseDesign, portable, type Design } from './forms';
+import { customFile, generate, sourceArchive, type Difference } from './generation';
+import { loadWebview } from './lowCodeComponentsView';
+
+type Project = Awaited<ReturnType<typeof snapshot>>;
+interface Payload {
+	app: Application;
+	base: Application;
+	version: number;
+	tableId?: string;
+	url?: string;
+}
+
+const targetKey = 'wigglycode.target';
+const draftKey = 'wigglycode.draft';
+
+/** Show the complete affected set. The user may inspect individual diffs before authorizing replacement. */
+async function confirmChanges({ current, next, files }: Difference): Promise<boolean> {
+	const overwrite = '覆盖这些文件';
+	const view = '查看差异';
+	const modified = files.filter(name => existsSync(join(current, name)) && existsSync(join(next, name)));
+	while (true) {
+		const action = await vscode.window.showWarningMessage('生成目录中有手动改动，重新生成会替换下列文件。', {
+			modal: true, detail: files.join('\n')
+		}, ...(modified.length ? [view, overwrite] : [overwrite]));
+		if (action !== view) { return action === overwrite; }
+		const name = await vscode.window.showQuickPick(modified, { title: '选择文件对比当前版本和重新生成的内容' });
+		if (name) {
+			await vscode.commands.executeCommand('vscode.diff', vscode.Uri.file(join(current, name)), vscode.Uri.file(join(next, name)), name + ' · 当前 ↔ 重新生成');
+			const proceed = await vscode.window.showInformationMessage('查看后返回生成确认', '继续生成');
+			if (!proceed) { return false; }
+		}
+	}
+}
+
+async function confirm(message: string, button: string, detail: string) {
+	if (await vscode.window.showWarningMessage(message, { modal: true, detail }, button) !== button) {
+		throw new vscode.CancellationError();
+	}
+}
+
+async function exportFile(root: vscode.Uri, extension: string, content: Uint8Array) {
+	const uri = await vscode.window.showSaveDialog({
+		defaultUri: vscode.Uri.joinPath(root, 'application.' + extension),
+		filters: { WigglyCode: [extension] }
+	});
+	if (!uri) { throw new vscode.CancellationError(); }
+	await vscode.workspace.fs.writeFile(uri, content);
+	return uri.fsPath;
+}
+
+/** A studio owns one model request and one reversible proposal. Deployment is always user-initiated. */
+export class Studio {
+	private busy = false;
+	private saving = false;
+	private pending?: { project: Project; design: Design; version: number };
+	private request?: vscode.CancellationTokenSource;
+	private readonly urls = new Set<string>();
+
+	constructor(
+		private readonly context: vscode.ExtensionContext,
+		private readonly services: ReturnType<typeof activate>,
+		private readonly runtime: Delivery,
+		private readonly output: vscode.OutputChannel,
+		private readonly document: vscode.TextDocument,
+		private readonly panel: vscode.WebviewPanel
+	) {
+		const messages = panel.webview.onDidReceiveMessage(({ command, payload }) => {
+			this.receive(command, payload).catch(error => {
+				if (error instanceof vscode.CancellationError) { this.status('ok', '已取消'); }
+				else { this.status('error', error.message); }
+			});
+		});
+		const changes = vscode.workspace.onDidChangeTextDocument(event => {
+			if (event.document === document && event.contentChanges.length && !this.saving) {
+				this.request?.cancel();
+				this.pending = undefined;
+				this.sync();
+			}
+		});
+		panel.onDidDispose(() => {
+			messages.dispose();
+			changes.dispose();
+			this.request?.cancel();
+		});
+		loadWebview(panel.webview, context.extensionUri, 'studio');
+	}
+
+	private sync(initial = false, accepted = false) {
+		try {
+			const app = readApplication(this.document);
+			const draft = initial ? this.context.workspaceState.get(draftKey) : undefined;
+			void this.panel.webview.postMessage({ command: 'document', payload: { app, draft, accepted, version: this.document.version } });
+		} catch (error) {
+			this.status('error', error.message);
+		}
+	}
+
+	private status(kind: 'ok' | 'busy' | 'error', message: string, extra: { details?: string; url?: string; version?: string } = {}) {
+		if (extra.url) { this.urls.add(extra.url); }
+		this.output.appendLine([message, extra.version, extra.url, extra.details].filter(Boolean).join(' · '));
+		void this.panel.webview.postMessage({ command: 'status', payload: { kind, message, ...extra } });
+	}
+
+	private get root() { return this.services.projects.folder.uri; }
+
+	private async save(project: Project, design: Design) {
+		this.saving = true;
+		try {
+			await project.save(design);
+			await this.context.workspaceState.update(draftKey, undefined);
+			this.sync(false, true);
+		} finally {
+			this.saving = false;
+		}
+	}
+
+	private async receive(command: string, payload: Payload) {
+		if (command === 'ready') { this.sync(true); return; }
+		if (command === 'openSource') {
+			await vscode.commands.executeCommand('vscode.openWith', this.document.uri, 'default', vscode.ViewColumn.Beside);
+			return;
+		}
+		if (command === 'cancel') { this.request?.cancel(); return; }
+		if (!vscode.workspace.isTrusted) { throw new Error('请先信任当前工作区'); }
+		if (command === 'draft') {
+			await this.context.workspaceState.update(draftKey, payload.app ? {
+				app: validateApplication(payload.app), base: validateApplication(payload.base)
+			} : undefined);
+			return;
+		}
+		if (this.busy) { return; }
+		this.busy = true;
+		try {
+			await this.dispatch(command, payload);
+		} finally {
+			this.busy = false;
+		}
+	}
+
+	/** The workbench undoes file creation on disk but leaves text edits dirty. Persist just this group. */
+	private async history(command: 'undo' | 'redo') {
+		const changed = new Set<vscode.TextDocument>();
+		const reason = command === 'undo' ? vscode.TextDocumentChangeReason.Undo : vscode.TextDocumentChangeReason.Redo;
+		const project = vscode.Uri.joinPath(this.root, '.lowcode').toString() + '/';
+		const listener = vscode.workspace.onDidChangeTextDocument(event => {
+			if (event.reason === reason && event.document.uri.toString().startsWith(project)) {
+				changed.add(event.document);
+			}
+		});
+		try {
+			await vscode.commands.executeCommand(command);
+		} finally {
+			listener.dispose();
+		}
+		if (!changed.has(this.document)) { return; }
+		for (const doc of changed) {
+			if (!doc.isClosed && doc.isDirty && !await doc.save()) { throw new Error('未能保存 · ' + doc.fileName); }
+		}
+		this.status('ok', command === 'undo' ? '已撤销' : '已重做');
+	}
+
+	private async dispatch(command: string, payload: Payload) {
+		switch (command) {
+			case 'openUrl':
+				if (payload.url && this.urls.has(payload.url)) { await vscode.env.openExternal(vscode.Uri.parse(payload.url)); }
+				return;
+			case 'undo':
+			case 'redo':
+				if (this.panel.active) { await this.history(command); }
+				return;
+			case 'configureAI':
+				await this.services.ai.configure();
+				return;
+			case 'cancelProposal':
+				this.pending = undefined;
+				return this.status('ok', '已放弃本次修改');
+			case 'applyProposal': {
+				const pending = this.pending;
+				this.pending = undefined;
+				if (!pending || pending.version !== payload.version) { throw new Error('预览已过期，请重新生成'); }
+				await this.save(pending.project, pending.design);
+				return this.status('ok', '已应用设计，可撤销本次修改');
+			}
+			case 'stop':
+				await this.runtime.stop();
+				return this.status('ok', '开发服务已停止');
+			case 'openCode': {
+				const uri = vscode.Uri.joinPath(this.root, customFile);
+				const edit = new vscode.WorkspaceEdit();
+				const contents = await vscode.workspace.fs.readFile(vscode.Uri.joinPath(this.context.extensionUri, 'runtime/validate.mjs'));
+				edit.createFile(uri, { ignoreIfExists: true, contents });
+				if (!await vscode.workspace.applyEdit(edit)) { throw new Error('无法创建校验模块'); }
+				await vscode.window.showTextDocument(uri, { preview: false });
+				return this.status('ok', '保存校验模块后重新运行应用');
+			}
+		}
+		const project = await snapshot(this.services.projects, this.document, payload.version);
+		if (command === 'ai') { return this.propose(project, payload); }
+		if (command === 'importDesign') {
+			const [file] = await vscode.window.showOpenDialog({ filters: { WigglyCode: ['json'] }, canSelectMany: false }) ?? [];
+			if (!file) { throw new vscode.CancellationError(); }
+			const design = parseDesign(JSON.parse(new TextDecoder().decode(await vscode.workspace.fs.readFile(file))));
+			if (payload.app.tables.length) {
+				await confirm('替换当前应用设计和对应的表单布局？', '导入设计', design.app.name + ' · 不修改数据库和手写代码');
+			}
+			await this.save(project, design);
+			return this.status('ok', '已导入 ' + design.app.name);
+		}
+		if (command === 'configureTarget' || command === 'rollback' || command === 'stopDeployment') {
+			const target = await this.target(project.projectId, command === 'configureTarget');
+			if (command === 'configureTarget') { return this.status('ok', '已设置部署目标', { details: target.directory + ' · ' + target.port }); }
+			if (command === 'stopDeployment') {
+				await confirm('停止部署服务？', '停止服务', target.directory);
+				await this.runtime.stopDeployment(target);
+				return this.status('ok', '部署服务已停止');
+			}
+			await confirm('同时恢复上一版本的代码和数据库快照？', '回滚', '当前版本之后写入的数据会保存在原版本目录，回滚后不会自动合并。');
+			this.status('busy', '正在恢复历史版本…');
+			return this.running('已恢复上一版本和数据库', await this.runtime.rollback(target));
+		}
+
+		const design = project.prepare(payload.app);
+		await this.save(project, design);
+		switch (command) {
+			case 'save': return this.status('ok', '设计和表单已保存');
+			case 'editPage': {
+				const page = payload.tableId && design.forms[payload.tableId];
+				if (!page) { throw new Error('表单不存在'); }
+				await this.services.editors.open(this.services.projects.pageUri(page.meta.id));
+				return this.status('ok', '已打开 ' + page.meta.name);
+			}
+			case 'exportDesign': {
+				const value = { format: 'wiggly-design/1', ...portable(design) };
+				const path = await exportFile(this.root, 'json', new TextEncoder().encode(JSON.stringify(value, null, 2) + '\n'));
+				return this.status('ok', '已导出设计文件', { details: path });
+			}
+		}
+		if (vscode.workspace.textDocuments.some(doc => doc.isDirty && (doc.uri.fsPath === join(this.root.fsPath, customFile)
+			|| doc.uri.fsPath.startsWith(join(this.root.fsPath, '.wiggly', 'generated') + sep)))) {
+			throw new Error('请先保存校验模块和直接修改的生成文件');
+		}
+		this.status('busy', '正在构建前后端和数据库脚本…');
+		const source = await generate(this.context.extensionPath, 'node', this.root.fsPath, project.projectId, design, confirmChanges);
+		const data = join(this.root.fsPath, '.wiggly/data');
+		const version = source.version;
+		switch (command) {
+			case 'generate': return this.status('ok', '已生成源码', { details: source.directory, version });
+			case 'exportSource': {
+				const path = await exportFile(this.root, 'zip', await sourceArchive(source));
+				return this.status('ok', '已导出独立源码', { details: path, version });
+			}
+			case 'run':
+				this.status('busy', '正在迁移开发库并检查服务…');
+				return this.running('应用正在运行', await this.runtime.run(source.directory, data));
+			case 'plan': {
+				const { sql, blocked } = await this.runtime.plan(source.directory, data);
+				return this.status(blocked.length ? 'error' : 'ok', blocked.length ? '存在需要手动迁移的变更' : `开发库 · ${sql.length} 条变更`, {
+					version, details: [...blocked, ...sql].join('\n') || '表结构一致'
+				});
+			}
+			case 'deploy': {
+				const target = await this.target(project.projectId, false);
+				const { sql, blocked } = await this.runtime.preflight(source.directory, target);
+				if (blocked.length) { return this.status('error', '部署库需要手动迁移', { details: blocked.join('\n') }); }
+				await confirm(`发布 ${design.app.name} · ${version}？`, '发布', [target.directory + ' · ' + target.port, ...sql].join('\n'));
+				this.status('busy', '正在创建发布版本并检查服务…');
+				return this.running('部署成功', await this.runtime.deploy(source.directory, target));
+			}
+			default: throw new Error('不支持的操作');
+		}
+	}
+
+	private running(message: string, { url, version }: Running) {
+		this.status('ok', message, { url, version, details: '运行日志见「输出」中的 WigglyCode' });
+	}
+
+	private async target(projectId: string, configure: boolean): Promise<Target> {
+		const current = this.context.workspaceState.get<Target>(targetKey);
+		if (current && !configure) { return { ...current, projectId }; }
+		const directory = await vscode.window.showInputBox({
+			title: '独立部署目录', prompt: '首次发布使用空目录。每个版本在该目录保存独立代码、数据库和日志。',
+			value: current?.directory ?? this.root.fsPath + '-deploy',
+			validateInput: value => {
+				if (!value.trim() || resolve(value) !== value) { return '请输入绝对路径'; }
+				if (value === this.root.fsPath || value.startsWith(this.root.fsPath + sep)) { return '请使用工程目录之外的独立目录'; }
+				return undefined;
+			}
+		});
+		if (!directory) { throw new vscode.CancellationError(); }
+		const value = await vscode.window.showInputBox({
+			title: '部署端口', value: String(current?.port ?? 3000),
+			validateInput: v => !/^\d+$/.test(v) || +v < 1 || +v > 65535 ? '请输入 1 至 65535 之间的端口' : undefined
+		});
+		if (!value) { throw new vscode.CancellationError(); }
+		const target = { directory, port: +value };
+		await this.context.workspaceState.update(targetKey, target);
+		return { ...target, projectId };
+	}
+
+	private async propose(project: Project, payload: Payload) {
+		const app = validateApplication(payload.app);
+		const instruction = await vscode.window.showInputBox({
+			title: '用 AI 开发应用', prompt: '向已配置模型发送需求和设计结构。请勿填写密钥或真实业务记录。',
+			placeHolder: '描述要管理的对象、字段、关联关系和业务规则…'
+		});
+		if (!instruction?.trim()) { throw new vscode.CancellationError(); }
+		const request = this.request = new vscode.CancellationTokenSource();
+		const abort = new AbortController();
+		const subscription = request.token.onCancellationRequested(() => abort.abort());
+		try {
+			const result = await proposeApplication(app, failure => this.services.ai.request({
+				system: applicationPrompt,
+				user: JSON.stringify({ instruction, app, failure })
+			}, request.token), async candidate => {
+				const design = project.prepare(candidate);
+				await checkApplication(this.context.extensionPath, 'node', project.projectId, design, abort.signal);
+			}, message => this.status('busy', message), () => {
+				if (request.token.isCancellationRequested || !this.panel.active) { throw new vscode.CancellationError(); }
+				project.check();
+			});
+			this.pending = { project, version: payload.version, design: project.prepare(result.app) };
+			void this.panel.webview.postMessage({ command: 'proposal', payload: { ...result, version: payload.version } });
+		} finally {
+			subscription.dispose();
+			request.dispose();
+			this.request = undefined;
+		}
+	}
+}

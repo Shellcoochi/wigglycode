@@ -7,11 +7,11 @@ import { run } from '../esbuild-extension-common.mts';
 
 const srcDir = path.join(import.meta.dirname, 'src');
 
-// The built-in extension packager rewrites the desktop entry from out/extension to dist/extension.
+// The built-in extension packager rewrites the desktop entry from out/desktop to dist/desktop.
 run({
 	platform: 'node',
 	entryPoints: {
-		'extension': path.join(srcDir, 'extension.ts'),
+		'desktop': path.join(srcDir, 'desktop.ts'),
 	},
 	srcDir,
 	outdir: path.join(import.meta.dirname, 'dist'),

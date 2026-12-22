@@ -1,0 +1,45 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+
+import * as vscode from 'vscode';
+import { applicationUri, initializeApplication } from './applicationProject';
+import { Delivery } from './delivery';
+import { activate as registerPages } from './extension';
+import { reportError } from './lowCodeDesignerPanel';
+import { Studio } from './studio';
+
+const viewType = 'wigglycode.lowcode.application';
+let delivery: Delivery | undefined;
+
+/** Only the desktop entry can spawn services. The browser extension still edits standalone pages. */
+export function activate(context: vscode.ExtensionContext): void {
+	const services = registerPages(context);
+	const output = vscode.window.createOutputChannel('WigglyCode');
+	const runtime = delivery = new Delivery('node', message => output.appendLine(message));
+	context.subscriptions.push(output,
+		vscode.commands.registerCommand('wigglycode.lowcode.openApplication', async () => {
+			try {
+				if (!vscode.workspace.isTrusted) { throw new Error('请先信任当前工作区'); }
+				const uri = await initializeApplication(services.projects);
+				await vscode.commands.executeCommand('vscode.openWith', uri, viewType, { preview: false });
+			} catch (error) {
+				reportError(error);
+			}
+		}),
+		vscode.window.registerCustomEditorProvider(viewType, {
+			resolveCustomTextEditor(document: vscode.TextDocument, panel: vscode.WebviewPanel) {
+				if (applicationUri(services.projects).toString() !== document.uri.toString()) {
+					throw new Error('请将应用所在的文件夹作为工作区的第一个目录打开');
+				}
+				new Studio(context, services, runtime, output, document, panel);
+			}
+		}, { webviewOptions: { retainContextWhenHidden: true } })
+	);
+}
+
+export async function deactivate(): Promise<void> {
+	await delivery?.stop();
+}

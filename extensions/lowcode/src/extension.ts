@@ -11,7 +11,7 @@ import { LowCodeWorkbenchViewProvider } from './lowCodeWorkbenchViews';
 import { PageAI } from './pageAI';
 
 /** Bind commands to the active custom editor. Opening a page never replaces another page's session. */
-export function activate(context: vscode.ExtensionContext): void {
+export function activate(context: vscode.ExtensionContext) {
 	const projects = new LowCodeProjectProvider();
 	const editors = new LowCodeDesignerPanel(context.extensionUri);
 	const ai = new PageAI(context);
@@ -66,4 +66,5 @@ export function activate(context: vscode.ExtensionContext): void {
 	for (const name of ['designMode', 'previewMode', 'codeMode', 'selectTool', 'panTool', 'zoomOut', 'zoomIn', 'resetViewport', 'undo', 'redo', 'save', 'share']) {
 		register(name, () => editors.active?.post(name));
 	}
+	return { projects, editors, ai };
 }

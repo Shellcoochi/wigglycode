@@ -8,7 +8,7 @@
   "engines": {
     "vscode": "^1.70.0"
   },
-  "main": "./out/extension",
+  "main": "./out/desktop",
   "browser": "./dist/browser/extension",
   "categories": [
     "Other"
@@ -43,7 +43,9 @@
     "onCommand:wigglycode.lowcode.renamePage",
     "onCommand:wigglycode.lowcode.configureAI",
     "onCommand:wigglycode.lowcode.editWithAI",
-    "onCommand:wigglycode.lowcode.openSource"
+    "onCommand:wigglycode.lowcode.openSource",
+    "onCommand:wigglycode.lowcode.openApplication",
+    "onCustomEditor:wigglycode.lowcode.application"
   ],
   "capabilities": {
     "virtualWorkspaces": false,
@@ -53,6 +55,13 @@
   },
   "contributes": {
     "commands": [
+      {
+        "command": "wigglycode.lowcode.openApplication",
+        "title": "全栈应用设计",
+        "icon": "$(circuit-board)",
+        "category": "WigglyCode",
+        "enablement": "!isWeb"
+      },
       {
         "command": "wigglycode.lowcode.openDesigner",
         "title": "打开页面设计器",
@@ -239,6 +248,11 @@
     "menus": {
       "view/title": [
         {
+          "command": "wigglycode.lowcode.openApplication",
+          "when": "view == wigglycode.project && !isWeb",
+          "group": "navigation@0"
+        },
+        {
           "command": "wigglycode.lowcode.initializeProject",
           "when": "view == wigglycode.project",
           "group": "navigation"
@@ -399,6 +413,10 @@
         {
           "command": "wigglycode.lowcode.insertComponent",
           "when": "false"
+        },
+        {
+          "command": "wigglycode.lowcode.openApplication",
+          "when": "!isWeb"
         }
       ]
     },
@@ -412,6 +430,23 @@
           }
         ],
         "priority": "default"
+      },
+      {
+        "viewType": "wigglycode.lowcode.application",
+        "displayName": "WigglyCode 全栈应用设计",
+        "selector": [
+          {
+            "filenamePattern": "**/.lowcode/application.json"
+          }
+        ],
+        "priority": "default"
+      }
+    ],
+    "viewsWelcome": [
+      {
+        "view": "wigglycode.project",
+        "contents": "[全栈应用设计](command:wigglycode.lowcode.openApplication)\n[新建页面](command:wigglycode.lowcode.newPage)",
+        "when": "!isWeb && workspaceFolderCount > 0"
       }
     ]
   },
