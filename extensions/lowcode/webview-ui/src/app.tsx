@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import { toast } from 'sonner';
-import { renderDisplay, type Application, type AppPage, type Field, type Table } from '../../src/application';
+import type { Application, AppPage, Field, Table } from '../../src/application';
 import type { PageSchema } from '../../src/pageModel';
 import { Button } from './components/ui/button';
 import { Input } from './components/ui/input';
@@ -15,28 +15,16 @@ import { Button as FormButton } from './components/web-designer/material/button/
 import { TextInput } from './components/web-designer/material/text-input/text-input';
 import { getBindingContext, SafeRenderer } from './components/web-designer/renderer';
 import { ActionButton, Icon } from './studio/controls';
+import { caption, dateFormat, fieldFor, FieldInput, pageFor, tableFor, valueOf, type Choices, type Row, type Value } from './studio/RecordFields';
 import './app.css';
 
-type Value = string | number | boolean | null;
 type Design = { app: Application; forms: Record<string, PageSchema> };
-type Row = Record<string, Value> & { id: number; createdAt: string };
-type Choices = Record<string, Row[]>;
 type Task = { table: Table } & (
 	| { action: 'create'; initial?: Record<string, number> }
 	| { action: 'detail' | 'update' | 'disable'; id: number }
 );
 
 const pathFor = (table: Table) => '/api/' + table.id;
-const pageFor = (app: Application, table: Table) => app.pages.find(page => page.tableId === table.id)!;
-const tableFor = (app: Application, id: string) => app.tables.find(table => table.id === id)!;
-const dateFormat = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'short' });
-
-function fieldFor(table: Table, id: string): Field {
-	if (id === 'createdAt' || id === 'id') {
-		return { id, type: id === 'id' ? 'number' : 'datetime', label: id === 'id' ? 'ID' : '创建时间', required: true, unique: false };
-	}
-	return table.fields.find(field => field.id === id)!;
-}
 
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
 	const response = await fetch(path, options);
@@ -70,77 +58,11 @@ async function choicesFor(table: Table, signal: AbortSignal): Promise<Choices> {
 	)));
 }
 
-/** The same expression identifies a row in the list, foreign-key picker and linked records. */
-function caption(app: Application, table: Table, row: Row) {
-	const { display } = pageFor(app, table);
-	if (display) { return renderDisplay(display, row); }
-	const text = table.fields.find(field => field.type === 'text' && row[field.id]);
-	return text ? String(row[text.id]) : '#' + row.id;
-}
-
-function valueOf(app: Application, table: Table, field: Field, row: Row, choices: Choices) {
-	const value = row[field.id];
-	if (value === null || value === '') { return <span className="muted">—</span>; }
-	if (field.reference) {
-		const linked = choices[field.reference].find(record => record.id === value);
-		return linked ? caption(app, tableFor(app, field.reference), linked) : '#' + value;
-	}
-	if (field.id === table.activeFieldId) {
-		return <span className={value ? 'status active' : 'status'}>{value ? '启用中' : '已停用'}</span>;
-	}
-	if (typeof value === 'boolean') { return value ? '是' : '否'; }
-	if (field.type === 'datetime') { return dateFormat.format(new Date(String(value))); }
-	return value;
-}
-
 function Issue({ page, error }: { page: AppPage; error?: string }) {
 	useEffect(() => {
 		if (error && page.errorMode === 'toast') { toast.error(error); }
 	}, [page, error]);
 	return error && page.errorMode !== 'toast' ? <p className="issue" role="alert">{error}</p> : null;
-}
-
-interface InputSpec {
-	app: Application;
-	table: Table;
-	field: Field;
-	choices: Choices;
-	filter?: boolean;
-	initial?: Value;
-	props?: ComponentProps<typeof TextInput>;
-}
-
-/** A datetime-local control cannot display a timezone suffix. Keep the server's instant across an unchanged edit. */
-function localDateTime(value: string) {
-	const date = new Date(value);
-	return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, -1);
-}
-
-function FieldInput({ app, table, field, choices, initial, filter, props }: InputSpec) {
-	const required = field.required && !filter;
-	const label = field.id === table.activeFieldId ? '状态' : field.label;
-	const name = field.id;
-	const value = String(initial ?? '');
-	const common = { name, required, 'aria-label': label, style: props?.style, 'data-field': field.id };
-	if (field.type === 'reference' || field.type === 'boolean') {
-		const related = field.reference && tableFor(app, field.reference);
-		const active = field.id === table.activeFieldId;
-		return <select {...common} defaultValue={value}>
-			<option value="">{filter ? '全部' : '请选择'}{label}</option>
-			{related ? choices[related.id].map(row => {
-				const disabled = related.activeFieldId && !row[related.activeFieldId];
-				return <option key={row.id} value={row.id}>{caption(app, related, row)}{disabled && '（已停用）'}</option>;
-			}) : <>
-				<option value="true">{active ? '启用中' : '是'}</option>
-				<option value="false">{active ? '已停用' : '否'}</option>
-			</>}
-		</select>;
-	}
-	const type = field.type === 'number' ? 'number' : field.type === 'datetime' ? 'datetime-local' : 'text';
-	const initialText = type === 'datetime-local' && value ? localDateTime(value) : value;
-	return <TextInput {...props} {...common} type={type} step={type !== 'text' ? 'any' : undefined}
-		value={undefined} defaultValue={initial === undefined ? props?.value : initialText}
-		placeholder={props?.placeholder ?? (filter ? label : '请输入' + label)} />;
 }
 
 function decode(field: Field, value: FormDataEntryValue | null, previous?: Value): Value {
