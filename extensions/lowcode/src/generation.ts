@@ -36,9 +36,10 @@ export async function buildEnvironment(node: string) {
 	const env = { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot };
 	try {
 		const result = await execute(node, ['--version'], { env, timeout: 5000 });
-		if (Number(result.stdout.trim().slice(1).split('.')[0]) < 24) { throw new Error(result.stdout.trim()); }
+		const major = Number(result.stdout.trim().slice(1).split('.')[0]);
+		if (!Number.isInteger(major) || major < 24) { throw new Error(result.stdout.trim()); }
 	} catch (error) {
-		throw new Error('构建需要 Node.js 24 或更高版本，请检查 PATH · ' + error.message);
+		throw new Error('生成和运行需要 Node.js 24 或更高版本，请检查 PATH · ' + error.message);
 	}
 	return env;
 }

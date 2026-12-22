@@ -12,6 +12,7 @@ import { dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import { z } from 'zod';
+import { buildEnvironment } from './generation';
 import { identifier, parseValue } from './pageModel';
 
 const execute = promisify(execFile);
@@ -244,18 +245,6 @@ export class Delivery {
 
 	constructor(private readonly nodePath: string, private readonly log: (line: string) => void) { }
 
-	private async checkNode(): Promise<void> {
-		try {
-			const { stdout } = await execute(this.nodePath, ['--version'], { env: environment('.'), timeout: 5000 });
-			if (Number(stdout.trim().slice(1).split('.')[0]) >= 24) {
-				return;
-			}
-		} catch (error) {
-			throw new Error(`请安装 Node.js 24 并检查可执行文件路径 · ${error.message}`);
-		}
-		throw new Error('请使用 Node.js 24 或更高版本运行此应用');
-	}
-
 	private async command(source: string, dataDir: string, args: string[]): Promise<string> {
 		const result = await execute(this.nodePath, args, {
 			cwd: source, env: environment(dataDir), timeout: 30000, windowsHide: true
@@ -265,7 +254,7 @@ export class Delivery {
 
 	/** Read-only planning runs against the current database, before interrupting any requests. */
 	async plan(source: string, dataDir: string): Promise<Plan> {
-		await this.checkNode();
+		await buildEnvironment(this.nodePath);
 		await this.command(source, dataDir, ['--check', 'custom/validate.mjs']);
 		const output = await this.command(source, dataDir, ['server.mjs', '--plan']);
 		return parseValue(migration, JSON.parse(output));
@@ -286,7 +275,7 @@ export class Delivery {
 		const child = this.preview;
 		if (child && child.exitCode === null && child.signalCode === null) {
 			await new Promise<void>(resolve => {
-				child.once('exit', () => resolve());
+				child.once('close', () => resolve());
 				child.kill();
 			});
 			this.log('开发服务已停止');

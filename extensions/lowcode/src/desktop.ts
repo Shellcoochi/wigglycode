@@ -12,14 +12,23 @@ import { reportError } from './lowCodeDesignerPanel';
 import { Studio } from './studio';
 
 const viewType = 'wigglycode.lowcode.application';
-let delivery: Delivery | undefined;
+let shutdown: (() => Promise<void>) | undefined;
 
 /** Only the desktop entry can spawn services. The browser extension still edits standalone pages. */
 export function activate(context: vscode.ExtensionContext): void {
 	const services = registerPages(context);
 	const output = vscode.window.createOutputChannel('WigglyCode');
-	const runtime = delivery = new Delivery('node', message => output.appendLine(message));
-	context.subscriptions.push(output,
+	const runtime = new Delivery('node', message => output.appendLine(message));
+	// The host disposes context subscriptions as soon as deactivate returns its promise.
+	// Keep the output channel alive until the preview has written its final log entry.
+	shutdown = async () => {
+		try {
+			await runtime.stop();
+		} finally {
+			output.dispose();
+		}
+	};
+	context.subscriptions.push(
 		vscode.commands.registerCommand('wigglycode.lowcode.openApplication', async () => {
 			try {
 				if (!vscode.workspace.isTrusted) { throw new Error('请先信任当前工作区'); }
@@ -51,5 +60,5 @@ export function activate(context: vscode.ExtensionContext): void {
 }
 
 export async function deactivate(): Promise<void> {
-	await delivery?.stop();
+	await shutdown?.();
 }
