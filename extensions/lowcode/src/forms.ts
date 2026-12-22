@@ -135,7 +135,7 @@ const archive = z.discriminatedUnion('format', [
 ]);
 
 /** Keep source identifiers and bindings. Connection settings and sample records belong to the local workspace. */
-function portablePage(input: unknown): PageSchema {
+export function portablePage(input: unknown): PageSchema {
 	const page = validatePage(input);
 	for (const source of page.dataSources) {
 		source.config = {};

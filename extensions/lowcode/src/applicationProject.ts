@@ -8,6 +8,8 @@ import * as vscode from 'vscode';
 import { emptyApp, validateApplication, type Application } from './application';
 import { materialize, type Design, type Forms } from './forms';
 import { LowCodeProjectProvider, readPage, serialize } from './lowCodeProjectProvider';
+import type { PageSchema } from './pageModel';
+import type { planImport } from './projectImport';
 
 export function readApplication(document: vscode.TextDocument): Application {
 	try {
@@ -35,20 +37,24 @@ export async function initializeApplication(projects: LowCodeProjectProvider): P
 }
 
 /** Capture versions before a model request. An intervening edit to any affected page invalidates the proposal. */
-export async function snapshot(projects: LowCodeProjectProvider, document: vscode.TextDocument, version: number) {
+export async function snapshot(projects: LowCodeProjectProvider, document: vscode.TextDocument, version: number, scope: 'forms' | 'project' = 'forms') {
 	const before = readApplication(document);
 	const versions = new Map([[document, version]]);
 	const manifest = await projects.load();
 	versions.set(manifest.document, manifest.version);
 	const documents = new Map<string, vscode.TextDocument>();
-	const forms: Forms = {};
+	const forms: Forms = Object.create(null);
+	const pages: PageSchema[] = [];
 	// Keep removed table layouts in the page tree. Re-adding a table must not overwrite a user's layout.
 	for (const id of manifest.project.pages) {
-		if (!id.startsWith('form_')) { continue; }
+		const form = id.startsWith('form_');
+		if (!form && scope !== 'project') { continue; }
 		const page = await vscode.workspace.openTextDocument(projects.pageUri(id));
 		versions.set(page, page.version);
 		documents.set(id, page);
-		forms[id.slice('form_'.length)] = readPage(page);
+		const value = readPage(page);
+		pages.push(value);
+		if (form) { forms[id.slice('form_'.length)] = value; }
 	}
 	const check = () => {
 		for (const [doc, revision] of versions) {
@@ -60,11 +66,12 @@ export async function snapshot(projects: LowCodeProjectProvider, document: vscod
 	check();
 
 	/** Prepare all content before dispatching one undoable workspace edit. */
-	async function save({ app, forms }: Design): Promise<void> {
+	async function save({ app, forms }: Design, incoming?: ReturnType<typeof planImport>): Promise<void> {
 		check();
 		const edit = new vscode.WorkspaceEdit();
 		const changed = new Map<vscode.TextDocument, string>();
 		function replace(doc: vscode.TextDocument, text: string) {
+			if (incoming && doc.isDirty) { throw new Error('请先保存当前更改再导入 · ' + vscode.workspace.asRelativePath(doc.uri)); }
 			if (doc.getText() !== text) {
 				edit.replace(doc.uri, new vscode.Range(doc.positionAt(0), doc.positionAt(doc.getText().length)), text);
 				changed.set(doc, text);
@@ -76,15 +83,18 @@ export async function snapshot(projects: LowCodeProjectProvider, document: vscod
 		const folder = vscode.Uri.joinPath(projects.folder.uri, '.lowcode', 'pages');
 		const names = new Set((await vscode.workspace.fs.readDirectory(folder)).map(([name]) => name.toLowerCase()));
 		check();
-		for (const page of Object.values(forms)) {
+		if (incoming) { project.pages = incoming.order; }
+		for (const page of incoming ? incoming.changes : Object.values(forms)) {
 			const id = page.meta.id;
 			const previous = documents.get(id);
 			if (previous) {
 				replace(previous, serialize(page, previous.eol));
 			} else {
-				if (names.has(id.toLowerCase() + '.page.json')) { throw new Error('页面标识被占用 · ' + id); }
+				const name = id.toLowerCase() + '.page.json';
+				if (names.has(name)) { throw new Error('页面标识被占用 · ' + id); }
+				names.add(name);
 				edit.createFile(projects.pageUri(id), { overwrite: false, contents: new TextEncoder().encode(serialize(page)) });
-				project.pages.push(id);
+				if (!incoming) { project.pages.push(id); }
 			}
 		}
 		replace(manifest.document, serialize(project, manifest.document.eol));
@@ -97,5 +107,5 @@ export async function snapshot(projects: LowCodeProjectProvider, document: vscod
 			if (doc.isDirty && !await doc.save()) { throw new Error('未能保存 · ' + doc.fileName); }
 		}
 	}
-	return { projectId: manifest.project.id, prepare: (input: unknown) => materialize(input, forms, before), check, save };
+	return { projectId: manifest.project.id, pages, prepare: (input: unknown) => materialize(input, forms, before), check, save };
 }

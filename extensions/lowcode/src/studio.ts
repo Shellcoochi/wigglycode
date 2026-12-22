@@ -12,9 +12,10 @@ import { readApplication, snapshot } from './applicationProject';
 import { checkApplication } from './checkApplication';
 import { type Delivery, type Running, type Target } from './delivery';
 import type { activate } from './extension';
-import { parseDesign, portable, type Design } from './forms';
+import { exportDesign, parseDesignArchive, type Design } from './forms';
 import { buildEnvironment, customFile, generate, sourceArchive, type Difference } from './generation';
 import { loadWebview } from './lowCodeComponentsView';
+import { planImport } from './projectImport';
 import { RemoteDelivery, type RemoteTarget } from './remoteDelivery';
 import { runSample } from './validationRunner';
 
@@ -135,10 +136,10 @@ export class Studio {
 
 	private get root() { return this.services.projects.folder.uri; }
 
-	private async save(project: Project, design: Design) {
+	private async save(project: Project, design: Design, incoming?: ReturnType<typeof planImport>) {
 		this.saving = true;
 		try {
-			await project.save(design);
+			await project.save(design, incoming);
 			await this.context.workspaceState.update(draftKey, undefined);
 			this.sync(false, true);
 		} finally {
@@ -184,7 +185,8 @@ export class Studio {
 		} finally {
 			listener.dispose();
 		}
-		if (!changed.has(this.document)) { return; }
+		// A page-only import can leave application.json byte-for-byte unchanged.
+		if (!changed.size) { return; }
 		for (const doc of changed) {
 			if (!doc.isClosed && doc.isDirty && !await doc.save()) { throw new Error('未能保存 · ' + doc.fileName); }
 		}
@@ -250,16 +252,23 @@ export class Studio {
 				return this.status('ok', '保存校验模块后重新运行应用');
 			}
 		}
-		const project = await snapshot(this.services.projects, this.document, payload.version);
+		const wholeProject = command === 'importDesign' || command === 'exportDesign';
+		const project = await snapshot(this.services.projects, this.document, payload.version, wholeProject ? 'project' : 'forms');
+		if (command === 'exportDesign') {
+			// Serialize the captured buffers without saving the user's draft or independent documents.
+			const value = exportDesign(project.prepare(payload.app), project.pages);
+			const path = await exportFile(this.root, 'json', new TextEncoder().encode(JSON.stringify(value, null, 2) + '\n'));
+			return this.status('ok', '已导出设计 · ' + value.pages.length + ' 个页面', { details: path });
+		}
 		if (command === 'importDesign') {
 			const [file] = await vscode.window.showOpenDialog({ filters: { WigglyCode: ['json'] }, canSelectMany: false }) ?? [];
 			if (!file) { throw new vscode.CancellationError(); }
-			const design = parseDesign(JSON.parse(new TextDecoder().decode(await vscode.workspace.fs.readFile(file))));
-			if (payload.app.tables.length) {
-				await confirm('替换当前应用设计和对应的表单布局？', '导入设计', design.app.name + ' · 不修改数据库和手写代码');
-			}
-			await this.save(project, design);
-			return this.status('ok', '已导入 ' + design.app.name);
+			const { design, pages } = parseDesignArchive(JSON.parse(new TextDecoder().decode(await vscode.workspace.fs.readFile(file))));
+			const incoming = planImport(project.pages, pages);
+			await confirm('导入「' + design.app.name + '」并替换当前应用设计？', '导入设计',
+				incoming.summary + '\n\n保留本工程的标识、数据库和手写代码。');
+			await this.save(project, design, incoming);
+			return this.status('ok', '已导入 ' + design.app.name + ' · ' + pages.length + ' 个页面');
 		}
 		if (command === 'configureTarget' || command === 'rollback' || command === 'stopDeployment') {
 			const target = await this.target(project.projectId, command === 'configureTarget');
@@ -285,11 +294,6 @@ export class Studio {
 				if (!page) { throw new Error('表单不存在'); }
 				await this.services.editors.open(this.services.projects.pageUri(page.meta.id));
 				return this.status('ok', '已打开 ' + page.meta.name);
-			}
-			case 'exportDesign': {
-				const value = { format: 'wiggly-design/1', ...portable(design) };
-				const path = await exportFile(this.root, 'json', new TextEncoder().encode(JSON.stringify(value, null, 2) + '\n'));
-				return this.status('ok', '已导出设计文件', { details: path });
 			}
 		}
 		return this.build(command, project, design);
