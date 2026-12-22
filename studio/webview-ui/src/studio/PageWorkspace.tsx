@@ -6,8 +6,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { customerApp, emptyApp, pageCount, tablePageId, type Application } from '../../../src/application';
 import { materialize, type Forms } from '../../../src/forms';
-import type { DesignerNode, PageSchema } from '../../../src/pageModel';
-import { blankSitePage, collectionBlock, portalTemplate } from '../../../src/site';
+import { applyPageOperations, findNode, type PageSchema } from '../../../src/pageModel';
+import { blankSitePage, cardPage, collectionBlock, portalTemplate } from '../../../src/site';
 import { contentStudio, expenseApproval, salesBoard, storefront } from '../../../src/starters';
 import { host } from './host';
 import { Input } from '../components/ui/input';
@@ -15,6 +15,9 @@ import { Canvas } from './Canvas';
 import { Pages, type BindingMode } from './Bindings';
 import { ModelDialog } from './Model';
 import { SiteInspector } from './SiteInspector';
+import { CardFields, initialCards } from './DataCards';
+import { PageLayers } from './PageLayers';
+import { findCard } from './pageMove';
 import { ActionButton, Dialog, Icon, type Editor } from './controls';
 import './workspace.css';
 
@@ -26,27 +29,21 @@ const devices = {
 };
 const sizes = { desktop: 1120, tablet: 768, mobile: 390 };
 
-/** The tree reflects the same node IDs as the selected material in the live canvas. */
-function Layers({ nodes, selected, pick }: { nodes: DesignerNode[]; selected?: string; pick: (id: string) => void }) {
-	return <ul className="layer-list">{nodes.map(node => <li key={node.id}>
-		<button onClick={() => pick(node.id)} aria-pressed={selected === node.id}>
-			<Icon name={node.isContainer ? 'layers' : 'symbol-file'} />
-			<span>{node.title || node.componentName}</span>
-		</button>
-		{!!node.children?.length && <Layers nodes={node.children} selected={selected} pick={pick} />}
-	</li>)}</ul>;
-}
-
+/** New pages share one root. Starting with data simply inserts editable components. */
 function NewPage({ close, add, app, start }: {
 	close: () => void; add: (page: PageSchema) => void; app: Application; start: (type: 'data' | 'import' | 'portal') => void;
 }) {
 	const [name, setName] = useState('');
-	const [board, setBoard] = useState(false);
-	const [source, setSource] = useState(app.tables[0]?.id);
-	return <Dialog title="添加页面" confirm="创建页面" close={close} onConfirm={() => {
+	const [kind, setKind] = useState<'blank' | 'cards' | 'board'>('blank');
+	const [source, setSource] = useState(() => app.tables.length ? initialCards(app, app.tables[0]) : undefined);
+	return <Dialog title="添加页面" confirm="创建页面" close={close} disabled={kind === 'cards' && !source!.fields.length} onConfirm={() => {
+		if (kind === 'cards') {
+			add(cardPage(name.trim(), source!.table, source!.fields));
+			return;
+		}
 		const page = blankSitePage(name.trim());
-		if (board) {
-			const table = app.tables.find(item => item.id === source)!;
+		if (kind === 'board') {
+			const { table } = source!;
 			page.components[0].children = [
 				collectionBlock('metric', table), collectionBlock('board', table, table.activeFieldId ?? table.fields[0].id)
 			];
@@ -55,12 +52,15 @@ function NewPage({ close, add, app, start }: {
 	}}>
 		<label>页面名称<Input autoFocus required value={name} placeholder="例如 首页、产品中心、关于我们" onChange={e => setName(e.target.value)} /></label>
 		<div className="row choice-list">
-			<button type="button" aria-pressed={!board} onClick={() => setBoard(false)}><Icon name="browser" />自由页面</button>
-			{!!app.tables.length && <button type="button" aria-pressed={board} onClick={() => setBoard(true)}><Icon name="dashboard" />数据看板</button>}
+			<button type="button" aria-pressed={kind === 'blank'} onClick={() => setKind('blank')}><Icon name="browser" />自由页面</button>
+			{source && <button type="button" aria-pressed={kind === 'cards'} onClick={() => setKind('cards')}><Icon name="layout" />数据卡片</button>}
+			{source && <button type="button" aria-pressed={kind === 'board'} onClick={() => setKind('board')}><Icon name="dashboard" />数据看板</button>}
 		</div>
-		{board ? <label>数据来源<select value={source} onChange={event => setSource(event.target.value)}>
+		{kind !== 'blank' && source ? <label>数据来源<select value={source.table.id}
+			onChange={event => setSource(initialCards(app, app.tables[event.target.selectedIndex]))}>
 			{app.tables.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
 		</select></label> : <small>自行组合标题、图片、按钮等区块，无需数据表。</small>}
+		{kind === 'cards' && source && <CardFields source={source} change={setSource} />}
 		<div className="stack more-pages">
 			{!app.site && <ActionButton icon="globe" onClick={() => start('portal')}>浏览门户网站模板</ActionButton>}
 			<ActionButton icon="table" onClick={() => start('data')}>新建数据表、列表与表单</ActionButton>
@@ -83,7 +83,7 @@ interface Props extends Editor {
 /** Page selection and viewport size are editor state. Neither is written to the published site. */
 export function PageWorkspace({ app, update, send, base, layouts, template, showTemplate, route, navigate, preview, exitPreview }: Props) {
 	const [device, setDevice] = useState<Device>('desktop');
-	const [selected, pick] = useState<string>();
+	const [selection, setSelection] = useState<{ pageId: string; id: string }>();
 	const [dialog, show] = useState<'add' | 'data' | 'rename' | 'delete'>();
 	const [name, rename] = useState('');
 	const [mode, setMode] = useState<BindingMode>('columns');
@@ -97,6 +97,11 @@ export function PageWorkspace({ app, update, send, base, layouts, template, show
 	];
 	const current = items.find(item => item.id === (template ? templatePage : route)) ?? items[0];
 	const page = site?.pages.find(item => item.meta.id === current?.id);
+	const selected = selection && page?.meta.id === selection.pageId ? findNode(selection.id, page.components)?.id : undefined;
+	const card = selected ? findCard(page!, selected) : undefined;
+	function pick(id?: string) {
+		setSelection(id ? { pageId: page!.meta.id, id } : undefined);
+	}
 	const table = visible.tables.find(item => tablePageId(item.id) === current?.id);
 	const expanded = preview || !!template;
 	const index = page ? site!.pages.indexOf(page) : -1;
@@ -106,7 +111,7 @@ export function PageWorkspace({ app, update, send, base, layouts, template, show
 		try { return materialize(visible, layouts.forms, base); }
 		catch (error) { return { error: error.message as string }; }
 	}, [visible, layouts, base, template]);
-	useEffect(() => { pick(undefined); setMode('columns'); }, [current?.id]);
+	useEffect(() => { setMode('columns'); }, [current?.id]);
 	useEffect(() => {
 		const escape = (event: KeyboardEvent) => {
 			if (event.key === 'Escape' && !document.querySelector('dialog[open]')) { leave(); }
@@ -123,7 +128,15 @@ export function PageWorkspace({ app, update, send, base, layouts, template, show
 		const website = app.site ?? { pages: [], accent: '#136e65', footer: '' };
 		update({ ...app, site: { ...website, pages: [...website.pages, next] } });
 		navigate(next.meta.id);
+		const first = next.components[0].children?.[0];
+		setSelection(first ? { pageId: next.meta.id, id: first.id } : undefined);
 		show(undefined);
+	}
+	/** Both drop surfaces use the model's final index, after the old sibling has been removed. */
+	function moveNode(id: string, parentId: string, index: number) {
+		const next = applyPageOperations(page!, [{ type: 'move', id, parentId, index }]);
+		update({ ...app, site: { ...site!, pages: site!.pages.map(item => item === page ? next : item) } });
+		pick(id);
 	}
 	function move(offset: number) {
 		const pages = [...site!.pages];
@@ -166,8 +179,7 @@ export function PageWorkspace({ app, update, send, base, layouts, template, show
 				<ActionButton icon="chevron-down" variant="ghost" title="下移页面" disabled={index === site!.pages.length - 1} onClick={() => move(1)} />
 				<ActionButton icon="trash" variant="ghost" title="删除页面" onClick={() => show('delete')} />
 			</div>}
-			{page && <div className="layer-tree"><h3>页面结构</h3>
-				<Layers nodes={page.components[0].children ?? []} selected={selected} pick={pick} /></div>}
+			{page && <PageLayers key={page.meta.id} page={page} selected={selected} pick={pick} move={moveNode} />}
 			{table && <div className="layer-tree"><h3>页面结构</h3>
 				<div className="page-links">{([['columns', '数据列表', 'list-ordered'], ['filters', '筛选条件', 'search'], ['fields', '新增与编辑表单', 'note']] as const).map(([id, label, icon]) =>
 					<button key={id} aria-current={mode === id ? 'page' : undefined} onClick={() => setMode(id)}><Icon name={icon} /><span>{label}</span></button>
@@ -191,14 +203,15 @@ export function PageWorkspace({ app, update, send, base, layouts, template, show
 				{template ? <div className="row">
 					<ActionButton icon="close" variant="ghost" onClick={leave}>退出预览</ActionButton>
 					<ActionButton icon="add" variant="default" onClick={() => useTemplate(template)}>{app.tables.length ? '添加到当前应用' : '使用模板'}</ActionButton>
-				</div> : <small>{table ? '示例数据' : preview ? '交互预览' : '点击内容编辑'}</small>}
+				</div> : <small>{preview ? '交互预览' : table ? '示例数据' : card ? '编辑全部卡片' : '点击编辑 · 拖动排版'}</small>}
 			</div>
 			<div className="canvas-stage" data-device={device}>
 				<div className="artboard" style={{ width: device === 'desktop' ? '100%' : sizes[device], maxWidth: '100%' }}>
 					{!template && layouts?.error ? <p role="alert">{layouts.error}</p> : !design ? <p>正在加载页面…</p>
 						: 'error' in design ? <p role="alert">{design.error}</p>
 							: <Canvas {...design} viewport={sizes[device]} pageId={current.id} selectPage={template ? setTemplatePage : navigate} selectedId={selected}
-								selectNode={pick} preview={expanded} form={!template && mode === 'fields'} closeForm={() => setMode('columns')} exitPreview={leave} />}
+								selectNode={pick} moveNode={page && !expanded ? moveNode : undefined}
+								preview={expanded} form={!template && mode === 'fields'} closeForm={() => setMode('columns')} exitPreview={leave} />}
 				</div>
 			</div>
 		</div> : <div className="work-start">

@@ -73,6 +73,17 @@
 .layer-list .layer-list { margin-left: 12px; border-left: 1px solid var(--line); }
 .studio .page-rail .layer-list button { padding: 5px 6px; min-height: 28px; }
 .layer-list .material-icon { width: 14px; height: 14px; }
+.layer-tree > small { display: block; padding-inline: 8px; }
+.layer-tree > [role=status] { color: var(--destructive); }
+.layer-entry { position: relative; display: flex; align-items: center; padding-left: 16px; }
+.studio .page-rail .layer-entry button.layer-caret { position: absolute; left: -2px; width: 20px; padding: 0; justify-content: center; }
+.layer-caret[aria-expanded=false] .material-icon { transform: rotate(-90deg); }
+.studio .page-rail .layer-entry [data-page-node] { cursor: grab; gap: 5px; min-width: 0; }
+.layer-entry [data-page-node] > span { pointer-events: none; }
+.layer-entry[data-drop] { color: var(--link); }
+.layer-entry[data-drop=inside] { background: var(--tint); border-radius: 5px; outline: 1px solid currentColor; }
+.layer-entry[data-drop=top] { box-shadow: 0 -2px currentColor; }
+.layer-entry[data-drop=bottom] { box-shadow: 0 2px currentColor; }
 .rail-bottom { margin-top: auto; padding-block: 10px; border-top: 1px solid var(--line); }
 .rail-bottom button { font-size: 12px; }
 .canvas-area { min-width: 0; min-height: 0; display: grid; grid-template-rows: auto minmax(0, 1fr); }

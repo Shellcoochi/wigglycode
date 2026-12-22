@@ -30,3 +30,54 @@
 .studio .site-inspector .site-color { display: flex; align-items: center; justify-content: space-between; }
 .site-inspector .site-color span { display: flex; gap: 8px; align-items: center; font-variant-numeric: tabular-nums; }
 .studio .site-inspector input[type="color"] { padding: 2px; width: 40px; height: 30px; cursor: pointer; }
+
+.site-inspector .inspector-switch {
+	display: flex;
+	position: sticky;
+	top: 0;
+	background: var(--background);
+	z-index: 1;
+	padding: 0 16px;
+	gap: 18px;
+	border-bottom: 1px solid var(--line);
+}
+.inspector-switch button { color: var(--quiet); height: 46px; border-bottom: 2px solid transparent; font-size: 13px; }
+.inspector-switch button[aria-pressed=true] { color: var(--link); border-color: currentColor; font-weight: 600; }
+.site-inspector .card-context {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	width: 100%;
+	text-align: left;
+	padding: 9px 16px;
+	color: var(--link);
+	background: var(--tint);
+}
+.card-context span, .card-source strong { overflow-wrap: anywhere; }
+.card-source { display: flex; gap: 10px; justify-content: space-between; align-items: center; }
+.card-source strong { display: block; font-size: 14px; }
+.card-source button { color: var(--link); flex-shrink: 0; }
+.studio .site-inspector .card-field-picker { position: relative; color: var(--link); }
+.studio .site-inspector .card-field-picker select { padding-left: 26px; color: inherit; }
+.card-field-picker .material-icon { position: absolute; top: 50%; left: 6px; transform: translateY(-50%); pointer-events: none; }
+.columns-control { display: flex; gap: 2px; background: var(--surface); padding: 3px; border-radius: 7px; }
+.columns-control button { flex: 1; min-height: 27px; border-radius: 5px; color: var(--quiet); }
+.columns-control button[aria-pressed=true] { background: var(--background); color: var(--link); box-shadow: 0 1px 3px #0002; font-weight: 600; }
+.card-fields { min-width: 0; }
+.card-fields > div {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	margin: 8px 0;
+	border: 1px solid var(--line);
+	padding: 6px;
+	border-radius: 8px;
+	max-height: 200px;
+	overflow: auto;
+}
+.card-fields label { padding: 7px; border-radius: 5px; }
+.card-fields label:hover { background: var(--surface); }
+.card-fields input { flex: none; }
+.site-inspector .site-grid [data-slot="button"] { min-height: 38px; }
+.card-appearance { padding-block: 9px; border-block: 1px solid var(--line); }
+.card-appearance summary { font-weight: 550; }
+.card-appearance > :not(summary) { margin-top: 10px; }
