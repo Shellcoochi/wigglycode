@@ -13,7 +13,7 @@ import { checkApplication } from './checkApplication';
 import { type Delivery, type Running, type Target } from './delivery';
 import type { activate } from './extension';
 import { exportDesign, parseDesignArchive, type Design } from './forms';
-import { buildEnvironment, customFile, generate, sourceArchive, type Difference } from './generation';
+import { buildEnvironment, customFile, exportSource, generate, type Difference } from './generation';
 import { loadWebview } from './lowCodeComponentsView';
 import { planImport } from './projectImport';
 import { RemoteDelivery, type RemoteTarget } from './remoteDelivery';
@@ -66,12 +66,13 @@ async function confirm(message: string, button: string, detail: string) {
 	}
 }
 
-async function exportFile(root: vscode.Uri, extension: string, content: Uint8Array) {
+async function exportFile(root: vscode.Uri, extension: string, content: Uint8Array, check: () => void) {
 	const uri = await vscode.window.showSaveDialog({
 		defaultUri: vscode.Uri.joinPath(root, 'application.' + extension),
 		filters: { WigglyCode: [extension] }
 	});
 	if (!uri) { throw new vscode.CancellationError(); }
+	check();
 	await vscode.workspace.fs.writeFile(uri, content);
 	return uri.fsPath;
 }
@@ -257,7 +258,7 @@ export class Studio {
 		if (command === 'exportDesign') {
 			// Serialize the captured buffers without saving the user's draft or independent documents.
 			const value = exportDesign(project.prepare(payload.app), project.pages);
-			const path = await exportFile(this.root, 'json', new TextEncoder().encode(JSON.stringify(value, null, 2) + '\n'));
+			const path = await exportFile(this.root, 'json', new TextEncoder().encode(JSON.stringify(value, null, 2) + '\n'), project.check);
 			return this.status('ok', '已导出设计 · ' + value.pages.length + ' 个页面', { details: path });
 		}
 		if (command === 'importDesign') {
@@ -286,6 +287,15 @@ export class Studio {
 		}
 
 		const design = project.prepare(payload.app);
+		if (command === 'exportSource') {
+			if (vscode.workspace.textDocuments.some(doc => doc.isDirty && doc.uri.fsPath === join(this.root.fsPath, customFile))) {
+				throw new Error('请先保存校验模块，再导出独立源码');
+			}
+			this.status('busy', '正在打包当前设计和手写校验模块…');
+			const { version, archive } = await exportSource(this.context.extensionPath, 'node', this.root.fsPath, project.projectId, design);
+			const path = await exportFile(this.root, 'zip', archive, project.check);
+			return this.status('ok', '已导出独立源码', { details: path, version });
+		}
 		await this.save(project, design);
 		switch (command) {
 			case 'save': return this.status('ok', '设计和表单已保存');
@@ -311,10 +321,6 @@ export class Studio {
 		const version = source.version;
 		switch (command) {
 			case 'generate': return this.status('ok', '已生成源码', { details: source.directory, version });
-			case 'exportSource': {
-				const path = await exportFile(this.root, 'zip', await sourceArchive(source));
-				return this.status('ok', '已导出独立源码', { details: path, version });
-			}
 			case 'run':
 				this.status('busy', '正在迁移开发库并检查服务…');
 				return this.running('应用正在运行', await this.runtime.run(source.directory, data));

@@ -11,14 +11,16 @@ import { existsSync, mkdirSync, mkdtempDisposableSync, readFileSync, writeFileSy
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { text } from 'node:stream/consumers';
+import { pathToFileURL } from 'node:url';
 import { test } from 'node:test';
 import { promisify } from 'node:util';
 import { fromBuffer } from 'yauzl';
 import { customerApp } from '../out/application.js';
 import { Delivery } from '../out/delivery.js';
 import { materialize, parseDesign, portable } from '../out/forms.js';
-import { buildEnvironment, customFile, generate, sourceArchive } from '../out/generation.js';
+import { buildEnvironment, customFile, exportSource, generate, sourceArchive } from '../out/generation.js';
 
 const extension = join(import.meta.dirname, '..');
 const read = file => readFileSync(file, 'utf8');
@@ -91,6 +93,48 @@ test('重复生成和源码压缩包逐字节一致，设计包可重开且不�
 	assert.deepEqual(await sourceArchive(first), await sourceArchive(second));
 	assert.equal(read(join(temp.path, customFile)), validator);
 	assert.deepEqual(JSON.parse(first.files['public/forms.json']), clean.forms);
+});
+
+test('单独导出不改写生成目录，离线解压、构建并执行包内的手写校验', async () => {
+	using temp = mkdtempDisposableSync(join(tmpdir(), 'source-export-'));
+	const { id, design, build } = project(temp.path);
+	const zip = () => exportSource(extension, process.execPath, temp.path, id, design);
+	const direct = await zip();
+	assert.equal(existsSync(join(temp.path, '.wiggly')), false);
+	const generated = await build();
+	assert.equal(direct.version, generated.version);
+	const changed = join(generated.directory, 'public/index.html');
+	const local = join(generated.directory, '.env');
+	writeFileSync(changed, '手改首页');
+	writeFileSync(local, 'KEY=PRIVATE_KEY_001');
+	const { archive } = await zip();
+	assert.deepEqual(archive, direct.archive);
+	assert.equal(read(changed), '手改首页');
+	assert.equal(read(local), 'KEY=PRIVATE_KEY_001');
+
+	const output = join(temp.path, '独立源码');
+	const names = await unpack(archive, output);
+	assert.ok(names.includes('check-validation.mjs'));
+	assert.ok(!names.includes('.env'));
+	assert.equal(read(join(output, customFile)), validator);
+	assert.equal(read(join(output, 'public/index.html')), generated.files['public/index.html']);
+	await promisify(execFile)(process.execPath, ['build.mjs'], {
+		cwd: output, env: { SystemRoot: process.env.SystemRoot }, timeout: 10000
+	});
+	const { write, list } = await import(pathToFileURL(join(output, 'database.mjs')).href);
+	const { validate } = await import(pathToFileURL(join(output, customFile)).href);
+	using db = new DatabaseSync(':memory:');
+	db.exec(read(join(output, 'schema.sql')));
+	const app = JSON.parse(read(join(output, 'application.json')));
+	const [customers, followups] = app.tables;
+	const customer = write(db, app, customers, 'create', undefined, { code: 'C001', name: '测试客户' }, validate);
+	const follow = content => write(db, app, followups, 'create', undefined, { customerId: customer.id, content }, validate);
+	assert.throws(() => follow('   '), { status: 422, message: '跟进内容不能全为空格' });
+	assert.deepEqual(list(db, followups, new URLSearchParams()), []);
+	const record = follow('已联系');
+	write(db, app, customers, 'disable', customer.id, { active: false }, validate);
+	assert.throws(() => follow('再次联系'), { status: 409 });
+	assert.deepEqual(list(db, followups, new URLSearchParams()), [record]);
 });
 
 test('拒绝覆盖、确认期间继续编辑、无效手写代码和自建文件均保留原输出', async () => {

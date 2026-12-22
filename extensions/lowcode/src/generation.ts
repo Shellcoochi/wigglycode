@@ -7,6 +7,7 @@
 import { execFile } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { lstat, mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { dirname, join, relative, sep } from 'node:path';
 import { buffer } from 'node:stream/consumers';
 import { promisify } from 'node:util';
@@ -117,6 +118,23 @@ async function describe(path: string) {
 	}
 }
 
+async function readHook(root: string) {
+	const hook = join(root, customFile);
+	await describe(dirname(hook));
+	return await describe(hook) ? readFile(hook, 'utf8') : undefined;
+}
+
+/** Export the design and canonical hook without swapping the user's generated tree or saving editor buffers. */
+export async function exportSource(extension: string, node: string, root: string, projectId: string, design: Design) {
+	const stage = await mkdtemp(join(tmpdir(), 'wiggly-export-'));
+	try {
+		const source = await buildSource(extension, node, stage, projectId, design, await readHook(root));
+		return { version: source.version, archive: await sourceArchive(source) };
+	} finally {
+		await rm(stage, { recursive: true, force: true });
+	}
+}
+
 /** Do not remove untracked files such as local databases, .env or newly created source files. */
 async function inspect(directory: string) {
 	const metadata = join(directory, manifest);
@@ -150,10 +168,7 @@ export async function generate(extension: string, node: string, root: string, pr
 	await mkdir(base, { recursive: true });
 	const stage = await mkdtemp(join(base, 'build-'));
 	try {
-		const hook = join(root, customFile);
-		await describe(dirname(hook));
-		const custom = await describe(hook) ? await readFile(hook, 'utf8') : undefined;
-		const source = await buildSource(extension, node, stage, projectId, design, custom);
+		const source = await buildSource(extension, node, stage, projectId, design, await readHook(root));
 		const hashes = Object.fromEntries(Object.entries(source.files).map(([name, text]) => [name, hash(text)]));
 		await writeFile(join(stage, manifest), json(hashes));
 		const exists = await describe(directory);

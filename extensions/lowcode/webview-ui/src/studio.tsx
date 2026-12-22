@@ -71,6 +71,7 @@ function Delivery({ send, app, history }: Pick<Editor, 'send' | 'app'> & { histo
 			</div>
 			<div className="box stack">
 				<h3><Icon name="folder-opened" />工程文件</h3>
+				<p>设计包保留全部页面和顺序，不含连接配置。独立源码按当前设计和已保存的校验模块构建，不包含生成目录里的手动改动。</p>
 				<div className="row">
 					<ActionButton icon="export" onClick={() => send('exportDesign')}>导出设计</ActionButton>
 					<ActionButton icon="export" disabled={empty} onClick={() => send('exportSource')}>导出独立源码</ActionButton>
