@@ -14,7 +14,7 @@ import { IDisposable, toDisposable } from '../../../../../base/common/lifecycle.
 import { Mimes } from '../../../../../base/common/mime.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { localize } from '../../../../../nls.js';
-import { CodeDataTransfers, containsDragType, extractEditorsDropData, extractMarkerDropData, extractNotebookCellOutputDropData, extractSymbolDropData } from '../../../../../platform/dnd/browser/dnd.js';
+import { CodeDataTransfers, containsDragType, extractEditorsDropData, extractMarkerDropData, extractSymbolDropData } from '../../../../../platform/dnd/browser/dnd.js';
 import { ILogService } from '../../../../../platform/log/common/log.js';
 import { IThemeService, Themable } from '../../../../../platform/theme/common/themeService.js';
 import { ISharedWebContentExtractorService } from '../../../../../platform/webContentExtractor/common/webContentExtractor.js';
@@ -35,7 +35,6 @@ enum ChatDragAndDropType {
 	SYMBOL,
 	HTML,
 	MARKER,
-	NOTEBOOK_CELL_OUTPUT,
 	SCM_HISTORY_ITEM
 }
 
@@ -192,9 +191,7 @@ export class ChatDragAndDrop extends Themable {
 
 	private guessDropType(e: DragEvent): ChatDragAndDropType | undefined {
 		// This is an estimation based on the datatransfer types/items
-		if (containsDragType(e, CodeDataTransfers.NOTEBOOK_CELL_OUTPUT)) {
-			return ChatDragAndDropType.NOTEBOOK_CELL_OUTPUT;
-		} else if (containsDragType(e, CodeDataTransfers.SCM_HISTORY_ITEM)) {
+		if (containsDragType(e, CodeDataTransfers.SCM_HISTORY_ITEM)) {
 			return ChatDragAndDropType.SCM_HISTORY_ITEM;
 		} else if (containsImageDragType(e)) {
 			return this.extensionService.extensions.some(ext => isProposedApiEnabled(ext, 'chatReferenceBinaryData')) ? ChatDragAndDropType.IMAGE : undefined;
@@ -230,7 +227,6 @@ export class ChatDragAndDrop extends Themable {
 			case ChatDragAndDropType.SYMBOL: return localize('symbol', 'Symbol');
 			case ChatDragAndDropType.MARKER: return localize('problem', 'Problem');
 			case ChatDragAndDropType.HTML: return localize('url', 'URL');
-			case ChatDragAndDropType.NOTEBOOK_CELL_OUTPUT: return localize('notebookOutput', 'Output');
 			case ChatDragAndDropType.SCM_HISTORY_ITEM: return localize('scmHistoryItem', 'Change');
 		}
 	}
@@ -238,13 +234,6 @@ export class ChatDragAndDrop extends Themable {
 	private async resolveAttachmentsFromDragEvent(e: DragEvent): Promise<IChatRequestVariableEntry[]> {
 		if (!this.isDragEventSupported(e)) {
 			return [];
-		}
-
-		if (containsDragType(e, CodeDataTransfers.NOTEBOOK_CELL_OUTPUT)) {
-			const notebookOutputData = extractNotebookCellOutputDropData(e);
-			if (notebookOutputData) {
-				return this.chatAttachmentResolveService.resolveNotebookOutputAttachContext(notebookOutputData);
-			}
 		}
 
 		if (containsDragType(e, CodeDataTransfers.SCM_HISTORY_ITEM)) {

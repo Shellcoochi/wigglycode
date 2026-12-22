@@ -8,7 +8,7 @@ import { Emitter, Event } from '../../../../../base/common/event.js';
 import { Disposable, DisposableMap, DisposableStore, MutableDisposable } from '../../../../../base/common/lifecycle.js';
 import { Schemas } from '../../../../../base/common/network.js';
 import { autorun } from '../../../../../base/common/observable.js';
-import { basename, isEqual } from '../../../../../base/common/resources.js';
+import { basename } from '../../../../../base/common/resources.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { getCodeEditor, ICodeEditor } from '../../../../../editor/browser/editorBrowser.js';
 import { ICodeEditorService } from '../../../../../editor/browser/services/codeEditorService.js';
@@ -17,7 +17,6 @@ import { IConfigurationService } from '../../../../../platform/configuration/com
 import { IWorkbenchContribution } from '../../../../common/contributions.js';
 import { EditorsOrder } from '../../../../common/editor.js';
 import { IEditorService } from '../../../../services/editor/common/editorService.js';
-import { getNotebookEditorFromEditorPane, INotebookEditor } from '../../../notebook/browser/notebookBrowser.js';
 import { WebviewEditor } from '../../../webviewPanel/browser/webviewEditor.js';
 import { WebviewInput } from '../../../webviewPanel/browser/webviewEditorInput.js';
 import { IChatEditingService } from '../../common/editing/chatEditingService.js';
@@ -27,8 +26,6 @@ import { ChatAgentLocation } from '../../common/constants.js';
 import { ILanguageModelIgnoredFilesService } from '../../common/ignoredFiles.js';
 import { IChatWidget, IChatWidgetService } from '../chat.js';
 import { IChatContextService } from '../contextContrib/chatContextService.js';
-import { ITextModel } from '../../../../../editor/common/model.js';
-import { IRange } from '../../../../../editor/common/core/range.js';
 import { BrowserEditorInput } from '../../../browserView/common/browserEditorInput.js';
 
 export class ChatImplicitContextContribution extends Disposable implements IWorkbenchContribution {
@@ -70,31 +67,6 @@ export class ChatImplicitContextContribution extends Disposable implements IWork
 						500)(() => this.updateImplicitContext()));
 				}
 
-				const notebookEditor = this.findActiveNotebookEditor();
-				if (notebookEditor) {
-					const activeCellDisposables = activeEditorDisposables.add(new DisposableStore());
-					activeEditorDisposables.add(notebookEditor.onDidChangeActiveCell(() => {
-						activeCellDisposables.clear();
-						const codeEditor = this.codeEditorService.getActiveCodeEditor();
-						if (codeEditor && codeEditor.getModel()?.uri.scheme === Schemas.vscodeNotebookCell) {
-							activeCellDisposables.add(Event.debounce(
-								Event.any(
-									codeEditor.onDidChangeModel,
-									codeEditor.onDidChangeCursorSelection,
-									codeEditor.onDidScrollChange),
-								() => undefined,
-								500)(() => this.updateImplicitContext()));
-						}
-					}));
-
-					activeEditorDisposables.add(Event.debounce(
-						Event.any(
-							notebookEditor.onDidChangeModel,
-							notebookEditor.onDidChangeActiveCell
-						),
-						() => undefined,
-						500)(() => this.updateImplicitContext()));
-				}
 				const webviewEditor = this.findActiveWebviewEditor();
 				if (webviewEditor) {
 					activeEditorDisposables.add(Event.debounce((webviewEditor.input as WebviewInput).webview.onMessage, () => undefined, 500)(() => {
@@ -132,10 +104,6 @@ export class ChatImplicitContextContribution extends Disposable implements IWork
 		const codeEditor = this.codeEditorService.getActiveCodeEditor();
 		if (codeEditor) {
 			const model = codeEditor.getModel();
-			if (model?.uri.scheme === Schemas.vscodeNotebookCell) {
-				return undefined;
-			}
-
 			if (model) {
 				return codeEditor;
 			}
@@ -168,10 +136,6 @@ export class ChatImplicitContextContribution extends Disposable implements IWork
 			return activeEditorPane.input;
 		}
 		return undefined;
-	}
-
-	private findActiveNotebookEditor(): INotebookEditor | undefined {
-		return getNotebookEditorFromEditorPane(this.editorService.activeEditorPane);
 	}
 
 	private async updateImplicitContext(updateWidget?: IChatWidget): Promise<void> {
@@ -210,40 +174,6 @@ export class ChatImplicitContextContribution extends Disposable implements IWork
 			}
 			// Also check if a chat context provider can provide additional context for this text editor resource
 			providerContext = await this.chatContextService.contextForResource(model.uri, languageId);
-		}
-
-		const notebookEditor = this.findActiveNotebookEditor();
-		if (notebookEditor?.isReplHistory) {
-			// The chat APIs don't work well with Interactive Windows
-			newValue = undefined;
-		} else if (notebookEditor) {
-			const activeCell = notebookEditor.getActiveCell();
-			if (activeCell) {
-				const codeEditor = this.codeEditorService.getActiveCodeEditor();
-				const selection = codeEditor?.getSelection();
-				const visibleRanges = codeEditor?.getVisibleRanges() || [];
-				newValue = activeCell.uri;
-				const cellModel = codeEditor?.getModel();
-				if (cellModel && isEqual(cellModel.uri, activeCell.uri)) {
-					if (selection && !selection.isEmpty()) {
-						newValue = { uri: activeCell.uri, range: selection } satisfies Location;
-						isSelection = true;
-					} else if (visibleRanges.length > 0) {
-						// If the entire cell is visible, just use the cell URI, no need to specify range.
-						if (!isEntireCellVisible(cellModel, visibleRanges)) {
-							// Merge visible ranges. Maybe the reference value could actually be an array of Locations?
-							// Something like a Location with an array of Ranges?
-							let range = visibleRanges[0];
-							visibleRanges.slice(1).forEach(r => {
-								range = range.plusRange(r);
-							});
-							newValue = { uri: activeCell.uri, range } satisfies Location;
-						}
-					}
-				}
-			} else {
-				newValue = notebookEditor.textModel?.uri;
-			}
 		}
 
 		const webviewEditor = this.findActiveWebviewEditor();
@@ -291,13 +221,6 @@ export class ChatImplicitContextContribution extends Disposable implements IWork
 			}
 		}
 	}
-}
-
-function isEntireCellVisible(cellModel: ITextModel, visibleRanges: IRange[]): boolean {
-	if (visibleRanges.length === 1 && visibleRanges[0].startLineNumber === 1 && visibleRanges[0].startColumn === 1 && visibleRanges[0].endLineNumber === cellModel.getLineCount() && visibleRanges[0].endColumn === cellModel.getLineMaxColumn(visibleRanges[0].endLineNumber)) {
-		return true;
-	}
-	return false;
 }
 
 interface ImplicitContextWithSelection {

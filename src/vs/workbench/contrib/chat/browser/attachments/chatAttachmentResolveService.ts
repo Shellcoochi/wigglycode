@@ -12,7 +12,7 @@ import { IRange } from '../../../../../editor/common/core/range.js';
 import { SymbolKinds } from '../../../../../editor/common/languages.js';
 import { localize } from '../../../../../nls.js';
 import { IDialogService } from '../../../../../platform/dialogs/common/dialogs.js';
-import { IDraggedResourceEditorInput, MarkerTransferData, DocumentSymbolTransferData, NotebookCellOutputTransferData } from '../../../../../platform/dnd/browser/dnd.js';
+import { IDraggedResourceEditorInput, MarkerTransferData, DocumentSymbolTransferData } from '../../../../../platform/dnd/browser/dnd.js';
 import { IFileService } from '../../../../../platform/files/common/files.js';
 import { createDecorator } from '../../../../../platform/instantiation/common/instantiation.js';
 import { MarkerSeverity } from '../../../../../platform/markers/common/markers.js';
@@ -21,9 +21,6 @@ import { EditorInput } from '../../../../common/editor/editorInput.js';
 import { IEditorService } from '../../../../services/editor/common/editorService.js';
 import { IExtensionService, isProposedApiEnabled } from '../../../../services/extensions/common/extensions.js';
 import { UntitledTextEditorInput } from '../../../../services/untitled/common/untitledTextEditorInput.js';
-import { createNotebookOutputVariableEntry, NOTEBOOK_CELL_OUTPUT_MIME_TYPE_LIST_FOR_CHAT_CONST } from '../../../notebook/browser/contrib/chat/notebookChatUtils.js';
-import { getOutputViewModelFromId } from '../../../notebook/browser/controller/cellOutputActions.js';
-import { getNotebookEditorFromEditorPane } from '../../../notebook/browser/notebookBrowser.js';
 import { SCMHistoryItemTransferData } from '../../../scm/browser/scmHistoryChatContext.js';
 import { CHAT_ATTACHABLE_IMAGE_MIME_TYPES, getAttachableImageExtension } from '../../common/model/chatModel.js';
 import { IBrowserViewVariableEntry, IChatRequestVariableEntry, OmittedState, IDiagnosticVariableEntry, IDiagnosticVariableEntryFilterData, ISymbolVariableEntry, ISCMHistoryItemVariableEntry } from '../../common/attachments/chatVariableEntries.js';
@@ -46,7 +43,6 @@ export interface IChatAttachmentResolveService {
 	resolveImageAttachContext(images: ImageTransferData[]): Promise<IChatRequestVariableEntry[]>;
 	resolveMarkerAttachContext(markers: MarkerTransferData[]): IDiagnosticVariableEntry[];
 	resolveSymbolsAttachContext(symbols: DocumentSymbolTransferData[]): ISymbolVariableEntry[];
-	resolveNotebookOutputAttachContext(data: NotebookCellOutputTransferData): IChatRequestVariableEntry[];
 	resolveSourceControlHistoryItemAttachContext(data: SCMHistoryItemTransferData[]): ISCMHistoryItemVariableEntry[];
 	resolveDirectoryImages(directoryUri: URI): Promise<IChatRequestVariableEntry[]>;
 }
@@ -270,33 +266,6 @@ export class ChatAttachmentResolveService implements IChatAttachmentResolveServi
 				name: symbol.name,
 			};
 		});
-	}
-
-	// --- NOTEBOOKS ---
-
-	public resolveNotebookOutputAttachContext(data: NotebookCellOutputTransferData): IChatRequestVariableEntry[] {
-		const notebookEditor = getNotebookEditorFromEditorPane(this.editorService.activeEditorPane);
-		if (!notebookEditor) {
-			return [];
-		}
-
-		const outputViewModel = getOutputViewModelFromId(data.outputId, notebookEditor);
-		if (!outputViewModel) {
-			return [];
-		}
-
-		const mimeType = outputViewModel.pickedMimeType?.mimeType;
-		if (mimeType && NOTEBOOK_CELL_OUTPUT_MIME_TYPE_LIST_FOR_CHAT_CONST.includes(mimeType)) {
-
-			const entry = createNotebookOutputVariableEntry(outputViewModel, mimeType, notebookEditor);
-			if (!entry) {
-				return [];
-			}
-
-			return [entry];
-		}
-
-		return [];
 	}
 
 	// --- DIRECTORIES ---

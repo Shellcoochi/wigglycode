@@ -15,7 +15,6 @@ import { IBulkEditService, ResourceTextEdit } from '../../../../../editor/browse
 import { ICodeEditorService } from '../../../../../editor/browser/services/codeEditorService.js';
 import { Range } from '../../../../../editor/common/core/range.js';
 import { TextEdit } from '../../../../../editor/common/languages.js';
-import { ILanguageService } from '../../../../../editor/common/languages/language.js';
 import { ITextModel } from '../../../../../editor/common/model.js';
 import { EditDeltaInfo, EditSuggestionId } from '../../../../../editor/common/textModelEditSource.js';
 import { localize } from '../../../../../nls.js';
@@ -29,11 +28,7 @@ import { IQuickInputService } from '../../../../../platform/quickinput/common/qu
 import { IEditorService } from '../../../../services/editor/common/editorService.js';
 import { ITextFileService } from '../../../../services/textfile/common/textfiles.js';
 import { IAiEditTelemetryService } from '../../../editTelemetry/browser/telemetry/aiEditTelemetry/aiEditTelemetryService.js';
-import { reviewEdits, reviewNotebookEdits } from './reviewEdits.js';
-import { insertCell } from '../../../notebook/browser/controller/cellOperations.js';
-import { IActiveNotebookEditor, INotebookEditor } from '../../../notebook/browser/notebookBrowser.js';
-import { CellKind, ICellEditOperation, NOTEBOOK_EDITOR_ID } from '../../../notebook/common/notebookCommon.js';
-import { INotebookService } from '../../../notebook/common/notebookService.js';
+import { reviewEdits } from './reviewEdits.js';
 import { ICodeMapperCodeBlock, ICodeMapperRequest, ICodeMapperResponse, ICodeMapperService } from '../../common/editing/chatCodeMapperService.js';
 import { ChatUserAction, IChatService } from '../../common/chatService/chatService.js';
 import { IChatRequestViewModel, isRequestVM, isResponseVM } from '../../common/model/chatViewModel.js';
@@ -46,7 +41,6 @@ export class InsertCodeBlockOperation {
 		@IBulkEditService private readonly bulkEditService: IBulkEditService,
 		@ICodeEditorService private readonly codeEditorService: ICodeEditorService,
 		@IChatService private readonly chatService: IChatService,
-		@ILanguageService private readonly languageService: ILanguageService,
 		@IDialogService private readonly dialogService: IDialogService,
 		@IAiEditTelemetryService private readonly aiEditTelemetryService: IAiEditTelemetryService,
 	) {
@@ -57,12 +51,7 @@ export class InsertCodeBlockOperation {
 		if (activeEditorControl) {
 			await this.handleTextEditor(activeEditorControl, context);
 		} else {
-			const activeNotebookEditor = getActiveNotebookEditor(this.editorService);
-			if (activeNotebookEditor) {
-				await this.handleNotebookEditor(activeNotebookEditor, context);
-			} else {
-				this.notify(localize('insertCodeBlock.noActiveEditor', "To insert the code block, open a code editor or notebook editor and set the cursor at the location where to insert the code block."));
-			}
+			this.notify(localize('insertCodeBlock.noActiveEditor', "To insert the code block, open a code editor and set the cursor at the location where to insert the code block."));
 		}
 
 		if (isResponseVM(context.element)) {
@@ -93,17 +82,6 @@ export class InsertCodeBlockOperation {
 				sourceRequestId: undefined,
 			});
 		}
-	}
-
-	private async handleNotebookEditor(notebookEditor: IActiveNotebookEditor, codeBlockContext: ICodeBlockActionContext): Promise<boolean> {
-		if (notebookEditor.isReadOnly) {
-			this.notify(localize('insertCodeBlock.readonlyNotebook', "Cannot insert the code block to read-only notebook editor."));
-			return false;
-		}
-		const focusRange = notebookEditor.getFocus();
-		const next = Math.max(focusRange.end - 1, 0);
-		insertCell(this.languageService, notebookEditor, next, CellKind.Code, 'below', codeBlockContext.code, true);
-		return true;
 	}
 
 	private async handleTextEditor(codeEditor: IActiveCodeEditor, codeBlockContext: ICodeBlockActionContext): Promise<boolean> {
@@ -144,7 +122,6 @@ export class ApplyCodeBlockOperation {
 		@IQuickInputService private readonly quickInputService: IQuickInputService,
 		@ILabelService private readonly labelService: ILabelService,
 		@IInstantiationService private readonly instantiationService: IInstantiationService,
-		@INotebookService private readonly notebookService: INotebookService,
 	) {
 	}
 
@@ -156,7 +133,7 @@ export class ApplyCodeBlockOperation {
 			return;
 		}
 
-		if (codemapperUri && !isEqual(activeEditorControl?.getModel().uri, codemapperUri) && !this.notebookService.hasSupportedNotebooks(codemapperUri)) {
+		if (codemapperUri && !isEqual(activeEditorControl?.getModel().uri, codemapperUri)) {
 			// reveal the target file
 			try {
 				const editorPane = await this.editorService.openEditor({ resource: codemapperUri });
@@ -185,15 +162,10 @@ export class ApplyCodeBlockOperation {
 
 		let result: IComputeEditsResult | undefined = undefined;
 
-		if (activeEditorControl && !this.notebookService.hasSupportedNotebooks(codemapperUri)) {
+		if (activeEditorControl) {
 			result = await this.handleTextEditor(activeEditorControl, context.chatSessionResource, context.code, codeBlockSuggestionId);
 		} else {
-			const activeNotebookEditor = getActiveNotebookEditor(this.editorService);
-			if (activeNotebookEditor) {
-				result = await this.handleNotebookEditor(activeNotebookEditor, context.chatSessionResource, context.code);
-			} else {
-				this.notify(localize('applyCodeBlock.noActiveEditor', "To apply this code block, open a code or notebook editor."));
-			}
+			this.notify(localize('applyCodeBlock.noActiveEditor', "To apply this code block, open a code editor."));
 		}
 
 		if (isResponseVM(context.element)) {
@@ -258,45 +230,6 @@ export class ApplyCodeBlockOperation {
 		return undefined;
 	}
 
-	private async handleNotebookEditor(notebookEditor: IActiveNotebookEditor, chatSessionResource: URI | undefined, code: string): Promise<IComputeEditsResult | undefined> {
-		if (notebookEditor.isReadOnly) {
-			this.notify(localize('applyCodeBlock.readonlyNotebook', "Cannot apply code block to read-only notebook editor."));
-			return undefined;
-		}
-		const uri = notebookEditor.textModel.uri;
-		const codeBlock = { code, resource: uri, markdownBeforeBlock: undefined };
-		const codeMapper = this.codeMapperService.providers[0]?.displayName;
-		if (!codeMapper) {
-			this.notify(localize('applyCodeBlock.noCodeMapper', "No code mapper available."));
-			return undefined;
-		}
-		let editsProposed = false;
-		const cancellationTokenSource = new CancellationTokenSource();
-		try {
-			const iterable = await this.progressService.withProgress<AsyncIterable<[URI, TextEdit[]] | ICellEditOperation[]>>(
-				{ location: ProgressLocation.Notification, delay: 500, sticky: true, cancellable: true },
-				async progress => {
-					progress.report({ message: localize('applyCodeBlock.progress', "Applying code block using {0}...", codeMapper) });
-					const editsIterable = this.getNotebookEdits(codeBlock, chatSessionResource, cancellationTokenSource.token);
-					return await this.waitForFirstElement(editsIterable);
-				},
-				() => cancellationTokenSource.cancel()
-			);
-			editsProposed = await this.applyNotebookEditsWithInlinePreview(iterable, uri, cancellationTokenSource);
-		} catch (e) {
-			if (!isCancellationError(e)) {
-				this.notify(localize('applyCodeBlock.error', "Failed to apply code block: {0}", e.message));
-			}
-		} finally {
-			cancellationTokenSource.dispose();
-		}
-
-		return {
-			editsProposed,
-			codeMapper
-		};
-	}
-
 	private async handleTextEditor(codeEditor: IActiveCodeEditor, chatSessionResource: URI | undefined, code: string, applyCodeBlockSuggestionId: EditSuggestionId | undefined): Promise<IComputeEditsResult | undefined> {
 		const activeModel = codeEditor.getModel();
 		if (isReadOnly(activeModel, this.textFileService)) {
@@ -359,28 +292,6 @@ export class ApplyCodeBlockOperation {
 		});
 	}
 
-	private getNotebookEdits(codeBlock: ICodeMapperCodeBlock, chatSessionResource: URI | undefined, token: CancellationToken): AsyncIterable<[URI, TextEdit[]] | ICellEditOperation[]> {
-		return new AsyncIterableProducer<[URI, TextEdit[]] | ICellEditOperation[]>(async executor => {
-			const request: ICodeMapperRequest = {
-				codeBlocks: [codeBlock],
-				chatSessionResource,
-				location: 'panel'
-			};
-			const response: ICodeMapperResponse = {
-				textEdit: (target: URI, edits: TextEdit[]) => {
-					executor.emitOne([target, edits]);
-				},
-				notebookEdit(_resource, edit) {
-					executor.emitOne(edit);
-				},
-			};
-			const result = await this.codeMapperService.mapCode(request, response, token);
-			if (result?.errorMessage) {
-				executor.reject(new Error(result.errorMessage));
-			}
-		});
-	}
-
 	private async waitForFirstElement<T>(iterable: AsyncIterable<T>): Promise<AsyncIterable<T>> {
 		const iterator = iterable[Symbol.asyncIterator]();
 		let result = await iterator.next();
@@ -405,10 +316,6 @@ export class ApplyCodeBlockOperation {
 
 	private async applyWithInlinePreview(edits: AsyncIterable<TextEdit[]>, codeEditor: IActiveCodeEditor, tokenSource: CancellationTokenSource, applyCodeBlockSuggestionId: EditSuggestionId | undefined): Promise<boolean> {
 		return this.instantiationService.invokeFunction(reviewEdits, codeEditor, edits, tokenSource.token, applyCodeBlockSuggestionId);
-	}
-
-	private async applyNotebookEditsWithInlinePreview(edits: AsyncIterable<[URI, TextEdit[]] | ICellEditOperation[]>, uri: URI, tokenSource: CancellationTokenSource): Promise<boolean> {
-		return this.instantiationService.invokeFunction(reviewNotebookEdits, uri, edits, tokenSource.token);
 	}
 
 	private tryToRevealCodeBlock(codeEditor: IActiveCodeEditor, codeBlock: string): void {
@@ -441,23 +348,7 @@ function notifyUserAction(chatService: IChatService, context: ICodeBlockActionCo
 	}
 }
 
-function getActiveNotebookEditor(editorService: IEditorService): IActiveNotebookEditor | undefined {
-	const activeEditorPane = editorService.activeEditorPane;
-	if (activeEditorPane?.getId() === NOTEBOOK_EDITOR_ID) {
-		const notebookEditor = activeEditorPane.getControl() as INotebookEditor;
-		if (notebookEditor.hasModel()) {
-			return notebookEditor;
-		}
-	}
-	return undefined;
-}
-
 function getEditableActiveCodeEditor(editorService: IEditorService): IActiveCodeEditor | undefined {
-	const activeCodeEditorInNotebook = getActiveNotebookEditor(editorService)?.activeCodeEditor;
-	if (activeCodeEditorInNotebook && activeCodeEditorInNotebook.hasTextFocus() && activeCodeEditorInNotebook.hasModel()) {
-		return activeCodeEditorInNotebook;
-	}
-
 	let codeEditor = getCodeEditor(editorService.activeTextEditorControl);
 	if (!codeEditor) {
 		for (const editor of editorService.visibleTextEditorControls) {

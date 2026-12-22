@@ -39,7 +39,6 @@ import { fillEditorsDragData } from '../../../../../browser/dnd.js';
 import { StaticResourceContextKey } from '../../../../../common/contextkeys.js';
 import { IEditorService, SIDE_GROUP } from '../../../../../services/editor/common/editorService.js';
 import { globMatchesResource } from '../../../../../services/editor/common/editorResolverService.js';
-import { INotebookDocumentService } from '../../../../../services/notebook/common/notebookDocumentService.js';
 import { ExplorerFolderContext } from '../../../../files/common/files.js';
 import { IWorkspaceSymbol } from '../../../../search/common/search.js';
 import { IChatContentInlineReference } from '../../../common/chatService/chatService.js';
@@ -160,7 +159,6 @@ export class InlineAnchorWidget extends Disposable {
 		@IModelService modelService: IModelService,
 		@ITelemetryService telemetryService: ITelemetryService,
 		@IThemeService themeService: IThemeService,
-		@INotebookDocumentService private readonly notebookDocumentService: INotebookDocumentService,
 		@IOpenerService private readonly openerService: IOpenerService,
 		@IEditorService private readonly editorService: IEditorService,
 	) {
@@ -199,8 +197,6 @@ export class InlineAnchorWidget extends Disposable {
 					: `:${location.range.startLineNumber}-${location.range.endLineNumber}`;
 
 				iconText = [filePathLabel, dom.$('span.label-suffix', undefined, suffix)];
-			} else if (location.uri.scheme === 'vscode-notebook-cell' && this.data.kind !== 'symbol') {
-				iconText = [`${filePathLabel} • cell${this.getCellIndex(location.uri)}`];
 			} else if (location.uri.scheme === Schemas.vscodeBrowser) {
 				defaultIcon = Codicon.globe;
 				const editorName = this.editorService.findEditors(location.uri)[0]?.editor?.getName() ?? BrowserEditorInput.DEFAULT_LABEL;
@@ -339,11 +335,6 @@ export class InlineAnchorWidget extends Disposable {
 		return this.element;
 	}
 
-	private getCellIndex(location: URI) {
-		const notebook = this.notebookDocumentService.getNotebook(location);
-		const index = notebook?.getCellIndex(location) ?? -1;
-		return index >= 0 ? ` ${index + 1}` : '';
-	}
 }
 
 //#region Resource context menu

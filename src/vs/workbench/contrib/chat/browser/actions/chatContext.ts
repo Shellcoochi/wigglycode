@@ -22,7 +22,6 @@ import { IHostService } from '../../../../services/host/browser/host.js';
 import { IPathService } from '../../../../services/path/common/pathService.js';
 import { UntitledTextEditorInput } from '../../../../services/untitled/common/untitledTextEditorInput.js';
 import { FileEditorInput } from '../../../files/browser/editors/fileEditorInput.js';
-import { NotebookEditorInput } from '../../../notebook/common/notebookEditorInput.js';
 import { IChatContextPickService, IChatContextValueItem, IChatContextPickerItem, IChatContextPickerPickItem, IChatContextPicker } from '../attachments/chatContextPickService.js';
 import { IChatRequestToolEntry, IChatRequestToolSetEntry, IChatRequestVariableEntry, IImageVariableEntry, toToolSetVariableEntry, toToolVariableEntry } from '../../common/attachments/chatVariableEntries.js';
 import { isToolSet, ToolDataSource } from '../../common/tools/languageModelToolsService.js';
@@ -76,7 +75,7 @@ export class ChatContextContributions extends Disposable implements IWorkbenchCo
 		// ###############################################################################################
 		//
 		// Default context picks/values which are "native" to chat. This is NOT the complete list
-		// and feature area specific context, like for notebooks, problems, etc, should be contributed
+		// and feature area specific context, like for problems, should be contributed
 		// by the feature area.
 		//
 		// ###############################################################################################
@@ -179,7 +178,7 @@ class OpenEditorContextValuePick implements IChatContextValueItem {
 	async asAttachment(): Promise<IChatRequestVariableEntry[]> {
 		const result: IChatRequestVariableEntry[] = [];
 		for (const editor of this._editorService.editors) {
-			if (!(editor instanceof FileEditorInput || editor instanceof DiffEditorInput || editor instanceof UntitledTextEditorInput || editor instanceof NotebookEditorInput)) {
+			if (!(editor instanceof FileEditorInput || editor instanceof DiffEditorInput || editor instanceof UntitledTextEditorInput)) {
 				continue;
 			}
 			const uri = EditorResourceAccessor.getOriginalUri(editor, { supportSideBySide: SideBySideEditor.PRIMARY });

@@ -60,8 +60,6 @@ import { StaticResourceContextKey } from '../../../../common/contextkeys.js';
 import { IEditorService, SIDE_GROUP } from '../../../../services/editor/common/editorService.js';
 import { IPreferencesService } from '../../../../services/preferences/common/preferences.js';
 import { revealInSideBarCommand } from '../../../files/browser/fileActions.contribution.js';
-import { CellUri } from '../../../notebook/common/notebookCommon.js';
-import { INotebookService } from '../../../notebook/common/notebookService.js';
 import { toHistoryItemHoverContent } from '../../../scm/browser/scmHistory.js';
 import { getHistoryItemEditorTitle } from '../../../scm/browser/util.js';
 import { ITerminalService } from '../../../terminal/browser/terminal.js';
@@ -70,7 +68,7 @@ import { BrowserViewSharingState, IBrowserViewWorkbenchService } from '../../../
 import { IChatContentReference } from '../../common/chatService/chatService.js';
 import { coerceImageBuffer } from '../../common/chatImageExtraction.js';
 import { ChatConfiguration } from '../../common/constants.js';
-import { getImageAttachmentLimit, IChatRequestPasteVariableEntry, IChatRequestVariableEntry, IBrowserViewVariableEntry, IElementVariableEntry, INotebookOutputVariableEntry, IPromptFileVariableEntry, IPromptTextVariableEntry, ISCMHistoryItemVariableEntry, OmittedState, PromptFileVariableKind, ChatRequestToolReferenceEntry, ISCMHistoryItemChangeVariableEntry, ISCMHistoryItemChangeRangeVariableEntry, ITerminalVariableEntry, isStringVariableEntry, resolveChatContextIcon, ChatContextIconPath } from '../../common/attachments/chatVariableEntries.js';
+import { getImageAttachmentLimit, IChatRequestPasteVariableEntry, IChatRequestVariableEntry, IBrowserViewVariableEntry, IElementVariableEntry, IPromptFileVariableEntry, IPromptTextVariableEntry, ISCMHistoryItemVariableEntry, OmittedState, PromptFileVariableKind, ChatRequestToolReferenceEntry, ISCMHistoryItemChangeVariableEntry, ISCMHistoryItemChangeRangeVariableEntry, ITerminalVariableEntry, isStringVariableEntry, resolveChatContextIcon, ChatContextIconPath } from '../../common/attachments/chatVariableEntries.js';
 import { ILanguageModelChatMetadataAndIdentifier, ILanguageModelsService, isAutoLanguageModel } from '../../common/languageModels.js';
 import { ILanguageModelToolsService, isToolSet } from '../../common/tools/languageModelToolsService.js';
 import { getCleanPromptName } from '../../common/promptSyntax/config/promptFileLocations.js';
@@ -1057,104 +1055,6 @@ export class ToolSetOrToolItemAttachmentWidget extends AbstractChatAttachmentWid
 		}
 	}
 
-
-}
-
-export class NotebookCellOutputChatAttachmentWidget extends AbstractChatAttachmentWidget {
-	constructor(
-		resource: URI,
-		attachment: INotebookOutputVariableEntry,
-		currentLanguageModel: ILanguageModelChatMetadataAndIdentifier | undefined,
-		options: { shouldFocusClearButton: boolean; supportsDeletion: boolean },
-		container: HTMLElement,
-		contextResourceLabels: ResourceLabels,
-		@ICommandService commandService: ICommandService,
-		@IOpenerService openerService: IOpenerService,
-		@IConfigurationService configurationService: IConfigurationService,
-		@IHoverService private readonly hoverService: IHoverService,
-		@ILanguageModelsService private readonly languageModelsService: ILanguageModelsService,
-		@INotebookService private readonly notebookService: INotebookService,
-		@IInstantiationService private readonly instantiationService: IInstantiationService,
-	) {
-		super(attachment, options, container, contextResourceLabels, currentLanguageModel, commandService, openerService, configurationService);
-
-		switch (attachment.mimeType) {
-			case 'application/vnd.code.notebook.error': {
-				this.renderErrorOutput(resource, attachment);
-				break;
-			}
-			case 'image/png':
-			case 'image/jpeg':
-			case 'image/svg': {
-				this.renderImageOutput(resource, attachment);
-				break;
-			}
-			default: {
-				this.renderGenericOutput(resource, attachment);
-			}
-		}
-
-		this.instantiationService.invokeFunction(accessor => {
-			this._register(hookUpResourceAttachmentDragAndContextMenu(accessor, this.element, resource));
-		});
-		this.addResourceOpenHandlers(resource, undefined);
-	}
-	getAriaLabel(attachment: INotebookOutputVariableEntry): string {
-		return localize('chat.NotebookImageAttachment', "Attached Notebook output, {0}", attachment.name);
-	}
-	private renderErrorOutput(resource: URI, attachment: INotebookOutputVariableEntry) {
-		const attachmentLabel = attachment.name;
-		const withIcon = attachment.icon?.id ? `$(${attachment.icon.id})\u00A0${attachmentLabel}` : attachmentLabel;
-		const buffer = this.getOutputItem(resource, attachment)?.data.buffer ?? new Uint8Array();
-		let title: string | undefined = undefined;
-		try {
-			const error = JSON.parse(new TextDecoder().decode(buffer)) as Error;
-			if (error.name && error.message) {
-				title = `${error.name}: ${error.message}`;
-			}
-		} catch {
-			//
-		}
-		this.label.setLabel(withIcon, undefined, { title });
-		this.element.ariaLabel = this.appendDeletionHint(this.getAriaLabel(attachment));
-	}
-	private renderGenericOutput(resource: URI, attachment: INotebookOutputVariableEntry) {
-		this.element.ariaLabel = this.appendDeletionHint(this.getAriaLabel(attachment));
-		this.label.setFile(resource, { hidePath: true, icon: ThemeIcon.fromId('output') });
-	}
-	private renderImageOutput(resource: URI, attachment: INotebookOutputVariableEntry) {
-		let ariaLabel: string;
-		if (attachment.omittedState === OmittedState.Full) {
-			ariaLabel = localize('chat.omittedNotebookImageAttachment', "Omitted this Notebook ouput: {0}", attachment.name);
-		} else if (attachment.omittedState === OmittedState.Partial) {
-			ariaLabel = localize('chat.partiallyOmittedNotebookImageAttachment', "Partially omitted this Notebook output: {0}", attachment.name);
-		} else {
-			ariaLabel = this.getAriaLabel(attachment);
-		}
-
-		const clickHandler = async () => await this.openResource(resource, { editorOptions: { preserveFocus: true } }, false, undefined);
-		const currentLanguageModelName = this.currentLanguageModel ? this.languageModelsService.lookupLanguageModel(this.currentLanguageModel.identifier)?.name ?? this.currentLanguageModel.identifier : undefined;
-		const buffer = this.getOutputItem(resource, attachment)?.data.buffer ?? new Uint8Array();
-		this._register(createImageElements(resource, attachment.name, attachment.name, this.element, buffer, attachment.id, this.hoverService, ariaLabel, currentLanguageModelName, clickHandler, this.currentLanguageModel, attachment.omittedState));
-		this.element.ariaLabel = this.appendDeletionHint(ariaLabel);
-	}
-
-	private getOutputItem(resource: URI, attachment: INotebookOutputVariableEntry) {
-		const parsedInfo = CellUri.parseCellOutputUri(resource);
-		if (!parsedInfo || typeof parsedInfo.cellHandle !== 'number' || typeof parsedInfo.outputIndex !== 'number') {
-			return undefined;
-		}
-		const notebook = this.notebookService.getNotebookTextModel(parsedInfo.notebook);
-		if (!notebook) {
-			return undefined;
-		}
-		const cell = notebook.cells.find(c => c.handle === parsedInfo.cellHandle);
-		if (!cell) {
-			return undefined;
-		}
-		const output = cell.outputs.length > parsedInfo.outputIndex ? cell.outputs[parsedInfo.outputIndex] : undefined;
-		return output?.outputs.find(o => o.mime === attachment.mimeType);
-	}
 
 }
 

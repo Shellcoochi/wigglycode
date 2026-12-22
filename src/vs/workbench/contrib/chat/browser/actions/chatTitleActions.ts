@@ -4,21 +4,14 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { Codicon } from '../../../../../base/common/codicons.js';
-import { marked } from '../../../../../base/common/marked/marked.js';
 import { basename } from '../../../../../base/common/resources.js';
 import { ServicesAccessor } from '../../../../../editor/browser/editorExtensions.js';
-import { IBulkEditService } from '../../../../../editor/browser/services/bulkEditService.js';
 import { localize, localize2 } from '../../../../../nls.js';
 import { Action2, MenuId, registerAction2 } from '../../../../../platform/actions/common/actions.js';
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
 import { ContextKeyExpr } from '../../../../../platform/contextkey/common/contextkey.js';
 import { IDialogService } from '../../../../../platform/dialogs/common/dialogs.js';
-import { IEditorService } from '../../../../services/editor/common/editorService.js';
-import { ResourceNotebookCellEdit } from '../../../bulkEdit/browser/bulkCellEdits.js';
 import { MENU_INLINE_CHAT_WIDGET_SECONDARY } from '../../../inlineChat/common/inlineChat.js';
-import { INotebookEditor } from '../../../notebook/browser/notebookBrowser.js';
-import { CellEditType, CellKind, NOTEBOOK_EDITOR_ID } from '../../../notebook/common/notebookCommon.js';
-import { NOTEBOOK_IS_ACTIVE_EDITOR } from '../../../notebook/common/notebookContextKeys.js';
 import { ChatContextKeys } from '../../common/actions/chatContextKeys.js';
 import { applyingChatEditsFailedContextKey, isChatEditingActionContext } from '../../common/editing/chatEditingService.js';
 import { ChatAgentVoteDirection, IChatService } from '../../common/chatService/chatService.js';
@@ -262,118 +255,4 @@ export function registerChatTitleActions() {
 		}
 	});
 
-	registerAction2(class InsertToNotebookAction extends Action2 {
-		constructor() {
-			super({
-				id: 'workbench.action.chat.insertIntoNotebook',
-				title: localize2('interactive.insertIntoNotebook.label', "Insert into Notebook"),
-				f1: false,
-				category: CHAT_CATEGORY,
-				icon: Codicon.insert,
-				menu: {
-					id: MenuId.ChatMessageFooter,
-					group: 'navigation',
-					isHiddenByDefault: true,
-					when: ContextKeyExpr.and(NOTEBOOK_IS_ACTIVE_EDITOR, ChatContextKeys.isResponse, ChatContextKeys.responseIsFiltered.negate(), ChatContextKeys.lockedToCodingAgent.negate())
-				}
-			});
-		}
-
-		async run(accessor: ServicesAccessor, ...args: unknown[]) {
-			const item = args[0];
-			if (!isResponseVM(item)) {
-				return;
-			}
-
-			const editorService = accessor.get(IEditorService);
-
-			if (editorService.activeEditorPane?.getId() === NOTEBOOK_EDITOR_ID) {
-				const notebookEditor = editorService.activeEditorPane.getControl() as INotebookEditor;
-
-				if (!notebookEditor.hasModel()) {
-					return;
-				}
-
-				if (notebookEditor.isReadOnly) {
-					return;
-				}
-
-				const value = item.response.toString();
-				const splitContents = splitMarkdownAndCodeBlocks(value);
-
-				const focusRange = notebookEditor.getFocus();
-				const index = Math.max(focusRange.end, 0);
-				const bulkEditService = accessor.get(IBulkEditService);
-
-				await bulkEditService.apply(
-					[
-						new ResourceNotebookCellEdit(notebookEditor.textModel.uri,
-							{
-								editType: CellEditType.Replace,
-								index: index,
-								count: 0,
-								cells: splitContents.map(content => {
-									const kind = content.type === 'markdown' ? CellKind.Markup : CellKind.Code;
-									const language = content.type === 'markdown' ? 'markdown' : content.language;
-									const mime = content.type === 'markdown' ? 'text/markdown' : `text/x-${content.language}`;
-									return {
-										cellKind: kind,
-										language,
-										mime,
-										source: content.content,
-										outputs: [],
-										metadata: {}
-									};
-								})
-							}
-						)
-					],
-					{ quotableLabel: 'Insert into Notebook' }
-				);
-			}
-		}
-	});
-}
-
-interface MarkdownContent {
-	type: 'markdown';
-	content: string;
-}
-
-interface CodeContent {
-	type: 'code';
-	language: string;
-	content: string;
-}
-
-type Content = MarkdownContent | CodeContent;
-
-function splitMarkdownAndCodeBlocks(markdown: string): Content[] {
-	const lexer = new marked.Lexer();
-	const tokens = lexer.lex(markdown);
-
-	const splitContent: Content[] = [];
-
-	let markdownPart = '';
-	tokens.forEach((token) => {
-		if (token.type === 'code') {
-			if (markdownPart.trim()) {
-				splitContent.push({ type: 'markdown', content: markdownPart });
-				markdownPart = '';
-			}
-			splitContent.push({
-				type: 'code',
-				language: token.lang || '',
-				content: token.text,
-			});
-		} else {
-			markdownPart += token.raw;
-		}
-	});
-
-	if (markdownPart.trim()) {
-		splitContent.push({ type: 'markdown', content: markdownPart });
-	}
-
-	return splitContent;
 }
