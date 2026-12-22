@@ -23,7 +23,6 @@ import { IEditorPane } from '../../../../common/editor.js';
 import { IFilesConfigurationService } from '../../../../services/filesConfiguration/common/filesConfigurationService.js';
 import { stringToSnapshot } from '../../../../services/textfile/common/textfiles.js';
 import { IAiEditTelemetryService } from '../../../editTelemetry/browser/telemetry/aiEditTelemetry/aiEditTelemetryService.js';
-import { ICellEditOperation } from '../../../notebook/common/notebookCommon.js';
 import { IChatService } from '../../common/chatService/chatService.js';
 import { ChatEditKind, IModifiedEntryTelemetryInfo, IModifiedFileEntry, IModifiedFileEntryEditorIntegration, ISnapshotEntry, ModifiedFileEntryState } from '../../common/editing/chatEditingService.js';
 import { IChatResponseModel } from '../../common/model/chatModel.js';
@@ -225,7 +224,7 @@ export class ChatEditingDeletedFileEntry extends AbstractChatEditingModifiedFile
 		};
 	}
 
-	async acceptAgentEdits(_uri: URI, _edits: (TextEdit | ICellEditOperation)[], isLastEdits: boolean, _responseModel: IChatResponseModel | undefined): Promise<void> {
+	async acceptAgentEdits(_uri: URI, _edits: TextEdit[], isLastEdits: boolean, _responseModel: IChatResponseModel | undefined): Promise<void> {
 		// For deleted files, there are no incremental edits - the file is just deleted
 		transaction((tx) => {
 			this._waitsForLastEdits.set(!isLastEdits, tx);
@@ -264,7 +263,7 @@ export class ChatEditingDeletedFileEntry extends AbstractChatEditingModifiedFile
 		};
 	}
 
-	async computeEditsFromSnapshots(_beforeSnapshot: string, _afterSnapshot: string): Promise<(TextEdit | ICellEditOperation)[]> {
+	async computeEditsFromSnapshots(_beforeSnapshot: string, _afterSnapshot: string): Promise<TextEdit[]> {
 		// For deleted files, we don't compute incremental edits
 		return [];
 	}

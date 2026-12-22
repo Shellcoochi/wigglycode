@@ -6,7 +6,6 @@
 import { compareBy, delta } from '../../../../../base/common/arrays.js';
 import { CancellationToken } from '../../../../../base/common/cancellation.js';
 import { Codicon } from '../../../../../base/common/codicons.js';
-import { groupBy } from '../../../../../base/common/collections.js';
 import { ErrorNoTelemetry } from '../../../../../base/common/errors.js';
 import { Emitter, Event } from '../../../../../base/common/event.js';
 import { Iterable } from '../../../../../base/common/iterator.js';
@@ -20,7 +19,6 @@ import { compare } from '../../../../../base/common/strings.js';
 import { ThemeIcon } from '../../../../../base/common/themables.js';
 import { assertType } from '../../../../../base/common/types.js';
 import { URI } from '../../../../../base/common/uri.js';
-import { TextEdit } from '../../../../../editor/common/languages.js';
 import { ITextModelService } from '../../../../../editor/common/services/resolverService.js';
 import { localize } from '../../../../../nls.js';
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
@@ -35,10 +33,8 @@ import { IEditorService } from '../../../../services/editor/common/editorService
 import { IExtensionService } from '../../../../services/extensions/common/extensions.js';
 import { ILifecycleService } from '../../../../services/lifecycle/common/lifecycle.js';
 import { IMultiDiffSourceResolver, IMultiDiffSourceResolverService, IResolvedMultiDiffSource, MultiDiffEditorItem } from '../../../multiDiffEditor/browser/multiDiffSourceResolverService.js';
-import { CellUri, ICellEditOperation } from '../../../notebook/common/notebookCommon.js';
-import { INotebookService } from '../../../notebook/common/notebookService.js';
 import { CHAT_EDITING_MULTI_DIFF_SOURCE_RESOLVER_SCHEME, chatEditingAgentSupportsReadonlyReferencesContextKey, chatEditingResourceContextKey, ChatEditingSessionState, IChatEditingService, IChatEditingSession, IChatEditingSessionProvider, IModifiedFileEntry, inChatEditingSessionContextKey, IStreamingEdits, ModifiedFileEntryState, parseChatMultiDiffUri } from '../../common/editing/chatEditingService.js';
-import { ChatModel, ICellTextEditOperation, IChatResponseModel, isCellTextEditOperationArray } from '../../common/model/chatModel.js';
+import { ChatModel, IChatResponseModel } from '../../common/model/chatModel.js';
 import { IChatService } from '../../common/chatService/chatService.js';
 import { getChatSessionType } from '../../common/model/chatUri.js';
 import { ChatEditorInput } from '../widgetHosts/editor/chatEditorInput.js';
@@ -73,7 +69,6 @@ export class ChatEditingService extends Disposable implements IChatEditingServic
 		@ILogService logService: ILogService,
 		@IExtensionService extensionService: IExtensionService,
 		@IProductService productService: IProductService,
-		@INotebookService private readonly notebookService: INotebookService,
 		@IConfigurationService private readonly _configurationService: IConfigurationService,
 	) {
 		super();
@@ -243,12 +238,12 @@ export class ChatEditingService extends Disposable implements IChatEditingServic
 		const openChatEditedFiles = this._configurationService.getValue('accessibility.openChatEditedFiles');
 
 		const ensureEditorOpen = (partUri: URI) => {
-			const uri = CellUri.parse(partUri)?.notebook ?? partUri;
+			const uri = partUri;
 			if (editorOpenPromises.has(uri)) {
 				return;
 			}
 			editorOpenPromises.set(uri, (async () => {
-				if (this.notebookService.getNotebookTextModel(uri) || uri.scheme === Schemas.untitled || await this._fileService.exists(uri).catch(() => false)) {
+				if (uri.scheme === Schemas.untitled || await this._fileService.exists(uri).catch(() => false)) {
 					const activeUri = this._editorService.activeEditorPane?.input.resource;
 					const currentActiveEditor = this._editorService.activeEditorPane?.input;
 					const editorDidChange = initialActiveEditor && currentActiveEditor ? !initialActiveEditor.matches(currentActiveEditor) : initialActiveEditor !== currentActiveEditor;
@@ -295,7 +290,7 @@ export class ChatEditingService extends Disposable implements IChatEditingServic
 					continue;
 				}
 
-				if (part.kind !== 'textEditGroup' && part.kind !== 'notebookEditGroup') {
+				if (part.kind !== 'textEditGroup') {
 					continue;
 				}
 
@@ -311,7 +306,7 @@ export class ChatEditingService extends Disposable implements IChatEditingServic
 				// get new edits and start editing session
 				let entry = editsSeen[i];
 				if (!entry) {
-					entry = { kind: K.Stream, seen: 0, stream: session.startStreamingEdits(CellUri.parse(part.uri)?.notebook ?? part.uri, responseModel, undoStop) };
+					entry = { kind: K.Stream, seen: 0, stream: session.startStreamingEdits(part.uri, responseModel, undoStop) };
 					editsSeen[i] = entry;
 				}
 
@@ -328,17 +323,7 @@ export class ChatEditingService extends Disposable implements IChatEditingServic
 						const edit = newEdits[i];
 						const done = part.done ? i === newEdits.length - 1 : false;
 
-						if (isTextEditOperationArray(edit)) {
-							entry.stream.pushText(edit, done);
-						} else if (isCellTextEditOperationArray(edit)) {
-							for (const edits of Object.values(groupBy(edit, e => e.uri.toString()))) {
-								if (edits) {
-									entry.stream.pushNotebookCellText(edits[0].uri, edits.map(e => e.edit), done);
-								}
-							}
-						} else {
-							entry.stream.pushNotebook(edit, done);
-						}
+						entry.stream.pushText(edit, done);
 					}
 				}
 
@@ -513,8 +498,4 @@ class ChatEditingMultiDiffSource implements IResolvedMultiDiffSource {
 		private readonly _currentSession: IObservable<IChatEditingSession | undefined>,
 		private readonly _showPreviousChanges: boolean
 	) { }
-}
-
-function isTextEditOperationArray(value: TextEdit[] | ICellTextEditOperation[] | ICellEditOperation[]): value is TextEdit[] {
-	return value.some(e => TextEdit.isTextEdit(e));
 }

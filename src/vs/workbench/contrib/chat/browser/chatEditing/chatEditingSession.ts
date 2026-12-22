@@ -14,7 +14,7 @@ import { Disposable, DisposableStore, dispose } from '../../../../../base/common
 import { ResourceMap } from '../../../../../base/common/map.js';
 import { derived, IObservable, IReader, ITransaction, observableValue, transaction } from '../../../../../base/common/observable.js';
 import { isEqual } from '../../../../../base/common/resources.js';
-import { hasKey, Mutable } from '../../../../../base/common/types.js';
+import { Mutable } from '../../../../../base/common/types.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { IBulkEditService } from '../../../../../editor/browser/services/bulkEditService.js';
 import { Range } from '../../../../../editor/common/core/range.js';
@@ -36,8 +36,6 @@ import { IEditorGroupsService } from '../../../../services/editor/common/editorG
 import { IEditorService } from '../../../../services/editor/common/editorService.js';
 import { MultiDiffEditor } from '../../../multiDiffEditor/browser/multiDiffEditor.js';
 import { MultiDiffEditorInput } from '../../../multiDiffEditor/browser/multiDiffEditorInput.js';
-import { CellUri, ICellEditOperation } from '../../../notebook/common/notebookCommon.js';
-import { INotebookService } from '../../../notebook/common/notebookService.js';
 import { chatEditingSessionIsReady, ChatEditingSessionState, ChatEditKind, getMultiDiffSourceUri, IChatEditingSession, IEditSessionEntryDiff, IModifiedEntryTelemetryInfo, IModifiedFileEntry, ISnapshotEntry, IStreamingEdits, ModifiedFileEntryState } from '../../common/editing/chatEditingService.js';
 import { IChatResponseModel } from '../../common/model/chatModel.js';
 import { IChatProgress, IChatWorkspaceEdit } from '../../common/chatService/chatService.js';
@@ -47,7 +45,6 @@ import { ChatEditingCheckpointTimelineImpl, IChatEditingTimelineFsDelegate } fro
 import { ChatEditingDeletedFileEntry } from './chatEditingDeletedFileEntry.js';
 import { ChatEditingModifiedDocumentEntry } from './chatEditingModifiedDocumentEntry.js';
 import { AbstractChatEditingModifiedFileEntry } from './chatEditingModifiedFileEntry.js';
-import { ChatEditingModifiedNotebookEntry } from './chatEditingModifiedNotebookEntry.js';
 import { FileOperation, FileOperationType, getKeyForChatSessionResource } from './chatEditingOperations.js';
 import { IChatEditingExplanationModelManager, IExplanationDiffInfo, IExplanationGenerationHandle } from './chatEditingExplanationModelManager.js';
 import { ChatEditingSessionStorage, IChatEditingSessionStop, StoredSessionState } from './chatEditingSessionStorage.js';
@@ -113,7 +110,7 @@ class ThrottledSequencer extends Sequencer {
 	}
 }
 
-function createOpeningEditCodeBlock(uri: URI, isNotebook: boolean, undoStopId: string): IChatProgress[] {
+function createOpeningEditCodeBlock(uri: URI, undoStopId: string): IChatProgress[] {
 	return [
 		{
 			kind: 'markdownContent',
@@ -129,21 +126,13 @@ function createOpeningEditCodeBlock(uri: URI, isNotebook: boolean, undoStopId: s
 			kind: 'markdownContent',
 			content: new MarkdownString('\n````\n')
 		},
-		isNotebook
-			? {
-				kind: 'notebookEdit',
-				uri,
-				edits: [],
-				done: false,
-				isExternalEdit: true
-			}
-			: {
-				kind: 'textEdit',
-				uri,
-				edits: [],
-				done: false,
-				isExternalEdit: true
-			},
+		{
+			kind: 'textEdit',
+			uri,
+			edits: [],
+			done: false,
+			isExternalEdit: true
+		},
 	];
 }
 
@@ -214,7 +203,6 @@ export class ChatEditingSession extends Disposable implements IChatEditingSessio
 		@IBulkEditService public readonly _bulkEditService: IBulkEditService,
 		@IEditorGroupsService private readonly _editorGroupsService: IEditorGroupsService,
 		@IEditorService private readonly _editorService: IEditorService,
-		@INotebookService private readonly _notebookService: INotebookService,
 		@IAccessibilitySignalService private readonly _accessibilitySignalService: IAccessibilitySignalService,
 		@ILogService private readonly _logService: ILogService,
 		@IConfigurationService private readonly configurationService: IConfigurationService,
@@ -261,7 +249,7 @@ export class ChatEditingSession extends Disposable implements IChatEditingSessio
 				const entries = this._entriesObs.get();
 				const previousEntry = entries.find(e => isEqual(e.modifiedURI, fromUri));
 				if (previousEntry) {
-					const newEntry = await this._getOrCreateModifiedFileEntry(toUri, NotExistBehavior.Create, previousEntry.telemetryInfo, this._getCurrentTextOrNotebookSnapshot(previousEntry));
+					const newEntry = await this._getOrCreateModifiedFileEntry(toUri, NotExistBehavior.Create, previousEntry.telemetryInfo, this._getCurrentTextSnapshot(previousEntry));
 					previousEntry.dispose();
 					this._entriesObs.set(entries.map(e => e === previousEntry ? newEntry : e), undefined);
 				}
@@ -273,11 +261,7 @@ export class ChatEditingSession extends Disposable implements IChatEditingSessio
 				// /undo indicators. This is good in the case the edits were never initially accepted,
 				// but if the file was already in an accepted state we should not make it modified again.
 				const state = entry.state.get();
-				if (entry instanceof ChatEditingModifiedNotebookEntry) {
-					await entry.restoreModifiedModelFromSnapshot(content);
-				} else {
-					await entry.acceptAgentEdits(uri, [{ range: new Range(1, 1, Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER), text: content }], true, undefined);
-				}
+				await entry.acceptAgentEdits(uri, [{ range: new Range(1, 1, Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER), text: content }], true, undefined);
 
 				if (state !== ModifiedFileEntryState.Modified) {
 					await entry.accept();
@@ -317,7 +301,6 @@ export class ChatEditingSession extends Disposable implements IChatEditingSessio
 	}
 
 	private _getEntry(uri: URI): AbstractChatEditingModifiedFileEntry | undefined {
-		uri = CellUri.parse(uri)?.notebook ?? uri;
 		return this._entriesObs.get().find(e => isEqual(e.modifiedURI, uri));
 	}
 
@@ -326,7 +309,6 @@ export class ChatEditingSession extends Disposable implements IChatEditingSessio
 	}
 
 	public readEntry(uri: URI, reader: IReader | undefined): IModifiedFileEntry | undefined {
-		uri = CellUri.parse(uri)?.notebook ?? uri;
 		return this._entriesObs.read(reader).find(e => isEqual(e.modifiedURI, uri));
 	}
 
@@ -556,20 +538,6 @@ export class ChatEditingSession extends Disposable implements IChatEditingSessio
 					}
 				});
 			},
-			pushNotebookCellText: (cell, edits, isLastEdits) => {
-				sequencer.queue(async () => {
-					if (!this.isDisposed) {
-						await this._acceptEdits(cell, edits, isLastEdits, responseModel);
-					}
-				});
-			},
-			pushNotebook: (edits, isLastEdits) => {
-				sequencer.queue(async () => {
-					if (!this.isDisposed) {
-						await this._acceptEdits(resource, edits, isLastEdits, responseModel);
-					}
-				});
-			},
 			complete: () => {
 				if (didComplete) {
 					return;
@@ -707,8 +675,7 @@ export class ChatEditingSession extends Disposable implements IChatEditingSessio
 					await this._acceptStreamingEditsStart(responseModel, undoStopId, resource);
 				}
 
-				const notebookUri = CellUri.parse(resource)?.notebook || resource;
-				progress.push(...createOpeningEditCodeBlock(resource, this._notebookService.hasSupportedNotebooks(notebookUri), undoStopId));
+				progress.push(...createOpeningEditCodeBlock(resource, undoStopId));
 
 				if (initialContent !== undefined) {
 					if (entry) {
@@ -720,7 +687,7 @@ export class ChatEditingSession extends Disposable implements IChatEditingSessio
 					// Save to disk to ensure disk state is current before external edits
 					await entry?.save();
 					// Take snapshot of current state
-					snapshots.set(resource, entry && this._getCurrentTextOrNotebookSnapshot(entry));
+					snapshots.set(resource, entry && this._getCurrentTextSnapshot(entry));
 				}
 				entry?.startExternalEdit();
 				acquiredLock.complete();
@@ -799,11 +766,11 @@ export class ChatEditingSession extends Disposable implements IChatEditingSessio
 				} else {
 					// Reload from disk to ensure in-memory model is in sync with file system
 					await entry.revertToDisk();
-					afterSnapshot = this._getCurrentTextOrNotebookSnapshot(entry) ?? '';
+					afterSnapshot = this._getCurrentTextSnapshot(entry) ?? '';
 				}
 
 				// Compute edits from the snapshots
-				let edits: (TextEdit | ICellEditOperation)[] = [];
+				let edits: TextEdit[] = [];
 				if (beforeSnapshot === undefined) {
 					this._timeline.recordFileOperation({
 						type: FileOperationType.Create,
@@ -815,19 +782,13 @@ export class ChatEditingSession extends Disposable implements IChatEditingSessio
 					});
 				} else {
 					edits = await entry.computeEditsFromSnapshots(beforeSnapshot, afterSnapshot);
-					this._recordEditOperations(entry, resource, edits, responseModel);
+					this._recordEditOperations(resource, edits, responseModel);
 				}
 
-				progress.push(entry instanceof ChatEditingModifiedNotebookEntry ? {
-					kind: 'notebookEdit',
-					uri: resource,
-					edits: edits as ICellEditOperation[],
-					done: true,
-					isExternalEdit: true
-				} : {
+				progress.push({
 					kind: 'textEdit',
 					uri: resource,
-					edits: edits as TextEdit[],
+					edits,
 					done: true,
 					isExternalEdit: true
 				});
@@ -900,48 +861,18 @@ export class ChatEditingSession extends Disposable implements IChatEditingSessio
 		return this._explanationHandle !== undefined;
 	}
 
-	private _recordEditOperations(entry: AbstractChatEditingModifiedFileEntry, resource: URI, edits: (TextEdit | ICellEditOperation)[], responseModel: IChatResponseModel): void {
-		// Determine if these are text edits or notebook edits
-		const isNotebookEdits = edits.length > 0 && hasKey(edits[0], { cells: true });
-
-		if (isNotebookEdits) {
-			// Record notebook edit operation
-			const notebookEdits = edits as ICellEditOperation[];
-			this._timeline.recordFileOperation({
-				type: FileOperationType.NotebookEdit,
-				uri: resource,
-				requestId: responseModel.requestId,
-				epoch: this._timeline.incrementEpoch(),
-				cellEdits: notebookEdits
-			});
-		} else {
-			let cellIndex: number | undefined;
-			if (entry instanceof ChatEditingModifiedNotebookEntry) {
-				const cellUri = CellUri.parse(resource);
-				if (cellUri) {
-					const i = entry.getIndexOfCellHandle(cellUri.handle);
-					if (i !== -1) {
-						cellIndex = i;
-					}
-				}
-			}
-
-			const textEdits = edits as TextEdit[];
-			this._timeline.recordFileOperation({
-				type: FileOperationType.TextEdit,
-				uri: resource,
-				requestId: responseModel.requestId,
-				epoch: this._timeline.incrementEpoch(),
-				edits: textEdits,
-				cellIndex,
-			});
-		}
+	private _recordEditOperations(resource: URI, edits: TextEdit[], responseModel: IChatResponseModel): void {
+		this._timeline.recordFileOperation({
+			type: FileOperationType.TextEdit,
+			uri: resource,
+			requestId: responseModel.requestId,
+			epoch: this._timeline.incrementEpoch(),
+			edits,
+		});
 	}
 
-	private _getCurrentTextOrNotebookSnapshot(entry: AbstractChatEditingModifiedFileEntry): string {
-		if (entry instanceof ChatEditingModifiedNotebookEntry) {
-			return entry.getCurrentSnapshot();
-		} else if (entry instanceof ChatEditingModifiedDocumentEntry) {
+	private _getCurrentTextSnapshot(entry: AbstractChatEditingModifiedFileEntry): string {
+		if (entry instanceof ChatEditingModifiedDocumentEntry) {
 			return entry.getCurrentContents();
 		} else if (entry instanceof ChatEditingDeletedFileEntry) {
 			return '';
@@ -958,10 +889,9 @@ export class ChatEditingSession extends Disposable implements IChatEditingSessio
 			this._timeline.recordFileBaseline({
 				uri: resource,
 				requestId: responseModel.requestId,
-				content: this._getCurrentTextOrNotebookSnapshot(entry),
+				content: this._getCurrentTextSnapshot(entry),
 				epoch: this._timeline.incrementEpoch(),
 				telemetryInfo: entry.telemetryInfo,
-				notebookViewType: entry instanceof ChatEditingModifiedNotebookEntry ? entry.viewType : undefined,
 			});
 		}
 
@@ -1021,12 +951,12 @@ export class ChatEditingSession extends Disposable implements IChatEditingSessio
 		});
 	}
 
-	private async _acceptEdits(resource: URI, textEdits: (TextEdit | ICellEditOperation)[], isLastEdits: boolean, responseModel: IChatResponseModel): Promise<void> {
+	private async _acceptEdits(resource: URI, textEdits: TextEdit[], isLastEdits: boolean, responseModel: IChatResponseModel): Promise<void> {
 		const entry = await this._getOrCreateModifiedFileEntry(resource, NotExistBehavior.Create, this._getTelemetryInfoForModel(responseModel));
 
 		// Record edit operations in the timeline if there are actual edits
 		if (textEdits.length > 0) {
-			this._recordEditOperations(entry, resource, textEdits, responseModel);
+			this._recordEditOperations(resource, textEdits, responseModel);
 		}
 
 		await entry.acceptAgentEdits(resource, textEdits, isLastEdits, responseModel);
@@ -1104,7 +1034,6 @@ export class ChatEditingSession extends Disposable implements IChatEditingSessio
 	private async _getOrCreateModifiedFileEntry(resource: URI, ifNotExists: NotExistBehavior, telemetryInfo: IModifiedEntryTelemetryInfo, initialContent?: string): Promise<AbstractChatEditingModifiedFileEntry | undefined>;
 	private async _getOrCreateModifiedFileEntry(resource: URI, ifNotExists: NotExistBehavior, telemetryInfo: IModifiedEntryTelemetryInfo, _initialContent?: string): Promise<AbstractChatEditingModifiedFileEntry | undefined> {
 
-		resource = CellUri.parse(resource)?.notebook ?? resource;
 
 		const existingEntry = this._entriesObs.get().find(e => isEqual(e.modifiedURI, resource));
 		if (existingEntry) {
@@ -1189,14 +1118,9 @@ export class ChatEditingSession extends Disposable implements IChatEditingSessio
 				this._timeline.recordFileOperation(operation);
 			},
 		};
-		const notebookUri = CellUri.parse(resource)?.notebook || resource;
 		const doCreate = async (chatKind: ChatEditKind) => {
-			if (this._notebookService.hasSupportedNotebooks(notebookUri)) {
-				return await ChatEditingModifiedNotebookEntry.create(notebookUri, multiDiffEntryDelegate, telemetryInfo, chatKind, initialContent, this._instantiationService);
-			} else {
-				const ref = await this._textModelService.createModelReference(resource);
-				return this._instantiationService.createInstance(ChatEditingModifiedDocumentEntry, ref, multiDiffEntryDelegate, telemetryInfo, chatKind, initialContent);
-			}
+			const ref = await this._textModelService.createModelReference(resource);
+			return this._instantiationService.createInstance(ChatEditingModifiedDocumentEntry, ref, multiDiffEntryDelegate, telemetryInfo, chatKind, initialContent);
 		};
 
 		try {
@@ -1222,11 +1146,7 @@ export class ChatEditingSession extends Disposable implements IChatEditingSessio
 				telemetryInfo,
 			});
 
-			if (this._notebookService.hasSupportedNotebooks(notebookUri)) {
-				return await ChatEditingModifiedNotebookEntry.create(resource, multiDiffEntryDelegate, telemetryInfo, ChatEditKind.Created, initialContent, this._instantiationService);
-			} else {
-				return await doCreate(ChatEditKind.Created);
-			}
+			return await doCreate(ChatEditKind.Created);
 		}
 	}
 

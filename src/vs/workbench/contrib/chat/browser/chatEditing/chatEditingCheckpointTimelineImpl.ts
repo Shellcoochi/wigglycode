@@ -13,7 +13,7 @@ import { mapsStrictEqualIgnoreOrder, ResourceMap, ResourceSet } from '../../../.
 import { equals as objectsEqual } from '../../../../../base/common/objects.js';
 import { constObservable, derived, derivedOpts, IObservable, IReader, ITransaction, ObservablePromise, observableSignalFromEvent, observableValue, observableValueOpts, transaction } from '../../../../../base/common/observable.js';
 import { isEqual } from '../../../../../base/common/resources.js';
-import { isDefined, Mutable } from '../../../../../base/common/types.js';
+import { isDefined } from '../../../../../base/common/types.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { generateUuid } from '../../../../../base/common/uuid.js';
 import { Range } from '../../../../../editor/common/core/range.js';
@@ -22,21 +22,15 @@ import { DefaultEndOfLine, EndOfLinePreference, ITextModel, ValidAnnotatedEditOp
 import { createTextBuffer } from '../../../../../editor/common/model/textModel.js';
 import { IEditorWorkerService } from '../../../../../editor/common/services/editorWorker.js';
 import { ITextModelService } from '../../../../../editor/common/services/resolverService.js';
-import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
-import { CellEditType, CellUri, INotebookTextModel } from '../../../notebook/common/notebookCommon.js';
-import { INotebookEditorModelResolverService } from '../../../notebook/common/notebookEditorModelResolverService.js';
-import { INotebookService } from '../../../notebook/common/notebookService.js';
 import { emptySessionEntryDiff, IEditSessionDiffStats, IEditSessionEntryDiff, IModifiedEntryTelemetryInfo } from '../../common/editing/chatEditingService.js';
 import { IChatRequestDisablement } from '../../common/model/chatModel.js';
 import { IChatEditingCheckpointTimeline } from './chatEditingCheckpointTimeline.js';
-import { FileOperation, FileOperationType, IChatEditingTimelineState, ICheckpoint, IFileBaseline, IReconstructedFileExistsState, IReconstructedFileNotExistsState, IReconstructedFileState } from './chatEditingOperations.js';
+import { FileOperation, FileOperationType, IChatEditingTimelineState, ICheckpoint, IFileBaseline, IReconstructedFileState } from './chatEditingOperations.js';
 import { ChatEditingSnapshotTextModelContentProvider } from './chatEditingTextModelContentProviders.js';
-import { createSnapshot as createNotebookSnapshot, restoreSnapshot as restoreNotebookSnapshot } from './notebook/chatEditingModifiedNotebookSnapshot.js';
 
 const START_REQUEST_EPOCH = '$$start';
 const STOP_ID_EPOCH_PREFIX = '__epoch_';
 
-type IReconstructedFileStateWithNotebook = IReconstructedFileNotExistsState | (Mutable<IReconstructedFileExistsState> & { notebook?: INotebookTextModel });
 
 /**
  * A filesystem delegate used by the checkpointing timeline such that
@@ -202,11 +196,8 @@ export class ChatEditingCheckpointTimelineImpl implements IChatEditingCheckpoint
 	constructor(
 		private readonly chatSessionResource: URI,
 		private readonly _delegate: IChatEditingTimelineFsDelegate,
-		@INotebookEditorModelResolverService private readonly _notebookEditorModelResolverService: INotebookEditorModelResolverService,
-		@INotebookService private readonly _notebookService: INotebookService,
 		@ITextModelService private readonly _textModelService: ITextModelService,
 		@IEditorWorkerService private readonly _editorWorkerService: IEditorWorkerService,
-		@IConfigurationService private readonly _configurationService: IConfigurationService
 	) {
 		this.createCheckpoint(undefined, undefined, 'Initial State', 'Starting point before any edits');
 	}
@@ -520,7 +511,6 @@ export class ChatEditingCheckpointTimelineImpl implements IChatEditingCheckpoint
 					content: replayed.exists ? replayed.content : '',
 					requestId: operation.requestId,
 					telemetryInfo: prev.telemetryInfo,
-					notebookViewType: replayed.exists ? replayed.notebookViewType : undefined,
 				};
 			}
 
@@ -541,116 +531,38 @@ export class ChatEditingCheckpointTimelineImpl implements IChatEditingCheckpoint
 
 	private _getFileOperationsInRange(uri: URI, fromEpoch: number, toEpoch: number): readonly FileOperation[] {
 		return this._operations.get().filter(op => {
-			const cellUri = CellUri.parse(op.uri);
 			return op.epoch >= fromEpoch &&
 				op.epoch < toEpoch &&
-				(isEqual(op.uri, uri) || (cellUri && isEqual(cellUri.notebook, uri)));
+				isEqual(op.uri, uri);
 		}).sort((a, b) => a.epoch - b.epoch);
 	}
 
 	private async _replayOperations(baseline: IFileBaseline, operations: readonly FileOperation[]): Promise<IReconstructedFileState> {
-		let currentState: IReconstructedFileStateWithNotebook = {
+		let currentState: IReconstructedFileState = {
 			exists: true,
 			content: baseline.content,
 			uri: baseline.uri,
 			telemetryInfo: baseline.telemetryInfo,
 		};
-
-		if (baseline.notebookViewType) {
-			currentState.notebook = await this._notebookEditorModelResolverService.createUntitledNotebookTextModel(baseline.notebookViewType);
-			if (baseline.content) {
-				restoreNotebookSnapshot(currentState.notebook, baseline.content);
-			}
-		}
-
 		for (const operation of operations) {
-			currentState = await this._applyOperationToState(currentState, operation, baseline.telemetryInfo);
+			currentState = this._applyOperationToState(currentState, operation, baseline.telemetryInfo);
 		}
-
-		if (currentState.exists && currentState.notebook) {
-			const info = await this._notebookService.withNotebookDataProvider(currentState.notebook.viewType);
-			currentState.content = createNotebookSnapshot(currentState.notebook, info.serializer.options, this._configurationService);
-			currentState.notebook.dispose();
-		}
-
 		return currentState;
 	}
 
-	private async _applyOperationToState(state: IReconstructedFileStateWithNotebook, operation: FileOperation, telemetryInfo: IModifiedEntryTelemetryInfo): Promise<IReconstructedFileStateWithNotebook> {
+	private _applyOperationToState(state: IReconstructedFileState, operation: FileOperation, telemetryInfo: IModifiedEntryTelemetryInfo): IReconstructedFileState {
 		switch (operation.type) {
-			case FileOperationType.Create: {
-				if (state.exists && state.notebook) {
-					state.notebook.dispose();
-				}
-
-				let notebook: INotebookTextModel | undefined;
-				if (operation.notebookViewType) {
-					notebook = await this._notebookEditorModelResolverService.createUntitledNotebookTextModel(operation.notebookViewType);
-					if (operation.initialContent) {
-						restoreNotebookSnapshot(notebook, operation.initialContent);
-					}
-				}
-
-				return {
-					exists: true,
-					content: operation.initialContent,
-					uri: operation.uri,
-					telemetryInfo,
-					notebookViewType: operation.notebookViewType,
-					notebook,
-				};
-			}
-
+			case FileOperationType.Create:
+				return { exists: true, content: operation.initialContent, uri: operation.uri, telemetryInfo };
 			case FileOperationType.Delete:
-				if (state.exists && state.notebook) {
-					state.notebook.dispose();
-				}
-
-				return {
-					exists: false,
-					uri: operation.uri
-				};
-
+				return { exists: false, uri: operation.uri };
 			case FileOperationType.Rename:
-				return {
-					...state,
-					uri: operation.newUri
-				};
-
-			case FileOperationType.TextEdit: {
+				return { ...state, uri: operation.newUri };
+			case FileOperationType.TextEdit:
 				if (!state.exists) {
 					throw new Error('Cannot apply text edits to non-existent file');
 				}
-
-				const nbCell = operation.cellIndex !== undefined && state.notebook?.cells.at(operation.cellIndex);
-				if (nbCell) {
-					const newContent = this._applyTextEditsToContent(nbCell.getValue(), operation.edits);
-					state.notebook!.applyEdits([{
-						editType: CellEditType.Replace,
-						index: operation.cellIndex,
-						count: 1,
-						cells: [{ cellKind: nbCell.cellKind, language: nbCell.language, mime: nbCell.language, source: newContent, outputs: nbCell.outputs }]
-					}], true, undefined, () => undefined, undefined);
-					return state;
-				}
-
-				// Apply text edits using a temporary text model
-				return {
-					...state,
-					content: this._applyTextEditsToContent(state.content, operation.edits)
-				};
-			}
-			case FileOperationType.NotebookEdit:
-				if (!state.exists) {
-					throw new Error('Cannot apply notebook edits to non-existent file');
-				}
-				if (!state.notebook) {
-					throw new Error('Cannot apply notebook edits to non-notebook file');
-				}
-
-				state.notebook.applyEdits(operation.cellEdits.slice(), true, undefined, () => undefined, undefined);
-				return state;
-
+				return { ...state, content: this._applyTextEditsToContent(state.content, operation.edits) };
 			default:
 				assertNever(operation);
 		}
@@ -709,10 +621,9 @@ export class ChatEditingCheckpointTimelineImpl implements IChatEditingCheckpoint
 				}
 				break;
 
-			// Text and notebook edits don't affect file system structure
+			// Text edits do not affect file system structure
 			case FileOperationType.TextEdit:
-			case FileOperationType.NotebookEdit:
-				urisToRestore.add(CellUri.parse(operation.uri)?.notebook ?? operation.uri);
+				urisToRestore.add(operation.uri);
 				break;
 
 			default:

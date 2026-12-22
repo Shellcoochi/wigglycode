@@ -6,7 +6,6 @@
 import { StringSHA1 } from '../../../../../base/common/hash.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { TextEdit } from '../../../../../editor/common/languages.js';
-import { ICellEditOperation } from '../../../notebook/common/notebookCommon.js';
 import { IModifiedEntryTelemetryInfo } from '../../common/editing/chatEditingService.js';
 import { LocalChatSessionUri } from '../../common/model/chatUri.js';
 
@@ -15,7 +14,6 @@ export enum FileOperationType {
 	Delete = 'delete',
 	Rename = 'rename',
 	TextEdit = 'textEdit',
-	NotebookEdit = 'notebookEdit'
 }
 
 /**
@@ -34,7 +32,6 @@ export interface IFileOperation {
 export interface IFileCreateOperation extends IFileOperation {
 	readonly type: FileOperationType.Create;
 	readonly initialContent: string;
-	readonly notebookViewType?: string;
 	readonly telemetryInfo: IModifiedEntryTelemetryInfo;
 }
 
@@ -61,25 +58,13 @@ export interface IFileRenameOperation extends IFileOperation {
 export interface ITextEditOperation extends IFileOperation {
 	readonly type: FileOperationType.TextEdit;
 	readonly edits: readonly TextEdit[];
-	/**
-	 * For cell URIs, the cell index that was edited. Needed because the original
-	 * edit URI only contains the `handle` which is not portable between notebooks.
-	 */
-	readonly cellIndex?: number;
-}
 
-/**
- * Operation representing notebook cell edits applied to a notebook
- */
-export interface INotebookEditOperation extends IFileOperation {
-	readonly type: FileOperationType.NotebookEdit;
-	readonly cellEdits: readonly ICellEditOperation[];
 }
 
 /**
  * Union type of all possible file operations
  */
-export type FileOperation = IFileCreateOperation | IFileDeleteOperation | IFileRenameOperation | ITextEditOperation | INotebookEditOperation;
+export type FileOperation = IFileCreateOperation | IFileDeleteOperation | IFileRenameOperation | ITextEditOperation;
 
 /**
  * File baseline represents the initial state of a file when first edited in a request
@@ -90,7 +75,6 @@ export interface IFileBaseline {
 	readonly content: string;
 	readonly epoch: number;
 	readonly telemetryInfo: IModifiedEntryTelemetryInfo;
-	readonly notebookViewType?: string;
 }
 
 export interface IReconstructedFileExistsState {
@@ -98,7 +82,6 @@ export interface IReconstructedFileExistsState {
 	readonly content: string;
 	readonly uri: URI;
 	readonly telemetryInfo: IModifiedEntryTelemetryInfo;
-	readonly notebookViewType?: string;
 }
 
 export interface IReconstructedFileNotExistsState {

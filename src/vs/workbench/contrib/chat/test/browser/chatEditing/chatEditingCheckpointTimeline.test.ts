@@ -11,10 +11,8 @@ import { URI } from '../../../../../../base/common/uri.js';
 import { upcastPartial } from '../../../../../../base/test/common/mock.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../../base/test/common/utils.js';
 import { Range } from '../../../../../../editor/common/core/range.js';
-import { SyncDescriptor } from '../../../../../../platform/instantiation/common/descriptors.js';
 import { ServiceCollection } from '../../../../../../platform/instantiation/common/serviceCollection.js';
 import { workbenchInstantiationService } from '../../../../../test/browser/workbenchTestServices.js';
-import { INotebookService } from '../../../../notebook/common/notebookService.js';
 import { ChatEditingCheckpointTimelineImpl, IChatEditingTimelineFsDelegate } from '../../../browser/chatEditing/chatEditingCheckpointTimelineImpl.js';
 import { FileOperation, FileOperationType } from '../../../browser/chatEditing/chatEditingOperations.js';
 import { IModifiedEntryTelemetryInfo } from '../../../common/editing/chatEditingService.js';
@@ -102,7 +100,6 @@ suite('ChatEditingCheckpointTimeline', function () {
 		};
 
 		const collection = new ServiceCollection();
-		collection.set(INotebookService, new SyncDescriptor(TestNotebookService));
 		const insta = store.add(workbenchInstantiationService(undefined, store).createChild(collection));
 
 		timeline = insta.createInstance(ChatEditingCheckpointTimelineImpl, URI.parse('chat://test-session'), fileDelegate);
@@ -502,7 +499,6 @@ suite('ChatEditingCheckpointTimeline', function () {
 
 		// Create new timeline and restore
 		const collection = new ServiceCollection();
-		collection.set(INotebookService, new SyncDescriptor(TestNotebookService));
 		const insta = store.add(workbenchInstantiationService(undefined, store).createChild(collection));
 
 		const newTimeline = insta.createInstance(
@@ -1297,9 +1293,3 @@ suite('ChatEditingCheckpointTimeline', function () {
 		assert.strictEqual(timeline.canRedo.get(), false);
 	});
 });
-
-// Mock notebook service for tests that don't need notebook functionality
-class TestNotebookService {
-	getNotebookTextModel() { return undefined; }
-	hasSupportedNotebooks() { return false; }
-}
