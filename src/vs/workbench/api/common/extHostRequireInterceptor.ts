@@ -8,9 +8,8 @@ import { URI } from '../../../base/common/uri.js';
 import { MainThreadTelemetryShape, MainContext } from './extHost.protocol.js';
 import { ExtHostConfigProvider, IExtHostConfiguration } from './extHostConfiguration.js';
 import { nullExtensionDescription } from '../../services/extensions/common/extensions.js';
-import * as vscode from 'vscode';
 import { ExtensionIdentifierMap } from '../../../platform/extensions/common/extensions.js';
-import { IExtensionApiFactory, IExtensionRegistries } from './extHost.api.impl.js';
+import { IExtensionApiFactory, IExtensionRegistries, WorkbenchExtensionApi } from './extHost.api.impl.js';
 import { IExtHostRpcService } from './extHostRpcService.js';
 import { IExtHostInitDataService } from './extHostInitDataService.js';
 import { IInstantiationService } from '../../../platform/instantiation/common/instantiation.js';
@@ -148,8 +147,8 @@ class NodeModuleAliasingModuleFactory implements IAlternativeModuleProvider {
 class VSCodeNodeModuleFactory implements INodeModuleFactory {
 	public readonly nodeModuleName = 'vscode';
 
-	private readonly _extApiImpl = new ExtensionIdentifierMap<typeof vscode>();
-	private _defaultApiImpl?: typeof vscode;
+	private readonly _extApiImpl = new ExtensionIdentifierMap<WorkbenchExtensionApi>();
+	private _defaultApiImpl?: WorkbenchExtensionApi;
 
 	constructor(
 		private readonly _apiFactory: IExtensionApiFactory,
