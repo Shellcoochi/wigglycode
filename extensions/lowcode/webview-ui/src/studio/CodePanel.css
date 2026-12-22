@@ -1,0 +1,24 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+.material-icon.git-branch { mask-image: url("lucide-static/icons/git-branch.svg"); }
+.material-icon.terminal { mask-image: url("lucide-static/icons/terminal.svg"); }
+
+.studio dialog:has(.code-panel) { width: min(1100px, 94vw); }
+.studio .modal-content:has(.code-panel) { padding: 0; }
+.studio .code-panel { display: flex; flex-direction: column; height: min(700px, 67vh); min-height: 0; }
+.studio .code-panel :is(.code-tabs, .code-path, .error) { padding: 8px 18px; border-bottom: 1px solid var(--line); }
+.studio .code-panel .code-path { background: var(--surface); }
+.studio .code-panel select { min-width: 0; flex: 1; max-width: calc(100% - 55px); }
+.studio .code-panel .code-tabs [aria-pressed="true"] { color: var(--link); background: var(--tint); }
+.studio .code-editor, .studio pre.code-diff { flex: 1; min-height: 0; overflow: auto; }
+.studio .code-editor .cm-editor { height: 100%; outline: none; }
+.studio .code-editor .cm-scroller { font: 13px/1.65 var(--studio-editor-font-family); }
+.studio .code-editor .cm-content { outline: none; }
+.studio .code-editor .cm-gutters { color: var(--quiet); background: var(--surface); border-color: var(--line); }
+.studio .code-editor .cm-activeLine, .studio .code-editor .cm-activeLineGutter { background: var(--tint); }
+.studio pre.code-diff { padding: 12px 18px; margin: 0; line-height: 1.7; }
+.studio .code-diff .added { color: var(--studio-gitDecoration-addedResourceForeground); background: #e9f9f1; }
+.studio .code-diff .removed { color: var(--studio-gitDecoration-deletedResourceForeground); background: #fff1f3; }
