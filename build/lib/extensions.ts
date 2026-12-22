@@ -319,7 +319,6 @@ const excludedExtensions = [
 	'copilot',
 	'vscode-api-tests',
 	'vscode-colorize-tests',
-	'vscode-colorize-perf-tests',
 	'vscode-test-resolver',
 	'ms-vscode.node-debug',
 	'ms-vscode.node-debug2',

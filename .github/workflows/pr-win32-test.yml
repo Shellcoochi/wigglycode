@@ -168,7 +168,6 @@ jobs:
             compile-extension:typescript-language-features `
             compile-extension:vscode-api-tests `
             compile-extension:vscode-colorize-tests `
-            compile-extension:vscode-colorize-perf-tests `
             compile-extension:vscode-test-resolver `
           }
 
