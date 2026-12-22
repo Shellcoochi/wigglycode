@@ -18,7 +18,6 @@ import { SideBySideEditorInput } from '../../common/editor/sideBySideEditorInput
 import { AbstractTextResourceEditorInput } from '../../common/editor/textResourceEditorInput.js';
 import { ChatEditorInput } from '../../contrib/chat/browser/widgetHosts/editor/chatEditorInput.js';
 import { CustomEditorInput } from '../../contrib/customEditor/browser/customEditorInput.js';
-import { InteractiveEditorInput } from '../../contrib/interactive/browser/interactiveEditorInput.js';
 import { MergeEditorInput } from '../../contrib/mergeEditor/browser/mergeEditorInput.js';
 import { MultiDiffEditorInput } from '../../contrib/multiDiffEditor/browser/multiDiffEditorInput.js';
 import { NotebookEditorInput } from '../../contrib/notebook/common/notebookEditorInput.js';
@@ -190,13 +189,6 @@ export class MainThreadEditorTabs implements MainThreadEditorTabsShape {
 			}
 		}
 
-		if (editor instanceof InteractiveEditorInput) {
-			return {
-				kind: TabInputKind.InteractiveEditorInput,
-				uri: editor.resource,
-				inputBoxUri: editor.inputResource
-			};
-		}
 
 		if (editor instanceof ChatEditorInput) {
 			return {
