@@ -39,7 +39,7 @@ export function TablePicker({ app, table, select }: Pick<Editor, 'app'> & Select
 }
 
 /** A native dialog blocks all background edits while a draft or AI proposal awaits confirmation. */
-export function Dialog({ title, children, confirm, onConfirm, close, cancel = '取消', disabled, danger }: {
+export function Dialog({ title, children, confirm, onConfirm, close, cancel = '取消', disabled, danger, extraAction }: {
 	title: string;
 	children: ReactNode;
 	confirm: string;
@@ -48,6 +48,7 @@ export function Dialog({ title, children, confirm, onConfirm, close, cancel = '�
 	cancel?: string;
 	disabled?: boolean;
 	danger?: boolean;
+	extraAction?: ReactNode;
 }) {
 	const dialog = useRef<HTMLDialogElement>(null);
 	const [error, setError] = useState('');
@@ -71,6 +72,7 @@ export function Dialog({ title, children, confirm, onConfirm, close, cancel = '�
 			{error && <p role="alert" className="issue">{error}</p>}
 			<footer className="row">
 				<Button type="button" size="sm" variant="secondary" onClick={close}>{cancel}</Button>
+				{extraAction}
 				<Button type="submit" size="sm" variant={danger ? 'destructive' : 'default'} disabled={disabled}>{confirm}</Button>
 			</footer>
 		</form>

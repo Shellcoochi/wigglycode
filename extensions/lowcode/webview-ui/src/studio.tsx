@@ -7,11 +7,13 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { customerApp, validateApplication, type Application } from '../../src/application';
 import { Input } from './components/ui/input';
+import { InstructionDialog, ProposalPreview, type AIState, type Proposal } from './studio/AI';
 import { Pages, Services } from './studio/Bindings';
 import { Model } from './studio/Model';
 import { ActionButton, Dialog, Icon, type Action, type Editor } from './studio/controls';
 import './styles.css';
 import './studio/studio.css';
+import './studio/ai.css';
 
 interface DocumentState {
 	app: Application;
@@ -21,10 +23,6 @@ interface DocumentState {
 interface Draft {
 	app: Application;
 	base: Application;
-}
-
-interface Proposal extends DocumentState {
-	summary: string[];
 }
 
 interface Status {
@@ -100,23 +98,6 @@ function Delivery({ send, app, history }: Pick<Editor, 'send' | 'app'> & { histo
 	</section>;
 }
 
-function ProposalPreview({ proposal, respond }: { proposal: Proposal; respond: (apply: boolean) => void }) {
-	const { app, summary } = proposal;
-	return <Dialog title={'AI 变更预览 · ' + app.name} confirm="应用更改" close={() => respond(false)} onConfirm={() => respond(true)}>
-		<h3>修改计划</h3>
-		<ol>{summary.map((line, index) => <li key={index}>{line}</li>)}</ol>
-		<h3>应用后的数据模型</h3>
-		{app.tables.map(table => <aside key={table.id}>
-			<h3>{table.name}<code>{table.id}</code></h3>
-			<p>{table.fields.map(field => field.label).join('、')}</p>
-		</aside>)}
-		<h3>页面与服务</h3>
-		<p>{app.pages.map(page => page.title).join('、')}</p>
-		{app.rules.map(rule => <p key={rule.id}>{rule.id} · {rule.message}</p>)}
-		<details><summary>查看完整设计</summary><pre>{JSON.stringify(app, null, 2)}</pre></details>
-	</Dialog>;
-}
-
 interface Workspace extends DocumentState {
 	history: Application[];
 	index: number;
@@ -135,9 +116,11 @@ function Studio() {
 	const [name, rename] = useState<string>();
 	const [history, log] = useState<Status[]>([]);
 	const [details, showDetails] = useState(false);
-	const [ai, setAI] = useState(false);
+	const [ai, setAI] = useState<AIState>();
+	const [instruction, setInstruction] = useState('');
+	const cancelling = useRef(false);
 	const status = history[0];
-	const busy = status?.kind === 'busy' && !proposal;
+	const busy = ai?.phase === 'applying' || status?.kind === 'busy' && !proposal;
 	const latest = useRef(state);
 	const persisted = useRef<Draft | undefined>(undefined);
 
@@ -163,6 +146,10 @@ function Studio() {
 					const current = latest.current;
 					const incoming = data.payload;
 					setProposal(undefined);
+					if (incoming.accepted) {
+						setAI(undefined);
+						setInstruction('');
+					}
 					if (!current) {
 						persisted.current = incoming.draft;
 					}
@@ -184,15 +171,32 @@ function Studio() {
 				}
 				case 'status':
 					log(items => [data.payload, ...items].slice(0, 50));
-					if (data.payload.kind !== 'busy') {
-						setAI(false);
+					if (data.payload.kind === 'busy') {
+						setAI(current => current && { ...current, message: data.payload.message });
+					} else {
+						setAI(current => {
+							if (!current || current.phase === 'cancelling') { return undefined; }
+							if (data.payload.kind === 'error') {
+								return { phase: 'editing', error: data.payload.message };
+							}
+							return current.phase === 'editing' ? current : undefined;
+						});
 						if (data.payload.kind === 'error') { setProposal(undefined); }
 					}
 					break;
-				case 'proposal':
-					setAI(false);
+				case 'proposal': {
+					// A cancellation may cross the final response in flight. Never show or
+					// apply work for a cancelled request or a replaced document.
+					const { version, proposalId } = data.payload;
+					if (cancelling.current || version !== latest.current?.version) {
+						vscode.postMessage({ command: 'cancelProposal', payload: { version, proposalId } });
+						break;
+					}
+					setAI(undefined);
 					setProposal(data.payload);
+					log(items => [{ kind: 'ok' as const, message: '方案已生成，请确认修改' }, ...items].slice(0, 50));
 					break;
+				}
 			}
 		}
 		window.addEventListener('message', receive);
@@ -201,7 +205,10 @@ function Studio() {
 	}, []);
 
 	function send(command: Action, data?: Record<string, string>) {
-		if (command === 'ai') { setAI(true); }
+		if (command === 'ai') {
+			setAI({ phase: 'editing' });
+			return;
+		}
 		if (command === 'undo' || command === 'redo') {
 			if (!state) { return; }
 			const index = state.index + (command === 'undo' ? -1 : 1);
@@ -244,8 +251,14 @@ function Studio() {
 	};
 	const editor = { app, send, update };
 	const currentTab = !table && (tab === 1 || tab === 2) ? 0 : tab;
-	const respond = (apply: boolean) => {
-		vscode.postMessage({ command: apply ? 'applyProposal' : 'cancelProposal', payload: { version: proposal!.version } });
+	const respond = (run?: boolean) => {
+		const { version, proposalId } = proposal!;
+		if (run === undefined) {
+			vscode.postMessage({ command: 'cancelProposal', payload: { version, proposalId } });
+		} else {
+			setAI({ phase: 'applying' });
+			vscode.postMessage({ command: 'applyProposal', payload: { version, proposalId, run } });
+		}
 		setProposal(undefined);
 	};
 
@@ -286,14 +299,28 @@ function Studio() {
 				{status.url && <ActionButton icon="open-preview" variant="ghost" onClick={() => send('openUrl', { url: status.url! })}>{status.url}</ActionButton>}
 				{status.details && <ActionButton icon="list-ordered" variant="ghost" onClick={() => showDetails(true)}>查看详情</ActionButton>}
 			</> : <small>{app.tables.length} 张表 · {app.rules.length} 条规则 · {app.pages.length} 个页面</small>}
-			<span className="grow" />{ai && <ActionButton icon="close" onClick={() => send('cancel')}>取消 AI</ActionButton>}
+			<span className="grow" />
 			<small>文档 v{state.version}</small>
 		</footer>
 		{name !== undefined && <Dialog title="修改应用名称" confirm="确定" close={() => rename(undefined)} onConfirm={() => {
 			update({ ...app, name });
 			rename(undefined);
 		}}><label>应用名称<Input required value={name} onChange={e => rename(e.target.value)} /></label></Dialog>}
-		{proposal && <ProposalPreview proposal={proposal} respond={respond} />}
+		{ai && ai.phase !== 'applying' && <InstructionDialog app={app} instruction={instruction} state={ai}
+			edit={setInstruction} configure={() => send('configureAI')} submit={() => {
+				cancelling.current = false;
+				setAI({ phase: 'generating' });
+				vscode.postMessage({ command: 'ai', payload: { app, version: state.version, instruction: instruction.trim() } });
+			}} close={() => {
+				if (ai.phase === 'editing') {
+					setAI(undefined);
+				} else if (ai.phase === 'generating') {
+					cancelling.current = true;
+					setAI({ phase: 'cancelling' });
+					send('cancel');
+				}
+			}} />}
+		{proposal && <ProposalPreview current={app} proposal={proposal} cancel={() => respond()} apply={respond} />}
 		{details && <Dialog title={status.message} confirm="关闭" cancel="查看记录" close={() => { showDetails(false); setTab(3); }} onConfirm={() => showDetails(false)}>
 			<pre>{status.details}</pre>
 		</Dialog>}

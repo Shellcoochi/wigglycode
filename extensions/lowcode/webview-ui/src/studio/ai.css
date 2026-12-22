@@ -1,0 +1,44 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+.material-icon.info { mask-image: url("@vscode/codicons/src/icons/info.svg"); }
+
+.studio dialog:has(.ai-instruction) { width: min(560px, 94vw); }
+.studio .ai-context strong { overflow-wrap: anywhere; }
+.studio .ai-context > .material-icon, .studio .ai-preview .info { color: var(--link); }
+.studio .ai-instruction textarea {
+	font-family: var(--vscode-font-family);
+	padding: 12px;
+	line-height: 1.65;
+	min-height: 100px;
+	max-height: 45vh;
+}
+.studio .ai-instruction textarea:read-only { color: var(--quiet); }
+.studio dialog:has(.ai-preview) { width: min(650px, 94vw); }
+.studio .ai-preview { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
+.studio .ai-preview ul { display: grid; gap: 4px; }
+.studio .ai-preview li { overflow-wrap: anywhere; }
+.studio .ai-preview ul li { display: flex; align-items: start; gap: 8px; }
+.studio .ai-preview .material-icon { margin-top: 2px; }
+.studio .ai-preview .check { color: var(--vscode-testing-iconPassed, var(--link)); }
+.studio .ai-preview details { padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+.studio .ai-preview ol { margin-top: 8px; color: var(--quiet); }
+.studio .ai-preview section { border: 1px solid var(--line); border-radius: 5px; overflow: hidden; }
+.studio .ai-preview section h3 { background: var(--surface); padding: 8px 12px; }
+.studio .ai-preview h3 small { font-weight: 500; color: var(--link); flex: none; }
+.studio .ai-preview dl > div {
+	display: grid;
+	grid-template-columns: minmax(70px, 24%) 1fr;
+	border-top: 1px solid var(--line);
+	padding: 6px 12px;
+	gap: 8px;
+	overflow-wrap: anywhere;
+}
+.studio .ai-preview dt { color: var(--quiet); }
+.studio .ai-preview :is(ins, del) { display: block; text-decoration: none; padding-left: 20px; position: relative; }
+.studio .ai-preview :is(ins, del)::before { position: absolute; left: 0; font-weight: 600; }
+.studio .ai-preview del { color: var(--quiet); }
+.studio .ai-preview del::before { content: "−"; color: var(--vscode-gitDecoration-deletedResourceForeground, var(--quiet)); }
+.studio .ai-preview ins::before { content: "+"; color: var(--vscode-gitDecoration-addedResourceForeground, var(--link)); }

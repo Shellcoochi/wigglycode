@@ -8,7 +8,7 @@ import { defaultPage, referencesFor, renameField, type Application, type Field, 
 import { Input } from '../components/ui/input';
 import { ActionButton, Dialog, Icon, TablePicker, nextId, type Editor } from './controls';
 
-const types: Record<Field['type'], string> = {
+export const types: Record<Field['type'], string> = {
 	text: '文本', number: '数字', datetime: '日期时间', boolean: '布尔值', reference: '关联表'
 };
 

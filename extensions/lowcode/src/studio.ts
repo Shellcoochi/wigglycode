@@ -28,6 +28,9 @@ interface Payload {
 	app: Application;
 	base: Application;
 	version: number;
+	instruction: string;
+	proposalId: string;
+	run: boolean;
 	tableId?: string;
 	url?: string;
 }
@@ -74,7 +77,7 @@ async function exportFile(root: vscode.Uri, extension: string, content: Uint8Arr
 export class Studio {
 	private busy = false;
 	private saving = false;
-	private pending?: { project: Project; design: Design; version: number };
+	private pending?: { project: Project; design: Design; version: number; proposalId: string };
 	private request?: vscode.CancellationTokenSource;
 	private readonly urls = new Set<string>();
 	private readonly remote: RemoteDelivery;
@@ -100,6 +103,9 @@ export class Studio {
 				this.pending = undefined;
 				this.sync();
 			}
+		});
+		panel.onDidChangeViewState(() => {
+			if (!panel.visible) { this.request?.cancel(); }
 		});
 		panel.onDidDispose(() => {
 			messages.dispose();
@@ -195,15 +201,26 @@ export class Studio {
 			case 'configureAI':
 				await this.services.ai.configure();
 				return;
+			case 'ai':
+				return this.propose(payload);
 			case 'cancelProposal':
-				this.pending = undefined;
-				return this.status('ok', '已放弃本次修改');
 			case 'applyProposal': {
 				const pending = this.pending;
+				// Successive requests can target the same document revision. Confirm the exact preview that was shown.
+				if (!pending || pending.proposalId !== payload.proposalId || pending.version !== payload.version) {
+					throw new Error('预览已过期，请重新生成');
+				}
 				this.pending = undefined;
-				if (!pending || pending.version !== payload.version) { throw new Error('预览已过期，请重新生成'); }
+				if (command === 'cancelProposal') { return this.status('ok', '已放弃本次修改'); }
+				if (!this.panel.active) { throw new vscode.CancellationError(); }
 				await this.save(pending.project, pending.design);
-				return this.status('ok', '已应用设计，可撤销本次修改');
+				if (payload.run !== true) { return this.status('ok', '已应用设计，可撤销本次修改'); }
+				try {
+					return await this.build('run', pending.project, pending.design);
+				} catch (error) {
+					if (error instanceof vscode.CancellationError) { return this.status('ok', '已应用设计，已取消运行'); }
+					throw new Error('已应用设计，运行失败 · ' + error.message);
+				}
 			}
 			case 'stop':
 				await this.runtime.stop();
@@ -219,7 +236,6 @@ export class Studio {
 			}
 		}
 		const project = await snapshot(this.services.projects, this.document, payload.version);
-		if (command === 'ai') { return this.propose(project, payload); }
 		if (command === 'importDesign') {
 			const [file] = await vscode.window.showOpenDialog({ filters: { WigglyCode: ['json'] }, canSelectMany: false }) ?? [];
 			if (!file) { throw new vscode.CancellationError(); }
@@ -261,6 +277,11 @@ export class Studio {
 				return this.status('ok', '已导出设计文件', { details: path });
 			}
 		}
+		return this.build(command, project, design);
+	}
+
+	/** Shared by the run command and an explicitly accepted AI proposal. The design has already been saved. */
+	private async build(command: string, project: Project, design: Design) {
 		if (vscode.workspace.textDocuments.some(doc => doc.isDirty && (doc.uri.fsPath === join(this.root.fsPath, customFile)
 			|| doc.uri.fsPath.startsWith(join(this.root.fsPath, '.wiggly', 'generated') + sep)))) {
 			throw new Error('请先保存校验模块和直接修改的生成文件');
@@ -364,17 +385,16 @@ export class Studio {
 		return target;
 	}
 
-	private async propose(project: Project, payload: Payload) {
+	private async propose(payload: Payload) {
 		const app = validateApplication(payload.app);
-		const instruction = await vscode.window.showInputBox({
-			title: '用 AI 开发应用', prompt: '向已配置模型发送需求和设计结构。请勿填写密钥或真实业务记录。',
-			placeHolder: '描述要管理的对象、字段、关联关系和业务规则…'
-		});
-		if (!instruction?.trim()) { throw new vscode.CancellationError(); }
+		const instruction = payload.instruction.trim();
+		if (!instruction) { throw new Error('请描述应用需求'); }
+		this.pending = undefined;
 		const request = this.request = new vscode.CancellationTokenSource();
 		const abort = new AbortController();
 		const subscription = request.token.onCancellationRequested(() => abort.abort());
 		try {
+			const project = await snapshot(this.services.projects, this.document, payload.version);
 			this.status('busy', '正在检查本机 Node.js 环境…');
 			await buildEnvironment('node');
 			const send = this.services.ai.createSession(request.token);
@@ -391,8 +411,9 @@ export class Studio {
 					project.check();
 				}
 			);
-			this.pending = { project, version: payload.version, design: project.prepare(result.app) };
-			void this.panel.webview.postMessage({ command: 'proposal', payload: { ...result, version: payload.version } });
+			const proposalId = crypto.randomUUID();
+			this.pending = { project, version: payload.version, proposalId, design: project.prepare(result.app) };
+			void this.panel.webview.postMessage({ command: 'proposal', payload: { ...result, version: payload.version, proposalId } });
 		} finally {
 			subscription.dispose();
 			request.dispose();
