@@ -17,6 +17,10 @@ const { customerApp } = createRequire(import.meta.url)('../out/application.js');
 
 /** Run a copy outside the extension so imports can only resolve the exported modules. */
 function project(root) {
+	mkdirSync(join(root, 'public'));
+	for (const name of ['index.html', 'app.css', 'app.js', 'forms.json']) {
+		writeFileSync(join(root, 'public', name), '{}');
+	}
 	const app = customerApp();
 	const save = () => writeFileSync(join(root, 'application.json'), JSON.stringify(app));
 	save();
@@ -89,8 +93,6 @@ test('独立服务执行写入规则与手写校验，停用和增量升级保�
 	using directory = mkdtempDisposableSync(join(tmpdir(), 'wiggly-service-'));
 	const root = directory.path;
 	const { app, save, env, plan } = project(root);
-	mkdirSync(join(root, 'public'));
-	writeFileSync(join(root, 'public/forms.json'), '{}');
 	writeFileSync(join(root, 'version.txt'), 'abc123\n');
 	mkdirSync(join(root, 'custom'));
 	writeFileSync(join(root, 'custom/validate.mjs'),
@@ -102,6 +104,7 @@ test('独立服务执行写入规则与手写校验，停用和增量升级保�
 		assert.deepEqual(JSON.parse(readFileSync(control, 'utf8')), { ...status, pid: service.pid });
 		assert.deepEqual(await api('/health'), { ok: true, version: 'abc123' });
 		assert.deepEqual(await api('/api/schema'), app);
+		writeFileSync(join(root, 'public/forms.json'), '{"next":true}');
 		assert.deepEqual(await api('/forms.json'), {});
 		await api('/custom/validate.mjs', 'GET', undefined, 404);
 		const customer = { code: 'C01', name: '春风 100%' };

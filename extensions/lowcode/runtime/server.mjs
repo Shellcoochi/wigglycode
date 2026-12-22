@@ -13,7 +13,7 @@ const root = import.meta.dirname;
 const application = JSON.parse(readFileSync(join(root, 'application.json'), 'utf8'));
 const directory = process.env.DATA_DIR ?? join(root, 'data');
 const filename = join(directory, 'app.sqlite');
-const assets = new Map([
+const assetTypes = new Map([
 	['/index.html', 'text/html'], ['/app.js', 'text/javascript'], ['/app.css', 'text/css'], ['/forms.json', 'application/json']
 ]);
 
@@ -46,7 +46,7 @@ async function readRecord(request) {
 	return value;
 }
 
-async function route(request, response, database, validate, version) {
+async function route(request, response, database, validate, version, assets) {
 	const { pathname, searchParams } = new URL(request.url, 'http://localhost');
 	const method = request.method;
 	if (method === 'GET' && pathname === '/health') {
@@ -58,8 +58,7 @@ async function route(request, response, database, validate, version) {
 	// Never map arbitrary paths into the application root: it also contains data and user code.
 	const asset = pathname === '/' ? '/index.html' : pathname;
 	if (method === 'GET' && assets.has(asset)) {
-		const data = readFileSync(join(root, 'public', asset));
-		response.writeHead(200, { 'Content-Type': assets.get(asset) + '; charset=utf-8' }).end(data);
+		response.writeHead(200, { 'Content-Type': assetTypes.get(asset) + '; charset=utf-8' }).end(assets.get(asset));
 		return;
 	}
 	const match = /^\/api\/([^/]+)(?:\/([1-9]\d*)(\/disable)?)?$/.exec(pathname);
@@ -91,6 +90,8 @@ async function route(request, response, database, validate, version) {
 }
 
 function serve(database, validate) {
+	// Generation can replace the output folder while this preview is open. Pin assets to its API version.
+	const assets = new Map([...assetTypes.keys()].map(name => [name, readFileSync(join(root, 'public', name))]));
 	const host = process.env.HOST ?? '127.0.0.1';
 	const port = Number(process.env.PORT ?? 3000);
 	const version = process.env.VERSION ?? readFileSync(join(root, 'version.txt'), 'utf8').trim();
@@ -99,7 +100,7 @@ function serve(database, validate) {
 		response.setHeader('Cache-Control', 'no-store');
 		response.setHeader('X-Content-Type-Options', 'nosniff');
 		try {
-			await route(request, response, database, validate, version);
+			await route(request, response, database, validate, version, assets);
 		} catch (error) {
 			if (error instanceof RequestError) {
 				send(response, error.status, { error: error.message });
