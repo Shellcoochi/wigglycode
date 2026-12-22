@@ -32,7 +32,6 @@ import { IActionViewItemService } from '../../../../platform/actions/browser/act
 import { IChatWidgetViewOptions } from '../../chat/browser/chat.js';
 import { IChatWidgetLocationOptions } from '../../chat/browser/widget/chatWidget.js';
 import { ChatMode } from '../../chat/common/chatModes.js';
-import { INotebookEditor } from '../../notebook/browser/notebookBrowser.js';
 import { CTX_INLINE_CHAT_OUTER_CURSOR_POSITION, MENU_INLINE_CHAT_SIDE, MENU_INLINE_CHAT_WIDGET_SECONDARY } from '../common/inlineChat.js';
 import { EditorBasedInlineChatWidget } from './inlineChatWidget.js';
 import { ChatAgentLocation } from '../../chat/common/constants.js';
@@ -102,7 +101,6 @@ export class InlineChatZoneWidget extends ZoneWidget {
 	readonly #ctxCursorPosition: IContextKey<'above' | 'below' | ''>;
 	readonly #ctxHasStatus: IContextKey<boolean>;
 	#dimension?: Dimension;
-	private notebookEditor?: INotebookEditor;
 
 	readonly #logService: ILogService;
 
@@ -116,7 +114,7 @@ export class InlineChatZoneWidget extends ZoneWidget {
 	constructor(
 		location: IChatWidgetLocationOptions,
 		options: IChatWidgetViewOptions | undefined,
-		editors: { editor: ICodeEditor; notebookEditor?: INotebookEditor },
+		editors: { editor: ICodeEditor },
 		/** @deprecated should go away with inline2 */
 		clearDelegate: () => Promise<void>,
 		@IInstantiationService instaService: IInstantiationService,
@@ -125,7 +123,6 @@ export class InlineChatZoneWidget extends ZoneWidget {
 		@IContextKeyService contextKeyService: IContextKeyService,
 	) {
 		super(editors.editor, InlineChatZoneWidget.#options);
-		this.notebookEditor = editors.notebookEditor;
 
 		this.#logService = logService;
 
@@ -382,7 +379,7 @@ export class InlineChatZoneWidget extends ZoneWidget {
 	}
 
 	#computeHeight(): { linesValue: number; pixelsValue: number } {
-		const editorHeight = this.notebookEditor?.getLayoutInfo().height ?? this.editor.getLayoutInfo().height;
+		const editorHeight = this.editor.getLayoutInfo().height;
 
 		let innerHeight: number;
 		if (this.isShowingTerminationCard) {

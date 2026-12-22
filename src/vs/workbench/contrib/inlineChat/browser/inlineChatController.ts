@@ -28,7 +28,6 @@ import { IConfigurationService } from '../../../../platform/configuration/common
 import { IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { ILogService } from '../../../../platform/log/common/log.js';
-import { observableConfigValue } from '../../../../platform/observable/common/platformObservableUtils.js';
 import { IEditorService, SIDE_GROUP } from '../../../services/editor/common/editorService.js';
 import { IChatWidgetLocationOptions } from '../../chat/browser/widget/chatWidget.js';
 import { IChatEditingService, ModifiedFileEntryState } from '../../chat/common/editing/chatEditingService.js';
@@ -38,9 +37,6 @@ import { IChatRequestVariableEntry, IDiagnosticVariableEntryFilterData } from '.
 import { isResponseVM } from '../../chat/common/model/chatViewModel.js';
 import { ChatAgentLocation } from '../../chat/common/constants.js';
 import { ILanguageModelChatMetadata, ILanguageModelChatSelector, ILanguageModelsService, isILanguageModelChatSelector } from '../../chat/common/languageModels.js';
-import { isNotebookContainingCellEditor as isNotebookWithCellEditor } from '../../notebook/browser/notebookEditor.js';
-import { INotebookEditorService } from '../../notebook/browser/services/notebookEditorService.js';
-import { CellUri } from '../../notebook/common/notebookCommon.js';
 import { CTX_INLINE_CHAT_FILE_BELONGS_TO_CHAT, CTX_INLINE_CHAT_TERMINATED, CTX_INLINE_CHAT_VISIBLE, INLINE_CHAT_ID, InlineChatConfigKeys } from '../common/inlineChat.js';
 import { InlineChatAffordance } from './inlineChatAffordance.js';
 import { continueInPanelChat, IInlineChatSession, IInlineChatSessionService, rephraseInlineChat } from './inlineChatSessionService.js';
@@ -112,7 +108,6 @@ export class InlineChatController implements IEditorContribution {
 
 	readonly #editor: ICodeEditor;
 	readonly #instaService: IInstantiationService;
-	readonly #notebookEditorService: INotebookEditorService;
 	readonly #inlineChatSessionService: IInlineChatSessionService;
 	readonly #configurationService: IConfigurationService;
 	readonly #editorService: IEditorService;
@@ -133,7 +128,6 @@ export class InlineChatController implements IEditorContribution {
 	constructor(
 		editor: ICodeEditor,
 		@IInstantiationService instaService: IInstantiationService,
-		@INotebookEditorService notebookEditorService: INotebookEditorService,
 		@IInlineChatSessionService inlineChatSessionService: IInlineChatSessionService,
 		@ICodeEditorService codeEditorService: ICodeEditorService,
 		@IContextKeyService contextKeyService: IContextKeyService,
@@ -147,7 +141,6 @@ export class InlineChatController implements IEditorContribution {
 	) {
 		this.#editor = editor;
 		this.#instaService = instaService;
-		this.#notebookEditorService = notebookEditorService;
 		this.#inlineChatSessionService = inlineChatSessionService;
 		this.#configurationService = configurationService;
 		this.#editorService = editorService;
@@ -162,7 +155,6 @@ export class InlineChatController implements IEditorContribution {
 		const ctxInlineChatVisible = CTX_INLINE_CHAT_VISIBLE.bindTo(contextKeyService);
 		const ctxFileBelongsToChat = CTX_INLINE_CHAT_FILE_BELONGS_TO_CHAT.bindTo(contextKeyService);
 		const ctxTerminated = CTX_INLINE_CHAT_TERMINATED.bindTo(contextKeyService);
-		const notebookAgentConfig = observableConfigValue(InlineChatConfigKeys.NotebookAgent, false, this.#configurationService);
 
 		// Track whether the current editor's file is being edited by any chat editing session
 		this.#store.add(autorun(r => {
@@ -211,24 +203,6 @@ export class InlineChatController implements IEditorContribution {
 				}
 			};
 
-			// inline chat in notebooks
-			// check if this editor is part of a notebook editor
-			// if so, update the location and use the notebook specific widget
-			const notebookEditor = this.#notebookEditorService.getNotebookForPossibleCell(this.#editor);
-			if (!!notebookEditor) {
-				location.location = ChatAgentLocation.Notebook;
-				if (notebookAgentConfig.get()) {
-					location.resolveData = () => {
-						assertType(this.#editor.hasModel());
-
-						return {
-							type: ChatAgentLocation.Notebook,
-							sessionInputUri: this.#editor.getModel().uri,
-						};
-					};
-				}
-			}
-
 			const result = this.#instaService.createInstance(InlineChatZoneWidget,
 				location,
 				{
@@ -249,7 +223,7 @@ export class InlineChatController implements IEditorContribution {
 					},
 					defaultMode: ChatMode.Ask
 				},
-				{ editor: this.#editor, notebookEditor },
+				{ editor: this.#editor },
 				() => Promise.resolve(),
 			);
 
@@ -376,13 +350,8 @@ export class InlineChatController implements IEditorContribution {
 			const session = visibleSessionObs.read(r);
 			if (session) {
 				const entries = session.editingSession.entries.read(r);
-				const sessionCellUri = CellUri.parse(session.uri);
 				const otherEntries = entries.filter(entry => {
 					if (isEqual(entry.modifiedURI, session.uri)) {
-						return false;
-					}
-					// Don't count notebooks that include the session's cell
-					if (!!sessionCellUri && isEqual(sessionCellUri.notebook, entry.modifiedURI)) {
 						return false;
 					}
 					return true;
@@ -470,7 +439,7 @@ export class InlineChatController implements IEditorContribution {
 			const entry = session?.editingSession.readEntry(session.uri, r);
 
 			// make sure there is an editor integration
-			const pane = this.#editorService.visibleEditorPanes.find(candidate => candidate.getControl() === this.#editor || isNotebookWithCellEditor(candidate, this.#editor));
+			const pane = this.#editorService.visibleEditorPanes.find(candidate => candidate.getControl() === this.#editor);
 			if (pane && entry) {
 				entry?.getEditorIntegration(pane);
 			}
