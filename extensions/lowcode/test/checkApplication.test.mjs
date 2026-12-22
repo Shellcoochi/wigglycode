@@ -4,11 +4,14 @@
  *--------------------------------------------------------------------------------------------*/
 
 import assert from 'node:assert/strict';
+import { mkdtempDisposableSync, readdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { customerApp, defaultPage } from '../out/application.js';
 import { ApplicationCheckError } from '../out/applicationCheckError.js';
 import { checkApplication } from '../out/checkApplication.js';
+import { CheckRuntime } from '../out/checkRuntime.js';
 import { materialize } from '../out/forms.js';
 
 const extension = join(import.meta.dirname, '..');
@@ -18,7 +21,8 @@ const field = (id, type, extra) => ({ id, label: id, type, required: false, uniq
 const table = (id, fields, activeFieldId) => ({ id, name: id, fields, activeFieldId, x: 0, y: 0 });
 const designFor = (tables, rules = []) => materialize({ version: 1, name: '物流', tables, rules, pages: tables.map(defaultPage) });
 
-test('以真实生成服务验证新增、编辑、筛选、冲突及停用规则，连续运行不复用数据库', async () => {
+test('同一份生成接口在内存中验证新增、编辑、筛选、冲突及停用规则，连续运行不复用数据库', async t => {
+	t.mock.method(globalThis, 'fetch', () => assert.fail('业务检查不得发起网络请求'));
 	const design = materialize(customerApp());
 	const before = structuredClone(design);
 	const first = await verify(design);
@@ -68,13 +72,12 @@ test('必填循环只返回成环的外键链，修复为单向必填后可创�
 });
 
 test('错误的 409 不算规则生效，修复诊断不包含服务原文', async t => {
-	const fetch = globalThis.fetch;
-	// Keep the live database and all other requests intact. Substitute only the conflict reason.
-	t.mock.method(globalThis, 'fetch', async (url, init) => {
-		const response = await fetch(url, init);
-		if (new URL(url).pathname === '/api/followups' && response.status === 409) {
-			await response.body.cancel();
-			return Response.json({ error: 'PRIVATE_RESPONSE' }, { status: 409 });
+	// Keep the real handler and in-memory database. Substitute only the rejection reason.
+	const request = CheckRuntime.prototype.request;
+	t.mock.method(CheckRuntime.prototype, 'request', async function (path, method, fields) {
+		const response = await request.call(this, path, method, fields);
+		if (path === '/api/followups' && response.status === 409) {
+			return { body: { error: 'PRIVATE_RESPONSE' }, status: 409 };
 		}
 		return response;
 	});
@@ -96,12 +99,10 @@ test('环境故障只报告失败阶段，不进入模型修复', async () => {
 });
 
 test('服务端错误保留定位步骤和状态，不向模型提交本地诊断', async t => {
-	const fetch = globalThis.fetch;
-	t.mock.method(globalThis, 'fetch', (url, init) => {
-		if (init?.method === 'POST') {
-			return Response.json({ error: 'PRIVATE_RESPONSE' }, { status: 500 });
-		}
-		return fetch(url, init);
+	const request = CheckRuntime.prototype.request;
+	t.mock.method(CheckRuntime.prototype, 'request', async function (path, method, fields) {
+		if (method === 'POST') { return { body: { error: 'PRIVATE_RESPONSE' }, status: 500 }; }
+		return request.call(this, path, method, fields);
 	});
 	await assert.rejects(verify(materialize(customerApp())), error => {
 		assert.ok(!(error instanceof ApplicationCheckError));
@@ -110,18 +111,28 @@ test('服务端错误保留定位步骤和状态，不向模型提交本地诊�
 	});
 });
 
-test('取消正在执行的业务请求后关闭临时服务', async t => {
+test('请求执行时取消，先等待隔离进程退出再返回', async t => {
 	const abort = new AbortController();
-	const fetch = globalThis.fetch;
-	let address;
-	t.mock.method(globalThis, 'fetch', (url, init) => {
-		if (init?.method === 'POST') {
-			address = new URL('/health', url);
+	const request = CheckRuntime.prototype.request;
+	let child;
+	t.mock.method(CheckRuntime.prototype, 'request', function (path, method, fields) {
+		const pending = request.call(this, path, method, fields);
+		if (method === 'POST') {
+			child = this.child;
 			abort.abort();
 		}
-		return fetch(url, init);
+		return pending;
 	});
 	await assert.rejects(verify(materialize(customerApp()), abort.signal), { name: 'AbortError' });
-	assert.ok(address);
-	await assert.rejects(fetch(address));
+	assert.ok(child);
+	assert.equal(child.connected, false);
+	assert.ok(child.exitCode !== null || child.signalCode !== null);
+});
+
+test('校验子进程无法启动时退出等待，不创建 SQLite 文件或服务', async () => {
+	using temp = mkdtempDisposableSync(join(tmpdir(), 'checker-'));
+	const runtime = new CheckRuntime(join(temp.path, 'missing-node'), temp.path, new AbortController().signal);
+	await assert.rejects(runtime.request('/api/schema', 'GET'));
+	await runtime.close();
+	assert.deepEqual(readdirSync(temp.path), []);
 });

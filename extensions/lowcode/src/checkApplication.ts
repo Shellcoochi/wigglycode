@@ -3,12 +3,13 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { mkdtemp, rm } from 'node:fs/promises';
+import { copyFile, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import type { Application, Field, Table } from './application';
 import { ApplicationCheckError } from './applicationCheckError';
+import { CheckRuntime } from './checkRuntime';
 import { Delivery } from './delivery';
 import { buildSource } from './generation';
 import type { Design } from './forms';
@@ -66,29 +67,21 @@ class BusinessChecks {
 	private disabled = 0;
 	private rejected = 0;
 
-	constructor(private readonly app: Application, private readonly url: string, private readonly signal: AbortSignal) { }
+	constructor(private readonly app: Application, private readonly runtime: CheckRuntime) { }
 
 	private async request(step: string, path: string, status = 200, method = 'GET', fields?: Fields): Promise<unknown> {
-		this.signal.throwIfAborted();
-		let response: Response;
+		let response;
 		try {
-			response = await fetch(this.url + path, {
-				redirect: 'error', signal: AbortSignal.any([this.signal, AbortSignal.timeout(5000)]),
-				method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(fields)
-			});
+			response = await this.runtime.request(path, method, fields);
 		} catch {
-			throw new ServiceError(step + ' · 无法连接隔离服务或请求超时');
+			throw new ServiceError(step + ' · 隔离检查进程异常或请求超时');
 		}
 		if (response.status !== status) {
 			const message = step + ' · HTTP ' + response.status + '，预期 ' + status;
 			if (![200, 201, 400, 409, 422].includes(response.status)) { throw new ServiceError(message); }
 			throw new ApplicationCheckError(message);
 		}
-		try {
-			return await response.json();
-		} catch {
-			throw new ServiceError(step + ' · 无法读取接口返回的 JSON');
-		}
+		return response.body;
 	}
 
 	async run(files: Record<string, string>): Promise<string[]> {
@@ -234,31 +227,31 @@ class BusinessChecks {
 }
 
 /** Isolate verification from workspace code and live data. Only validated IDs and HTTP status reach the repair loop. */
-export async function checkApplication(extension: string, node: string, projectId: string, design: Design, signal: AbortSignal): Promise<string[]> {
+export async function checkApplication(assets: string, node: string, projectId: string, design: Design, signal: AbortSignal): Promise<string[]> {
 	let stage = '生成与构建';
 	try {
 		signal.throwIfAborted();
 		const temp = await mkdtemp(join(tmpdir(), 'wiggly-check-'));
-		const runtime = new Delivery(node, () => { });
 		try {
-			const source = await buildSource(extension, node, join(temp, 'app'), projectId, design);
+			const source = await buildSource(assets, node, join(temp, 'app'), projectId, design);
 			signal.throwIfAborted();
 			// Never grant a test identity access or weaken a role policy to run anonymous CRUD probes.
 			if (design.app.access || !design.app.tables.length) {
-				const plan = await runtime.plan(source.directory, join(temp, 'data'));
+				const plan = await new Delivery(node, () => { }).plan(source.directory, join(temp, 'data'));
 				if (plan.blocked.length) { throw new ApplicationCheckError(plan.blocked.join('\n')); }
 				return ['页面、导航与构建检查通过', design.app.access ? '已检查授权结构，成员接口需登录后验证' : '纯网站无需业务接口'];
 			}
-			stage = '启动隔离服务';
-			const server = await runtime.run(source.directory, join(temp, 'data'));
 			stage = '业务接口检查';
-			return await new BusinessChecks(design.app, server.url, signal).run(source.files);
-		} finally {
+			const script = 'check-application.mjs';
+			await copyFile(join(assets, 'runtime', script), join(source.directory, script));
+			const runtime = new CheckRuntime(node, source.directory, signal);
 			try {
-				await runtime.stop();
+				return await new BusinessChecks(design.app, runtime).run(source.files);
 			} finally {
-				await rm(temp, { recursive: true, force: true });
+				await runtime.close();
 			}
+		} finally {
+			await rm(temp, { recursive: true, force: true });
 		}
 	} catch (error) {
 		if (signal.aborted) { throw new DOMException('检查已取消', 'AbortError'); }
