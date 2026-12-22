@@ -32,13 +32,16 @@
     "onCommand:wigglycode.lowcode.redo",
     "onCommand:wigglycode.lowcode.save",
     "onCommand:wigglycode.lowcode.share",
-    "onCommand:wigglycode.lowcode.publish",
     "onCommand:wigglycode.lowcode.insertComponent",
     "onView:wigglycode.project",
     "onView:wigglycode.components",
     "onView:wigglycode.variables",
     "onView:wigglycode.datasources",
-    "onView:wigglycode.outline"
+    "onView:wigglycode.outline",
+    "onCustomEditor:wigglycode.lowcode.designer",
+    "onCommand:wigglycode.lowcode.newPage",
+    "onCommand:wigglycode.lowcode.renamePage",
+    "onCommand:wigglycode.lowcode.openSource"
   ],
   "capabilities": {
     "virtualWorkspaces": false,
@@ -50,12 +53,14 @@
     "commands": [
       {
         "command": "wigglycode.lowcode.openDesigner",
-        "title": "Open Page Designer",
+        "title": "打开页面设计器",
+        "icon": "$(go-to-file)",
         "category": "WigglyCode"
       },
       {
         "command": "wigglycode.lowcode.initializeProject",
-        "title": "Initialize Project",
+        "title": "初始化项目",
+        "icon": "$(new-folder)",
         "category": "WigglyCode"
       },
       {
@@ -131,16 +136,28 @@
         "icon": "$(share)"
       },
       {
-        "command": "wigglycode.lowcode.publish",
-        "title": "Publish",
-        "category": "WigglyCode",
-        "icon": "$(rocket)"
-      },
-      {
         "command": "wigglycode.lowcode.insertComponent",
         "title": "Insert Component",
         "category": "WigglyCode",
         "icon": "$(add)"
+      },
+      {
+        "category": "WigglyCode",
+        "command": "wigglycode.lowcode.newPage",
+        "title": "新建页面",
+        "icon": "$(new-file)"
+      },
+      {
+        "category": "WigglyCode",
+        "command": "wigglycode.lowcode.renamePage",
+        "title": "重命名页面",
+        "icon": "$(edit)"
+      },
+      {
+        "category": "WigglyCode",
+        "command": "wigglycode.lowcode.openSource",
+        "title": "打开页面源文件",
+        "icon": "$(json)"
       }
     ],
     "viewsContainers": {
@@ -216,76 +233,159 @@
           "command": "wigglycode.lowcode.openDesigner",
           "when": "view == wigglycode.project",
           "group": "navigation"
+        },
+        {
+          "command": "wigglycode.lowcode.newPage",
+          "when": "view == wigglycode.project",
+          "group": "navigation@1"
         }
       ],
       "editor/title": [
         {
           "command": "wigglycode.lowcode.designMode",
-          "when": "activeWebviewPanelId == 'wigglycode.lowcode.designer'",
+          "when": "activeCustomEditorId == 'wigglycode.lowcode.designer'",
           "group": "navigation@1"
         },
         {
           "command": "wigglycode.lowcode.previewMode",
-          "when": "activeWebviewPanelId == 'wigglycode.lowcode.designer'",
+          "when": "activeCustomEditorId == 'wigglycode.lowcode.designer'",
           "group": "navigation@2"
         },
         {
           "command": "wigglycode.lowcode.codeMode",
-          "when": "activeWebviewPanelId == 'wigglycode.lowcode.designer'",
+          "when": "activeCustomEditorId == 'wigglycode.lowcode.designer'",
           "group": "navigation@3"
         },
         {
           "command": "wigglycode.lowcode.panTool",
-          "when": "activeWebviewPanelId == 'wigglycode.lowcode.designer' && !wigglycode.lowcode.panToolActive",
+          "when": "activeCustomEditorId == 'wigglycode.lowcode.designer' && !wigglycode.lowcode.panToolActive",
           "group": "navigation@4"
         },
         {
           "command": "wigglycode.lowcode.selectTool",
-          "when": "activeWebviewPanelId == 'wigglycode.lowcode.designer' && wigglycode.lowcode.panToolActive",
+          "when": "activeCustomEditorId == 'wigglycode.lowcode.designer' && wigglycode.lowcode.panToolActive",
           "group": "navigation@4"
         },
         {
           "command": "wigglycode.lowcode.zoomOut",
-          "when": "activeWebviewPanelId == 'wigglycode.lowcode.designer'",
+          "when": "activeCustomEditorId == 'wigglycode.lowcode.designer'",
           "group": "navigation@6"
         },
         {
           "command": "wigglycode.lowcode.zoomIn",
-          "when": "activeWebviewPanelId == 'wigglycode.lowcode.designer'",
+          "when": "activeCustomEditorId == 'wigglycode.lowcode.designer'",
           "group": "navigation@7"
         },
         {
           "command": "wigglycode.lowcode.resetViewport",
-          "when": "activeWebviewPanelId == 'wigglycode.lowcode.designer'",
+          "when": "activeCustomEditorId == 'wigglycode.lowcode.designer'",
           "group": "navigation@8"
         },
         {
           "command": "wigglycode.lowcode.undo",
-          "when": "activeWebviewPanelId == 'wigglycode.lowcode.designer'",
+          "when": "activeCustomEditorId == 'wigglycode.lowcode.designer'",
           "group": "navigation@9"
         },
         {
           "command": "wigglycode.lowcode.redo",
-          "when": "activeWebviewPanelId == 'wigglycode.lowcode.designer'",
+          "when": "activeCustomEditorId == 'wigglycode.lowcode.designer'",
           "group": "navigation@10"
         },
         {
           "command": "wigglycode.lowcode.save",
-          "when": "activeWebviewPanelId == 'wigglycode.lowcode.designer'",
+          "when": "activeCustomEditorId == 'wigglycode.lowcode.designer'",
           "group": "navigation@11"
         },
         {
           "command": "wigglycode.lowcode.share",
-          "when": "activeWebviewPanelId == 'wigglycode.lowcode.designer'",
+          "when": "activeCustomEditorId == 'wigglycode.lowcode.designer'",
           "group": "navigation@12"
         },
         {
-          "command": "wigglycode.lowcode.publish",
-          "when": "activeWebviewPanelId == 'wigglycode.lowcode.designer'",
-          "group": "navigation@13"
+          "command": "wigglycode.lowcode.openSource",
+          "when": "activeCustomEditorId == 'wigglycode.lowcode.designer'",
+          "group": "1_wiggly"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "wigglycode.lowcode.renamePage",
+          "when": "view == wigglycode.project && viewItem == wigglycode.page",
+          "group": "inline"
+        },
+        {
+          "command": "wigglycode.lowcode.openSource",
+          "when": "view == wigglycode.project && viewItem == wigglycode.page",
+          "group": "1_wiggly"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "wigglycode.lowcode.designMode",
+          "when": "activeCustomEditorId == 'wigglycode.lowcode.designer'"
+        },
+        {
+          "command": "wigglycode.lowcode.previewMode",
+          "when": "activeCustomEditorId == 'wigglycode.lowcode.designer'"
+        },
+        {
+          "command": "wigglycode.lowcode.codeMode",
+          "when": "activeCustomEditorId == 'wigglycode.lowcode.designer'"
+        },
+        {
+          "command": "wigglycode.lowcode.panTool",
+          "when": "activeCustomEditorId == 'wigglycode.lowcode.designer' && !wigglycode.lowcode.panToolActive"
+        },
+        {
+          "command": "wigglycode.lowcode.selectTool",
+          "when": "activeCustomEditorId == 'wigglycode.lowcode.designer' && wigglycode.lowcode.panToolActive"
+        },
+        {
+          "command": "wigglycode.lowcode.zoomOut",
+          "when": "activeCustomEditorId == 'wigglycode.lowcode.designer'"
+        },
+        {
+          "command": "wigglycode.lowcode.zoomIn",
+          "when": "activeCustomEditorId == 'wigglycode.lowcode.designer'"
+        },
+        {
+          "command": "wigglycode.lowcode.resetViewport",
+          "when": "activeCustomEditorId == 'wigglycode.lowcode.designer'"
+        },
+        {
+          "command": "wigglycode.lowcode.undo",
+          "when": "activeCustomEditorId == 'wigglycode.lowcode.designer'"
+        },
+        {
+          "command": "wigglycode.lowcode.redo",
+          "when": "activeCustomEditorId == 'wigglycode.lowcode.designer'"
+        },
+        {
+          "command": "wigglycode.lowcode.save",
+          "when": "activeCustomEditorId == 'wigglycode.lowcode.designer'"
+        },
+        {
+          "command": "wigglycode.lowcode.share",
+          "when": "activeCustomEditorId == 'wigglycode.lowcode.designer'"
+        },
+        {
+          "command": "wigglycode.lowcode.insertComponent",
+          "when": "false"
         }
       ]
-    }
+    },
+    "customEditors": [
+      {
+        "viewType": "wigglycode.lowcode.designer",
+        "displayName": "WigglyCode 页面设计器",
+        "selector": [
+          {
+            "filenamePattern": "*.page.json"
+          }
+        ],
+        "priority": "default"
+      }
+    ]
   },
   "scripts": {
     "compile": "gulp compile-extension:lowcode && npm run build-webview",
@@ -299,6 +399,7 @@
     "watch-web": "npm-run-all2 -lp watch-bundle-web watch-typecheck-web",
     "watch-bundle-web": "node ./esbuild.browser.mts --watch",
     "watch-typecheck-web": "node ../../node_modules/@typescript/native/lib/tsc.js --project ./tsconfig.json --noEmit --watch",
+    "typecheck-webview": "node ../../node_modules/@typescript/native/lib/tsc.js --project ./webview-ui/tsconfig.json",
     "test": "node --test test/*.test.mjs"
   },
   "dependencies": {

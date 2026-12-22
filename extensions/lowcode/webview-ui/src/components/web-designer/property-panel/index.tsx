@@ -1,17 +1,23 @@
-"use client";
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
 
-import React, { useState, useEffect, useMemo, useCallback } from "react";
-import { Binding, DataSource, DesignerNode, Variable } from "../types";
+import type React from "react";
+import type materials from "../material";
+import type { Binding, DataSource, DesignerNode, NodePatch, PropertyValue, Variable } from "../types";
 import { Input } from "../../ui/input";
 import { Label } from "../../ui/label";
 
-import { SETTER_MAP, SetterConfig } from "../setter";
+import { SETTER_MAP } from "../setter";
 import { BindingSelector } from "../ext/binding-selector";
 
+type MaterialAsset = typeof materials.assets[number];
+
 interface PropertyPanelProps {
-  asset: any;
+  asset: MaterialAsset | null | undefined;
   selectedNode: DesignerNode | null;
-  onUpdate: (nodeId: string, updates: Partial<DesignerNode>) => void;
+  onUpdate: (nodeId: string, updates: NodePatch) => void;
   variables?: Variable[];
   dataSources?: DataSource[];
 }
@@ -27,34 +33,29 @@ const FormField: React.FC<{
   </div>
 );
 
-// 解析 setter 配置
-const parseSetterConfig = (setter: string | SetterConfig): SetterConfig => {
-  if (typeof setter === "string") {
-    return { name: setter, props: {} };
-  }
-  return { name: setter.name || "StringSetter", props: setter.props || {} };
-};
-
 // 属性编辑器工厂
 const PropertyEditor: React.FC<{
-  attr: any;
-  value: any;
+  attr: MaterialAsset["configure"]["props"][number];
+  value: PropertyValue;
   binding?: Binding;
-  onChange: (value: any, binding?: Binding) => void;
+  onChange: (value: PropertyValue, binding?: Binding) => void;
   variables?: Variable[];
   dataSources?: DataSource[];
 }> = ({ attr, value, binding, onChange, variables, dataSources }) => {
-  const { name, title, setter = "StringSetter" } = attr;
-
-  // 解析 setter 配置
-  const setterConfig = useMemo(() => parseSetterConfig(setter), [setter]);
-  const { name: setterName, props: setterProps } = setterConfig;
+  const { name, title, setter } = attr;
+  const setterName = setter.name;
+  const setterProps = "props" in setter ? setter.props : {};
 
   // 获取对应的 Setter 组件
   const SetterComponent = SETTER_MAP[setterName as keyof typeof SETTER_MAP];
 
   if (!SetterComponent) {
     return <div className="text-xs text-destructive">未知 Setter</div>;
+  }
+
+  // The HTML tag is a renderer choice, so only the material's declared tags may be selected.
+  if (name === "as") {
+    return <SetterComponent value={value} onChange={onChange} {...setterProps} />;
   }
 
   return (
@@ -80,66 +81,9 @@ const PropertyPanel: React.FC<PropertyPanelProps> = ({
   variables = [],
   dataSources = [],
 }) => {
-  const [localProps, setLocalProps] = useState<Record<string, any>>({});
-  const [localStyle, setLocalStyle] = useState<React.CSSProperties>({});
-  const [localBindings, setLocalBindings] = useState<Record<string, Binding>>(
-    {},
-  );
-
-  useEffect(() => {
-    if (selectedNode) {
-      setLocalProps(selectedNode.props || {});
-      setLocalStyle(selectedNode.style || {});
-      setLocalBindings(selectedNode.bindings || {});
-    } else {
-      setLocalProps({});
-      setLocalStyle({});
-      setLocalBindings({});
-    }
-  }, [selectedNode?.id, selectedNode?.props, selectedNode?.style, selectedNode?.bindings]);
-
-  const configProps = useMemo(() => asset?.configure?.props || [], [asset]);
-
-  const handlePropChange = useCallback(
-    (key: string, value: any, binding?: Binding) => {
-      if (!selectedNode) return;
-
-      const newProps = { ...localProps, [key]: value };
-      setLocalProps(newProps);
-
-      let newBindings = { ...localBindings };
-      if (binding && binding.type !== "static") {
-        const existingBinding = localBindings[key];
-        newBindings[key] = {
-          ...binding,
-          value: existingBinding?.value ?? localProps[key] ?? value,
-        };
-      } else {
-        delete newBindings[key];
-      }
-      setLocalBindings(newBindings);
-
-      onUpdate(selectedNode.id, {
-        props: newProps,
-        bindings: newBindings,
-      });
-    },
-    [selectedNode, localProps, localBindings, onUpdate],
-  );
-
-  const handleStyleChange = useCallback(
-    (key: string, value: any) => {
-      if (!selectedNode) return;
-      const newStyle = { ...localStyle, [key]: value };
-      setLocalStyle(newStyle);
-      onUpdate(selectedNode.id, { style: newStyle });
-    },
-    [selectedNode, localStyle, onUpdate],
-  );
-
   if (!selectedNode) {
     return (
-      <aside className="w-80 shrink-0 bg-card border-l border-border p-5 flex items-center justify-center text-muted-foreground">
+      <aside className="w-80 shrink-0 bg-card border-l border-border p-5 hidden sm:flex items-center justify-center text-muted-foreground">
         <div className="text-center">
           <svg
             className="mx-auto h-12 w-12 text-muted-foreground/50 mb-3"
@@ -161,16 +105,34 @@ const PropertyPanel: React.FC<PropertyPanelProps> = ({
     );
   }
 
+  // Always send a field-level patch. Replacing a stale property bag would
+  // silently discard changes to sibling properties made in a different view.
+  const { props: localProps = {}, style: localStyle = {}, bindings: localBindings = {} } = selectedNode;
+  const configProps = asset?.configure.props ?? [];
+  const handlePropChange = (key: string, value: PropertyValue, binding?: Binding) => {
+    const patch: NodePatch = {};
+    if (binding || localBindings[key]) {
+      patch.bindings = { [key]: binding };
+    }
+    if (!binding && value !== undefined) {
+      patch.props = { [key]: value };
+    }
+    onUpdate(selectedNode.id, patch);
+  };
+  const handleStyleChange = (key: string, value: string) => {
+    onUpdate(selectedNode.id, { style: { [key]: value } });
+  };
+
   return (
-    <aside className="w-80 shrink-0 bg-card border-l border-border flex flex-col h-full">
-      <div className="p-5 border-b border-border">
-        <h3 className="text-lg font-semibold text-card-foreground">属性设置</h3>
-        <p className="text-xs text-muted-foreground mt-1">
+    <aside className="h-[42%] w-full shrink-0 bg-card border-t border-border flex flex-col sm:h-full sm:w-80 sm:border-t-0 sm:border-l">
+      <div className="flex items-center gap-2 px-4 py-2 sm:block sm:p-5 border-b border-border">
+        <h3 className="sm:text-lg font-semibold text-card-foreground">属性设置</h3>
+        <p className="text-xs text-muted-foreground sm:mt-1">
           {selectedNode.componentName}
         </p>
       </div>
 
-      <div className="flex-1 overflow-y-auto p-5 space-y-6">
+      <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-6">
         <section>
           <h4 className="text-sm font-medium mb-3 text-card-foreground flex items-center">
             <span className="w-1 h-4 bg-blue-500 rounded mr-2" />
@@ -186,7 +148,7 @@ const PropertyPanel: React.FC<PropertyPanelProps> = ({
             </FormField>
             <FormField label="标题">
               <Input
-                value={selectedNode.title}
+                value={selectedNode.title ?? ""}
                 onChange={(e) =>
                   onUpdate(selectedNode.id, { title: e.target.value })
                 }
@@ -204,8 +166,8 @@ const PropertyPanel: React.FC<PropertyPanelProps> = ({
               组件属性
             </h4>
             <div className="space-y-3">
-              {configProps.map((attr: any) => (
-                <FormField key={attr.name} label={attr.title || attr.name}>
+              {configProps.map(attr => (
+                <FormField key={selectedNode.id + "/" + attr.name} label={attr.title || attr.name}>
                   <PropertyEditor
                     attr={attr}
                     value={localProps[attr.name]}

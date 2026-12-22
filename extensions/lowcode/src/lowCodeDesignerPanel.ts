@@ -4,90 +4,162 @@
  *--------------------------------------------------------------------------------------------*/
 
 import * as vscode from 'vscode';
+import { loadWebview } from './lowCodeComponentsView';
+import { readPage, replaceDocument, serialize } from './lowCodeProjectProvider';
+import { type PageSchema, validatePage } from './pageModel';
 
-export class LowCodeDesignerPanel {
-	static readonly viewType = 'wigglycode.lowcode.designer';
-	private static readonly panToolActiveContext = 'wigglycode.lowcode.panToolActive';
-	private static currentPanel: vscode.WebviewPanel | undefined;
-	private static isReady = false;
-	private static readonly pendingMessages: Array<{ command: string; payload?: unknown }> = [];
+interface PendingPage {
+	version: number;
+	page: PageSchema;
+}
 
-	static post(command: string, payload?: unknown): void {
-		const message = { command, payload };
-		if (!LowCodeDesignerPanel.currentPanel || !LowCodeDesignerPanel.isReady) {
-			LowCodeDesignerPanel.pendingMessages.push(message);
-			return;
-		}
-		LowCodeDesignerPanel.currentPanel.webview.postMessage(message);
-	}
+/** One session per text document. */
+class PageSession {
+	private pendingWrite?: string;
+	private loaded = false;
+	private panActive = false;
+	private readonly listeners: vscode.Disposable[] = [];
+	private readonly queued: { command: string; payload?: object }[] = [];
 
-	static show(extensionUri: vscode.Uri): void {
-		if (LowCodeDesignerPanel.currentPanel) {
-			LowCodeDesignerPanel.currentPanel.reveal(vscode.ViewColumn.One);
-			return;
-		}
-
-		const panel = vscode.window.createWebviewPanel(
-			LowCodeDesignerPanel.viewType,
-			'WigglyCode Page Designer',
-			vscode.ViewColumn.One,
-			{
-				enableScripts: true,
-				retainContextWhenHidden: true,
-				localResourceRoots: [
-					vscode.Uri.joinPath(extensionUri, 'media')
-				]
-			}
-		);
-
-		LowCodeDesignerPanel.currentPanel = panel;
-		LowCodeDesignerPanel.isReady = false;
-		panel.webview.html = this.getHtml(panel.webview, extensionUri);
-		panel.webview.onDidReceiveMessage((message: { command?: string; payload?: { panActive?: boolean } }) => {
-			if (message.command === 'ready') {
-				LowCodeDesignerPanel.isReady = true;
-				for (const pendingMessage of LowCodeDesignerPanel.pendingMessages.splice(0)) {
-					panel.webview.postMessage(pendingMessage);
+	constructor(
+		readonly document: vscode.TextDocument,
+		readonly panel: vscode.WebviewPanel,
+		private readonly changed: () => void,
+	) {
+		this.listeners.push(
+			panel.webview.onDidReceiveMessage(message => this.receive(message).catch(error => {
+				this.sync();
+				reportError(error);
+			})),
+			vscode.workspace.onDidChangeTextDocument(event => {
+				if (event.document !== document || !event.contentChanges.length) {
+					return;
 				}
-			} else if (message.command === 'viewportState') {
-				vscode.commands.executeCommand('setContext', LowCodeDesignerPanel.panToolActiveContext, !!message.payload?.panActive);
-			}
-		});
-		panel.onDidDispose(() => {
-			LowCodeDesignerPanel.currentPanel = undefined;
-			LowCodeDesignerPanel.isReady = false;
-			LowCodeDesignerPanel.pendingMessages.splice(0);
-			vscode.commands.executeCommand('setContext', LowCodeDesignerPanel.panToolActiveContext, false);
-		});
+				if (this.pendingWrite !== undefined && this.pendingWrite === document.getText()) {
+					void panel.webview.postMessage({ command: 'accepted', payload: { version: document.version } });
+				} else {
+					this.sync();
+				}
+				this.changed();
+			}),
+			panel.onDidChangeViewState(() => {
+				this.changed();
+			})
+		);
 	}
 
-	private static getHtml(webview: vscode.Webview, extensionUri: vscode.Uri): string {
-		const scriptUri = webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'media', 'index.js'));
-		const styleUri = webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'media', 'index.css'));
-		const nonce = getNonce();
+	dispose(): void {
+		this.listeners.forEach(listener => listener.dispose());
+	}
 
-		return `<!DOCTYPE html>
-<html lang="en">
-<head>
-	<meta charset="UTF-8">
-	<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${webview.cspSource} https: data:; style-src ${webview.cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}';">
-	<meta name="viewport" content="width=device-width, initial-scale=1.0">
-	<link href="${styleUri}" rel="stylesheet">
-	<title>WigglyCode Page Designer</title>
-</head>
-<body>
-	<div id="root"></div>
-	<script nonce="${nonce}" type="module" src="${scriptUri}"></script>
-</body>
-</html>`;
+	get pan(): boolean {
+		return this.panActive;
+	}
+
+	/** Commands are queued for this panel only. A late Webview must never inherit another page's inserts. */
+	post(command: string, payload?: object): void {
+		if (!this.loaded) {
+			this.queued.push({ command, payload });
+			return;
+		}
+		void this.panel.webview.postMessage({ command, payload });
+	}
+
+	private sync(): void {
+		try {
+			this.post('document', { page: readPage(this.document), version: this.document.version });
+		} catch (error) {
+			this.post('invalid', { message: error.message });
+		}
+	}
+
+	private async receive(message: { command: string; payload: PendingPage & { panActive: boolean } }): Promise<void> {
+		switch (message.command) {
+			case 'ready':
+				this.loaded = true;
+				this.sync();
+				for (const queued of this.queued.splice(0)) {
+					this.post(queued.command, queued.payload);
+				}
+				break;
+			case 'viewportState':
+				this.panActive = message.payload.panActive;
+				this.changed();
+				break;
+			case 'edit': {
+				const { page, version } = message.payload;
+				const current = readPage(this.document);
+				// The canvas can only edit its component tree, never project metadata or credentials.
+				const next = validatePage({ ...current, components: page.components, meta: { ...current.meta, updatedAt: page.meta.updatedAt } });
+				const content = this.pendingWrite = serialize(next, this.document.eol);
+				try {
+					await replaceDocument(this.document, version, content);
+				} finally {
+					if (this.pendingWrite === content) {
+						this.pendingWrite = undefined;
+					}
+				}
+				break;
+			}
+			case 'undo':
+			case 'redo':
+				if (this.panel.active) {
+					await vscode.commands.executeCommand(message.command);
+				}
+				break;
+			case 'save':
+				if (!await this.document.save()) {
+					throw new Error(vscode.l10n.t("页面保存失败。"));
+				}
+				break;
+		}
+	}
+
+}
+
+export function reportError(error: Error): void {
+	if (!(error instanceof vscode.CancellationError)) {
+		void vscode.window.showErrorMessage(error.message);
 	}
 }
 
-function getNonce(): string {
-	let text = '';
-	const possible = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
-	for (let i = 0; i < 32; i++) {
-		text += possible.charAt(Math.floor(Math.random() * possible.length));
+/** Let the workbench own save, dirty state, undo, redo and reopening of each .page.json resource. */
+export class LowCodeDesignerPanel implements vscode.CustomTextEditorProvider, vscode.Disposable {
+	static readonly viewType = 'wigglycode.lowcode.designer';
+	private readonly sessions = new Set<PageSession>();
+	private readonly changed = new vscode.EventEmitter<void>();
+	readonly onDidChange = this.changed.event;
+
+	constructor(private readonly extension: vscode.Uri) { }
+
+	get active(): PageSession | undefined {
+		return [...this.sessions].find(session => session.panel.active);
 	}
-	return text;
+
+	private refresh(): void {
+		this.changed.fire();
+		void vscode.commands.executeCommand('setContext', 'wigglycode.lowcode.panToolActive', this.active?.pan ?? false);
+	}
+
+	resolveCustomTextEditor(document: vscode.TextDocument, panel: vscode.WebviewPanel): void {
+		const session = new PageSession(document, panel, () => this.refresh());
+		this.sessions.add(session);
+		panel.onDidDispose(() => {
+			session.dispose();
+			this.sessions.delete(session);
+			this.refresh();
+		});
+		loadWebview(panel.webview, this.extension, 'index');
+		this.refresh();
+	}
+
+	async open(uri: vscode.Uri): Promise<void> {
+		await vscode.commands.executeCommand('vscode.openWith', uri, LowCodeDesignerPanel.viewType, { preview: false });
+	}
+
+	dispose(): void {
+		this.changed.dispose();
+		this.sessions.forEach(session => session.dispose());
+		this.sessions.clear();
+	}
 }

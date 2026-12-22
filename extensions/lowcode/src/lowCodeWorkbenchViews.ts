@@ -4,76 +4,45 @@
  *--------------------------------------------------------------------------------------------*/
 
 import * as vscode from 'vscode';
+import { type LowCodeDesignerPanel } from './lowCodeDesignerPanel';
+import { readPage } from './lowCodeProjectProvider';
+import type { DesignerNode } from './pageModel';
 
-type LowCodeViewKind = 'components' | 'variables' | 'datasources' | 'outline';
+/** Sidebars always read the active document, including unsaved canvas and text edits. */
+export class LowCodeWorkbenchViewProvider implements vscode.TreeDataProvider<DesignerNode | vscode.TreeItem> {
+	readonly onDidChangeTreeData: vscode.Event<void>;
 
-class LowCodeWorkbenchItem extends vscode.TreeItem {
-	constructor(
-		label: string,
-		collapsibleState: vscode.TreeItemCollapsibleState = vscode.TreeItemCollapsibleState.None,
-		public readonly children: LowCodeWorkbenchItem[] = [],
-		command?: vscode.Command
-	) {
-		super(label, collapsibleState);
-		this.command = command;
-	}
-}
-
-export class LowCodeWorkbenchViewProvider implements vscode.TreeDataProvider<LowCodeWorkbenchItem> {
-	constructor(private readonly kind: LowCodeViewKind) { }
-
-	getTreeItem(element: LowCodeWorkbenchItem): vscode.TreeItem {
-		return element;
+	constructor(private readonly kind: 'variables' | 'datasources' | 'outline', private readonly editors: LowCodeDesignerPanel) {
+		this.onDidChangeTreeData = editors.onDidChange;
 	}
 
-	getChildren(element?: LowCodeWorkbenchItem): LowCodeWorkbenchItem[] {
-		if (element) {
-			return element.children;
+	getTreeItem(element: DesignerNode | vscode.TreeItem): vscode.TreeItem {
+		if (element instanceof vscode.TreeItem) {
+			return element;
 		}
-
-		switch (this.kind) {
-			case 'components':
-				return [
-					new LowCodeWorkbenchItem('Basic', vscode.TreeItemCollapsibleState.Expanded, [
-						this.createComponentItem('Button', 'button'),
-						this.createComponentItem('Container', 'Container'),
-						this.createComponentItem('Text', 'text-paragraph'),
-						this.createComponentItem('Image', 'image-default'),
-						this.createComponentItem('Text Input', 'text-input'),
-						this.createComponentItem('Switch', 'switch')
-					])
-				];
-			case 'variables':
-				return [
-					new LowCodeWorkbenchItem('Page Variables', vscode.TreeItemCollapsibleState.Expanded, [
-						new LowCodeWorkbenchItem('userName: string'),
-						new LowCodeWorkbenchItem('userAge: number')
-					])
-				];
-			case 'datasources':
-				return [
-					new LowCodeWorkbenchItem('No datasources configured')
-				];
-			case 'outline':
-				return [
-					new LowCodeWorkbenchItem('Product Intro Page', vscode.TreeItemCollapsibleState.Expanded, [
-						new LowCodeWorkbenchItem('Hero Section'),
-						new LowCodeWorkbenchItem('Features'),
-						new LowCodeWorkbenchItem('CTA'),
-						new LowCodeWorkbenchItem('Footer')
-					])
-				];
-		}
-	}
-
-	private createComponentItem(label: string, snippetId: string): LowCodeWorkbenchItem {
-		const item = new LowCodeWorkbenchItem(label, vscode.TreeItemCollapsibleState.None, [], {
-			command: 'wigglycode.lowcode.insertComponent',
-			title: vscode.l10n.t('Insert Component'),
-			arguments: [snippetId]
-		});
-		item.tooltip = vscode.l10n.t('Insert {0} into the active WigglyCode page', label);
-		item.iconPath = new vscode.ThemeIcon('add');
+		const item = new vscode.TreeItem(element.title || element.componentName,
+			element.children?.length ? vscode.TreeItemCollapsibleState.Expanded : vscode.TreeItemCollapsibleState.None);
+		item.description = element.componentName;
+		item.id = element.id;
 		return item;
+	}
+
+	getChildren(element?: DesignerNode | vscode.TreeItem): (DesignerNode | vscode.TreeItem)[] {
+		if (element) {
+			return element instanceof vscode.TreeItem ? [] : element.children ?? [];
+		}
+		const editor = this.editors.active;
+		if (!editor) {
+			return [];
+		}
+		try {
+			const page = readPage(editor.document);
+			if (this.kind === 'outline') {
+				return page.components;
+			}
+			return page[this.kind === 'variables' ? 'variables' : 'dataSources'].map(entry => new vscode.TreeItem(`${entry.name} · ${entry.type}`));
+		} catch (error) {
+			return [new vscode.TreeItem(error.message)];
+		}
 	}
 }

@@ -5,101 +5,61 @@
 
 import * as vscode from 'vscode';
 import { LowCodeComponentsViewProvider } from './lowCodeComponentsView';
-import { LowCodeDesignerPanel } from './lowCodeDesignerPanel';
-import { LowCodeProjectProvider } from './lowCodeProjectProvider';
+import { LowCodeDesignerPanel, reportError } from './lowCodeDesignerPanel';
+import { LowCodeProjectProvider, type PageItem } from './lowCodeProjectProvider';
 import { LowCodeWorkbenchViewProvider } from './lowCodeWorkbenchViews';
 
+/** Bind commands to the active custom editor. Opening a page never replaces another page's session. */
 export function activate(context: vscode.ExtensionContext): void {
-	const projectProvider = new LowCodeProjectProvider();
+	const projects = new LowCodeProjectProvider();
+	const editors = new LowCodeDesignerPanel(context.extensionUri);
+	const webviewOptions = { retainContextWhenHidden: true };
+	context.subscriptions.push(projects, editors,
+		vscode.window.registerTreeDataProvider('wigglycode.project', projects),
+		vscode.window.registerCustomEditorProvider(LowCodeDesignerPanel.viewType, editors, { webviewOptions }),
+		vscode.window.registerWebviewViewProvider('wigglycode.components', new LowCodeComponentsViewProvider(context.extensionUri), { webviewOptions })
+	);
+	for (const kind of ['variables', 'datasources', 'outline'] as const) {
+		context.subscriptions.push(vscode.window.registerTreeDataProvider('wigglycode.' + kind, new LowCodeWorkbenchViewProvider(kind, editors)));
+	}
 
-	context.subscriptions.push(vscode.window.registerTreeDataProvider('wigglycode.project', projectProvider));
-	context.subscriptions.push(vscode.window.registerWebviewViewProvider('wigglycode.components', new LowCodeComponentsViewProvider(context.extensionUri), {
-		webviewOptions: { retainContextWhenHidden: true }
-	}));
-	context.subscriptions.push(vscode.window.registerTreeDataProvider('wigglycode.variables', new LowCodeWorkbenchViewProvider('variables')));
-	context.subscriptions.push(vscode.window.registerTreeDataProvider('wigglycode.datasources', new LowCodeWorkbenchViewProvider('datasources')));
-	context.subscriptions.push(vscode.window.registerTreeDataProvider('wigglycode.outline', new LowCodeWorkbenchViewProvider('outline')));
+	function register<Args extends unknown[]>(name: string, action: (...args: Args) => void | Promise<void>): void {
+		context.subscriptions.push(vscode.commands.registerCommand('wigglycode.lowcode.' + name, async (...args: Args) => {
+			try {
+				await action(...args);
+			} catch (error) {
+				reportError(error);
+			}
+		}));
+	}
 
-	context.subscriptions.push(vscode.commands.registerCommand('wigglycode.lowcode.openDesigner', () => {
-		LowCodeDesignerPanel.show(context.extensionUri);
-	}));
-
-	context.subscriptions.push(vscode.commands.registerCommand('wigglycode.lowcode.designMode', () => {
-		LowCodeDesignerPanel.post('designMode');
-	}));
-
-	context.subscriptions.push(vscode.commands.registerCommand('wigglycode.lowcode.previewMode', () => {
-		LowCodeDesignerPanel.post('previewMode');
-	}));
-
-	context.subscriptions.push(vscode.commands.registerCommand('wigglycode.lowcode.codeMode', () => {
-		LowCodeDesignerPanel.post('codeMode');
-	}));
-
-	context.subscriptions.push(vscode.commands.registerCommand('wigglycode.lowcode.selectTool', () => {
-		LowCodeDesignerPanel.post('selectTool');
-	}));
-
-	context.subscriptions.push(vscode.commands.registerCommand('wigglycode.lowcode.panTool', () => {
-		LowCodeDesignerPanel.post('panTool');
-	}));
-
-	context.subscriptions.push(vscode.commands.registerCommand('wigglycode.lowcode.zoomOut', () => {
-		LowCodeDesignerPanel.post('zoomOut');
-	}));
-
-	context.subscriptions.push(vscode.commands.registerCommand('wigglycode.lowcode.zoomIn', () => {
-		LowCodeDesignerPanel.post('zoomIn');
-	}));
-
-	context.subscriptions.push(vscode.commands.registerCommand('wigglycode.lowcode.resetViewport', () => {
-		LowCodeDesignerPanel.post('resetViewport');
-	}));
-
-	context.subscriptions.push(vscode.commands.registerCommand('wigglycode.lowcode.undo', () => {
-		LowCodeDesignerPanel.post('undo');
-	}));
-
-	context.subscriptions.push(vscode.commands.registerCommand('wigglycode.lowcode.redo', () => {
-		LowCodeDesignerPanel.post('redo');
-	}));
-
-	context.subscriptions.push(vscode.commands.registerCommand('wigglycode.lowcode.save', () => {
-		LowCodeDesignerPanel.post('save');
-	}));
-
-	context.subscriptions.push(vscode.commands.registerCommand('wigglycode.lowcode.share', () => {
-		LowCodeDesignerPanel.post('share');
-	}));
-
-	context.subscriptions.push(vscode.commands.registerCommand('wigglycode.lowcode.publish', () => {
-		LowCodeDesignerPanel.post('publish');
-	}));
-
-	context.subscriptions.push(vscode.commands.registerCommand('wigglycode.lowcode.insertComponent', (snippetId: string) => {
-		LowCodeDesignerPanel.show(context.extensionUri);
-		LowCodeDesignerPanel.post('insertComponent', { snippetId });
-	}));
-
-	context.subscriptions.push(vscode.commands.registerCommand('wigglycode.lowcode.initializeProject', async () => {
-		const workspaceFolder = vscode.workspace.workspaceFolders?.[0];
-		if (!workspaceFolder) {
-			vscode.window.showWarningMessage(vscode.l10n.t('Open a workspace folder before initializing a WigglyCode project.'));
-			return;
+	const open = async (item?: PageItem) => {
+		if (item) {
+			await editors.open(item.uri);
 		}
-
-		const lowcodeDir = vscode.Uri.joinPath(workspaceFolder.uri, '.lowcode');
-		const pagesDir = vscode.Uri.joinPath(lowcodeDir, 'pages');
-		const projectFile = vscode.Uri.joinPath(lowcodeDir, 'project.json');
-
-		await vscode.workspace.fs.createDirectory(pagesDir);
-		await vscode.workspace.fs.writeFile(projectFile, new TextEncoder().encode(JSON.stringify({
-			name: workspaceFolder.name,
-			version: '0.0.1',
-			pages: []
-		}, null, 2)));
-
-		projectProvider.refresh();
-		vscode.window.showInformationMessage(vscode.l10n.t('WigglyCode project initialized.'));
-	}));
+	};
+	register('initializeProject', () => projects.initialize());
+	register('newPage', async () => open(await projects.create()));
+	register('renamePage', async (item?: PageItem) => {
+		const target = item ?? await projects.choose();
+		if (target) {
+			await projects.rename(target);
+		}
+	});
+	register('openDesigner', async (item?: PageItem) => open(item ?? await projects.choose()));
+	register('openSource', async (item?: PageItem) => {
+		const uri = item?.uri ?? editors.active?.document.uri ?? (await projects.choose())?.uri;
+		if (uri) {
+			await vscode.commands.executeCommand('vscode.openWith', uri, 'default', vscode.ViewColumn.Beside);
+		}
+	});
+	register('insertComponent', async (snippetId: string) => {
+		if (!editors.active) {
+			await open(await projects.choose());
+		}
+		editors.active?.post('insertComponent', { snippetId });
+	});
+	for (const name of ['designMode', 'previewMode', 'codeMode', 'selectTool', 'panTool', 'zoomOut', 'zoomIn', 'resetViewport', 'undo', 'redo', 'save', 'share']) {
+		register(name, () => editors.active?.post(name));
+	}
 }

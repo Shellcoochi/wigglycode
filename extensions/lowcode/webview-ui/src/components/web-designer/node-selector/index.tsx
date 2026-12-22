@@ -1,4 +1,7 @@
-"use client";
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
 
 import { useEffect, useRef, useState, useCallback } from "react";
 import { cn } from "@/lib/utils";
@@ -49,7 +52,7 @@ const ResizeHandleComponent: React.FC<ResizeHandleProps> = ({
         isCorner && "w-3 h-3"
       )}
       style={{
-        // 🔧 关键: 手柄需要启用 pointer-events 来接收点击
+        // 关键: 手柄需要启用 pointer-events 来接收点击
         pointerEvents: "auto",
       }}
       onMouseDown={(e) => {
@@ -102,7 +105,7 @@ export const NodeSelector: React.FC<{
     if (!canvas || !box) return;
 
     const targetEl = canvas.querySelector<HTMLElement>(
-      `[data-node-id="${nodeId}"]`
+      `[data-node-id="${CSS.escape(nodeId)}"]`
     );
     if (!targetEl) return;
 
@@ -117,7 +120,7 @@ export const NodeSelector: React.FC<{
     box.style.left = `${left}px`;
     box.style.width = `${targetRect.width}px`;
     box.style.height = `${targetRect.height}px`;
-    // 🔧 关键修复: 选择框本身始终不阻挡事件,只有手柄可以交互
+    // 关键修复: 选择框本身始终不阻挡事件,只有手柄可以交互
     box.style.pointerEvents = "none";
     box.style.zIndex = "1000";
     box.style.boxSizing = "border-box";
@@ -133,7 +136,7 @@ export const NodeSelector: React.FC<{
       if (!canvas || !box) return;
 
       const targetEl = canvas.querySelector<HTMLElement>(
-        `[data-node-id="${nodeId}"]`
+        `[data-node-id="${CSS.escape(nodeId)}"]`
       );
       if (!targetEl) return;
 
@@ -149,7 +152,7 @@ export const NodeSelector: React.FC<{
         startWidth: rect.width,
         startHeight: rect.height,
         aspectRatio: rect.width / rect.height,
-        // 🔧 记录初始位置
+        // 记录初始位置
         startTop: rect.top - canvasRect.top + canvas.scrollTop,
         startLeft: rect.left - canvasRect.left + canvas.scrollLeft,
       };
@@ -173,7 +176,7 @@ export const NodeSelector: React.FC<{
       if (!canvas) return;
 
       const targetEl = canvas.querySelector<HTMLElement>(
-        `[data-node-id="${nodeId}"]`
+        `[data-node-id="${CSS.escape(nodeId)}"]`
       );
       if (!targetEl) return;
 
@@ -254,7 +257,7 @@ export const NodeSelector: React.FC<{
 
       // 使用 RAF 更新
       rafId = requestAnimationFrame(() => {
-        // 🔧 修复2: 使用 minWidth/maxWidth 确保宽度可以改变
+        // 修复2: 使用 minWidth/maxWidth 确保宽度可以改变
         targetEl.style.width = `${Math.round(newWidth)}px`;
         targetEl.style.height = `${Math.round(newHeight)}px`;
         targetEl.style.minWidth = "unset";
@@ -280,7 +283,7 @@ export const NodeSelector: React.FC<{
       if (!canvas) return;
 
       const targetEl = canvas.querySelector<HTMLElement>(
-        `[data-node-id="${nodeId}"]`
+        `[data-node-id="${CSS.escape(nodeId)}"]`
       );
       if (!targetEl) return;
       targetEl.style.transition = "";
@@ -294,7 +297,7 @@ export const NodeSelector: React.FC<{
         updates.height = targetEl.style.height;
       }
 
-      // 🔧 保存完成后清理临时样式,让组件使用设置的宽高
+      // 保存完成后清理临时样式,让组件使用设置的宽高
       targetEl.style.minWidth = "";
       targetEl.style.maxWidth = "";
       targetEl.style.minHeight = "";
@@ -335,88 +338,46 @@ export const NodeSelector: React.FC<{
     syncBoxPosition,
   ]);
 
-  // 监听位置变化
+  // Track layout changes from the entire page, including changes to siblings
+  // made in the text editor. Exclude the selection overlay to avoid self-observation.
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas) return;
+    if (!canvas || isResizing) return;
+    const target = canvas.querySelector<HTMLElement>(`[data-node-id="${CSS.escape(nodeId)}"]`);
+    const surface = target?.closest<HTMLElement>("[data-design-surface]");
+    if (!target || !surface) return;
 
+    const observer = new MutationObserver(syncBoxPosition);
+    observer.observe(surface, { attributes: true, childList: true, subtree: true });
+    const resizeObserver = new ResizeObserver(syncBoxPosition);
+    resizeObserver.observe(surface);
+    resizeObserver.observe(target);
+
+    syncBoxPosition();
     const zoomChanged = prevZoomRef.current !== zoom;
     prevZoomRef.current = zoom;
-
     if (zoomChanged) {
-      const startTime = Date.now();
-      const continuousUpdate = () => {
+      const start = performance.now();
+      const update = () => {
         syncBoxPosition();
-        if (Date.now() - startTime < 300) {
-          animationFrameRef.current = requestAnimationFrame(continuousUpdate);
+        if (performance.now() - start < 300) {
+          animationFrameRef.current = requestAnimationFrame(update);
         }
       };
-      continuousUpdate();
-    } else {
-      syncBoxPosition();
+      update();
     }
+    canvas.addEventListener("scroll", syncBoxPosition);
+    window.addEventListener("resize", syncBoxPosition);
 
-    const targetEl = canvas.querySelector<HTMLElement>(
-      `[data-node-id="${nodeId}"]`
-    );
-
-    // 🔧 只在非拖拽改变大小时监听变化
-    if (!isResizing) {
-      // 使用 MutationObserver 监听属性变化
-      const mutationObserver = new MutationObserver(() => {
-        syncBoxPosition();
-      });
-
-      if (targetEl) {
-        mutationObserver.observe(targetEl, {
-          attributes: true,
-          childList: true,
-          subtree: true,
-        });
+    return () => {
+      if (animationFrameRef.current !== null) {
+        cancelAnimationFrame(animationFrameRef.current);
       }
-
-      // 监听父容器的变化
-      const parentEl = targetEl?.parentElement;
-      const parentObserver = new MutationObserver(() => {
-        syncBoxPosition();
-      });
-
-      if (parentEl) {
-        parentObserver.observe(parentEl, {
-          attributes: true,
-          childList: true,
-          subtree: false,
-        });
-      }
-
-      const resizeObserver = new ResizeObserver(() => {
-        syncBoxPosition();
-      });
-
-      if (targetEl) {
-        resizeObserver.observe(targetEl);
-      }
-
-      // 定时器后备
-      const intervalId = setInterval(() => {
-        syncBoxPosition();
-      }, 100);
-
-      canvas.addEventListener("scroll", syncBoxPosition);
-      window.addEventListener("resize", syncBoxPosition);
-
-      return () => {
-        if (animationFrameRef.current) {
-          cancelAnimationFrame(animationFrameRef.current);
-        }
-        mutationObserver.disconnect();
-        parentObserver.disconnect();
-        resizeObserver.disconnect();
-        clearInterval(intervalId);
-        canvas.removeEventListener("scroll", syncBoxPosition);
-        window.removeEventListener("resize", syncBoxPosition);
-      };
-    }
+      observer.disconnect();
+      resizeObserver.disconnect();
+      canvas.removeEventListener("scroll", syncBoxPosition);
+      window.removeEventListener("resize", syncBoxPosition);
+    };
   }, [nodeId, zoom, canvasRef, syncBoxPosition, isResizing]);
 
   return (

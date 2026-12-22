@@ -1,11 +1,16 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
 import { useEffect, useRef } from "react";
-import { Positon } from "../types";
+import { DropPosition } from "../types";
 import { useCanvasRelativeRect } from "../hooks/use-canvas-relative-rect";
 
 type IndicatorVariant = "target" | "context";
 
 const getStyles = (
-  position: Positon,
+  position: DropPosition,
   rect: { top: number; left: number; width: number; height: number },
   variant: IndicatorVariant
 ) => {
@@ -23,7 +28,7 @@ const getStyles = (
   };
 
   const positionConfigs: Record<
-    Positon,
+    DropPosition,
     React.CSSProperties | undefined
   > = {
     left: {
@@ -92,7 +97,7 @@ const getStyles = (
 export const PositionIndicator: React.FC<{
   nodeId: string;
   canvasRef: React.RefObject<HTMLDivElement | null>;
-  position: Positon;
+  position: DropPosition;
   /** target: 精确落点；context: 父容器范围提示（通常配合 inside） */
   variant?: IndicatorVariant;
 }> = ({ nodeId, canvasRef, position, variant = "target" }) => {
@@ -103,7 +108,7 @@ export const PositionIndicator: React.FC<{
     const updatePosition = () => {
       const canvas = canvasRef.current;
       const targetEl = canvas?.querySelector<HTMLElement>(
-        `[data-node-id="${nodeId}"]`
+        `[data-node-id="${CSS.escape(nodeId)}"]`
       );
       const box = boxRef.current;
 

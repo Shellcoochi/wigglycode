@@ -1,9 +1,10 @@
-// binding-selector.tsx - 重新设计的解决方案
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
 
-"use client";
-
-import React, { useState, useEffect } from "react";
-import { Binding, BindingType, Variable, DataSource } from "../types";
+import React, { useState } from "react";
+import type { Binding, BindingType, Variable, DataSource, PropertyValue } from "../types";
 import {
   Select,
   SelectContent,
@@ -17,9 +18,9 @@ import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
 
 interface BindingSelectorProps {
-  value: any;
+  value: PropertyValue;
   binding?: Binding;
-  onChange: (value: any, binding?: Binding) => void;
+  onChange: (value: PropertyValue, binding?: Binding) => void;
   variables?: Variable[];
   dataSources?: DataSource[];
   setterComponent: React.ComponentType<any>;
@@ -35,73 +36,27 @@ export const BindingSelector: React.FC<BindingSelectorProps> = ({
   setterComponent: SetterComponent,
   setterProps = {},
 }) => {
-  const [mode, setMode] = useState<BindingType>("static");
-  const [localBinding, setLocalBinding] = useState<Binding>({ type: "static", value });
-  
-  // 关键：静态值的来源
-  // 1. 如果 binding 存在且有 value，使用 binding.value（这是保存的原始静态值）
-  // 2. 否则使用 props 传入的 value
-  const [staticValue, setStaticValue] = useState(() => {
-    if (binding?.value !== undefined) {
-      return binding.value;
+  // A binding is valid only once its source is selected. Do not submit an
+  // incomplete selection or each intermediate character of a variable path.
+  const [draft, setDraft] = useState<Binding>();
+  const localBinding: Binding = draft ?? binding ?? { type: "static" };
+  const mode = localBinding.type;
+  const handleModeChange = (type: BindingType) => {
+    if (type === mode) {
+      return;
     }
-    return value;
-  });
-
-  // 当外部 props 变化时同步状态
-  useEffect(() => {
-    if (binding) {
-      setMode(binding.type);
-      setLocalBinding(binding);
-      
-      // 关键逻辑：
-      // binding.value 是切换到绑定模式前保存的静态值
-      // 这个值在组件切换时应该保持不变
-      if (binding.value !== undefined) {
-        setStaticValue(binding.value);
+    if (type === "static") {
+      setDraft(undefined);
+      if (binding) {
+        onChange(value);
       }
     } else {
-      // 没有 binding，说明是纯静态模式
-      setMode("static");
-      setLocalBinding({ type: "static", value });
-      setStaticValue(value);
-    }
-  }, [binding, value]);
-
-  // 切换绑定模式
-  const handleModeChange = (newMode: BindingType) => {
-    setMode(newMode);
-    
-    if (newMode === "static") {
-      // 切换回静态：使用保存的静态值
-      const newBinding: Binding = { 
-        type: "static", 
-        value: staticValue 
-      };
-      setLocalBinding(newBinding);
-      onChange(staticValue, newBinding);
-    } else {
-      // 切换到绑定模式：创建绑定，并保存当前静态值
-      const newBinding: Binding = { 
-        type: newMode,
-        value: staticValue // 保存静态值
-      };
-      setLocalBinding(newBinding);
-      onChange(staticValue, newBinding);
+      setDraft({ type });
     }
   };
-
-  // 更新绑定配置
   const updateBinding = (updates: Partial<Binding>) => {
-    const newBinding = { ...localBinding, ...updates };
-    
-    // 如果更新的是 value（静态值更新），同步 staticValue
-    if (updates.value !== undefined) {
-      setStaticValue(updates.value);
-    }
-    
-    setLocalBinding(newBinding);
-    onChange(newBinding.value, newBinding);
+    setDraft(undefined);
+    onChange(value, { ...localBinding, ...updates, value });
   };
 
   const hasBinding = mode !== "static";
@@ -153,11 +108,8 @@ export const BindingSelector: React.FC<BindingSelectorProps> = ({
       >
         {mode === "static" && (
           <SetterComponent
-            value={staticValue}
-            onChange={(newValue: any) => {
-              setStaticValue(newValue);
-              updateBinding({ value: newValue });
-            }}
+            value={value}
+            onChange={onChange}
             {...setterProps}
           />
         )}
@@ -168,12 +120,7 @@ export const BindingSelector: React.FC<BindingSelectorProps> = ({
             {variables.length > 0 ? (
               <Select
                 value={localBinding.variablePath || ""}
-                onValueChange={(path) => {
-                  updateBinding({
-                    variablePath: path,
-                    // 保持 value 不变（这是静态值）
-                  });
-                }}
+                onValueChange={variablePath => updateBinding({ variablePath })}
               >
                 <SelectTrigger>
                   <SelectValue placeholder="选择变量" />
@@ -193,7 +140,7 @@ export const BindingSelector: React.FC<BindingSelectorProps> = ({
               </Select>
             ) : (
               <div className="text-xs text-muted-foreground p-2 bg-muted rounded">
-                暂无可用变量，请先在变量面板中创建
+                当前页面没有可用变量
               </div>
             )}
 
@@ -212,14 +159,22 @@ export const BindingSelector: React.FC<BindingSelectorProps> = ({
             <Label className="text-xs">表达式</Label>
             <Input
               value={localBinding.expression || ""}
-              onChange={(e) => {
-                updateBinding({ expression: e.target.value });
+              onChange={event => setDraft({ type: "expression", expression: event.target.value })}
+              onBlur={() => {
+                if (draft?.expression !== undefined) {
+                  updateBinding(draft);
+                }
               }}
-              placeholder="例如: {{user.name + ' (' + user.age + ')'}}"
+              onKeyDown={event => {
+                if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+                  event.currentTarget.blur();
+                }
+              }}
+              placeholder="例如 {{user.name}}"
               className="font-mono text-xs"
             />
             <div className="text-xs text-muted-foreground">
-              支持 JavaScript 表达式，使用 {`{{...}}`} 包裹
+              填写变量路径，例如 {`{{items[0].title}}`}
             </div>
           </div>
         )}
@@ -253,7 +208,7 @@ export const BindingSelector: React.FC<BindingSelectorProps> = ({
                 </Select>
               ) : (
                 <div className="text-xs text-muted-foreground p-2 bg-muted rounded">
-                  暂无数据源，请先在数据源面板中创建
+                  当前页面没有可用数据源
                 </div>
               )}
             </div>
@@ -283,10 +238,9 @@ export const BindingSelector: React.FC<BindingSelectorProps> = ({
         <div className="text-xs bg-muted p-2 rounded-md font-mono">
           <span className="text-muted-foreground">绑定: </span>
           <span className="text-primary">
-            {mode === "variable" && `{{${localBinding.variablePath}}}`}
+            {mode === "variable" && localBinding.variablePath}
             {mode === "expression" && localBinding.expression}
-            {mode === "datasource" &&
-              `{{${localBinding.datasourceId}.${localBinding.dataPath}}}`}
+            {mode === "datasource" && [localBinding.datasourceId, localBinding.dataPath].filter(Boolean).join(".")}
           </span>
         </div>
       )}
