@@ -186,7 +186,7 @@ export function list(database, table, search) {
 }
 
 /** Keep the foreign key check independent of optional, designer-configured status rules. */
-function checkReferences(database, application, table, record) {
+function checkReferences(database, application, table, record, previous) {
 	for (const field of table.fields) {
 		if (field.type !== 'reference' || record[field.id] === null) {
 			continue;
@@ -194,6 +194,10 @@ function checkReferences(database, application, table, record) {
 		const target = database.prepare('SELECT * FROM ' + identifier(field.reference) + ' WHERE id = ?').get(record[field.id]);
 		if (!target) {
 			throw new RequestError(400, '关联记录不存在 · ' + field.label);
+		}
+		// A disabled parent blocks new associations, not corrections to existing history.
+		if (previous && previous[field.id] === record[field.id]) {
+			continue;
 		}
 		for (const rule of application.rules) {
 			if (rule.enabled && rule.tableId === table.id && rule.referenceId === field.id && target[rule.activeFieldId] !== 1) {
@@ -229,7 +233,7 @@ export function write(database, application, table, operation, id, changes, vali
 	return transaction(database, () => {
 		const previous = operation === 'create' ? undefined : Object.freeze(detail(database, table, id));
 		const record = candidate(table, previous, changes);
-		checkReferences(database, application, table, record);
+		checkReferences(database, application, table, record, previous);
 
 		// Custom validation receives the original text, allowing a domain-specific blank-value message.
 		const message = validate({ tableId: table.id, operation, record, previous });

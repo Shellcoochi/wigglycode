@@ -124,6 +124,11 @@ test('独立服务执行写入规则与手写校验，停用和增量升级保�
 		assert.equal((await api('/api/customers/1/disable', 'POST')).active, false);
 		assert.deepEqual(await api('/api/followups', 'POST', follow, 409), { error: app.rules[0].message });
 		assert.deepEqual(await api('/api/followups?customerId=1'), [saved]);
+		const amended = await api('/api/followups/1', 'PATCH', { content: '补充原记录', customerId: 1 });
+		assert.equal(amended.content, '补充原记录');
+		const other = await api('/api/customers', 'POST', { code: 'C002', name: '另一客户' }, 201);
+		await api('/api/followups/1', 'PATCH', { customerId: other.id });
+		await api('/api/followups/1', 'PATCH', { customerId: 1 }, 409);
 	}
 	assert.equal(existsSync(control), false);
 	app.tables[0].fields.push({ id: 'source', label: '来源', type: 'text', required: false, unique: false });
