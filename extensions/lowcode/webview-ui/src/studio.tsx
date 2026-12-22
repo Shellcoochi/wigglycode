@@ -5,45 +5,37 @@
 
 import { useLayoutEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { customerApp, validateApplication, type Application } from '../../src/application';
+import { pageCount, validateApplication, type Application } from '../../src/application';
 import type { DeploymentView } from '../../src/deploymentStatus';
 import { Input } from './components/ui/input';
 import { InstructionDialog, ProposalPreview, type AIState, type Proposal } from './studio/AI';
-import { Pages, Services } from './studio/Bindings';
+import { Services } from './studio/Bindings';
 import { Deployment } from './studio/Deployment';
+import { host, type DocumentState, type Draft } from './studio/host';
+import { PageWorkspace, type Layouts } from './studio/PageWorkspace';
+import { AccessPanel } from './studio/AccessPanel';
+import { Workflows } from './studio/Workflow';
 import { Model } from './studio/Model';
 import { ActionButton, Dialog, Icon, type Action, type Editor, type Status } from './studio/controls';
 import './styles.css';
 import './studio/studio.css';
 import './studio/ai.css';
+import './studio/theme.css';
 
-interface DocumentState {
-	app: Application;
-	version: number;
-}
-
-interface Draft {
-	app: Application;
-	base: Application;
-}
-
-type HostMessage = { command: 'document'; payload: DocumentState & { accepted?: boolean; draft?: Draft } }
-	| { command: 'status'; payload: Status }
-	| { command: 'deployment'; payload: DeploymentView | null }
-	| { command: 'proposal'; payload: Proposal };
-
-const vscode = acquireVsCodeApi();
-const tabs = [
-	{ label: '数据模型', icon: 'database' }, { label: '服务规则', icon: 'server' },
-	{ label: '页面与绑定', icon: 'layout' }, { label: '运行与发布', icon: 'rocket' }
-];
+document.documentElement.classList.add('studio-theme');
+const tabs = {
+	pages: { label: '页面设计', icon: 'layout' }, data: { label: '数据模型', icon: 'database' },
+	flow: { label: '流程', icon: 'layers' }, rules: { label: '规则', icon: 'server' },
+	access: { label: '权限', icon: 'shield-compact' }
+};
+type Tab = keyof typeof tabs | 'publish';
 
 function Delivery({ send, app, history, deployment, report }: Pick<Editor, 'send' | 'app'> & {
 	history: Status[];
 	deployment: DeploymentView | null;
 	report?: Status;
 }) {
-	const empty = !app.tables.length;
+	const empty = !pageCount(app);
 	return <section className="content stack">
 		<h2>运行与发布</h2>
 		<section className="box stack local-development" aria-label="本地开发">
@@ -103,7 +95,11 @@ function Studio() {
 	const [state, setState] = useState<Workspace>();
 	const [proposal, setProposal] = useState<Proposal>();
 	const [conflict, setConflict] = useState<DocumentState>();
-	const [tab, setTab] = useState(0);
+	const [tab, setTab] = useState<Tab>('pages');
+	const [template, showTemplate] = useState<Application>();
+	const [layouts, setLayouts] = useState<Layouts>();
+	const [preview, setPreview] = useState(false);
+	const [route, navigate] = useState('');
 	const [selected, select] = useState('');
 	const [name, rename] = useState<string>();
 	const [history, log] = useState<Status[]>([]);
@@ -129,18 +125,23 @@ function Studio() {
 			return;
 		}
 		persisted.current = app ? { app, base: state.app } : undefined;
-		vscode.postMessage({ command: 'draft', payload: { app, base: state.app } });
+		host.postMessage({ command: 'draft', payload: { app, base: state.app } });
 	}, [state]);
 
 	useLayoutEffect(() => {
 		// Group local edits until the host accepts the whole document. A different external
 		// revision must not silently replace unsaved work in the webview.
-		function receive({ data }: MessageEvent<HostMessage>) {
+		const unsubscribe = host.listen(data => {
 			switch (data.command) {
 				case 'document': {
 					const current = latest.current;
 					const incoming = data.payload;
 					setProposal(undefined);
+					if (incoming.opened) {
+						setTab('pages');
+						navigate('');
+						select('');
+					}
 					if (incoming.accepted) {
 						setAI(undefined);
 						setInstruction('');
@@ -161,6 +162,22 @@ function Studio() {
 							setState(workspace({ app: draft.base, version: incoming.version }, draft.app));
 						}
 						setConflict(changed ? incoming : undefined);
+					}
+					break;
+				}
+				case 'layouts':
+					setLayouts(data.payload);
+					break;
+				case 'importPage': {
+					const current = latest.current!;
+					const app = current.history[current.index];
+					const site = app.site ?? { pages: [], accent: '#136e65', footer: '' };
+					try {
+						const next = validateApplication({ ...app, site: { ...site, pages: [...site.pages, data.payload] } });
+						setState({ ...current, history: [...current.history.slice(0, current.index + 1), next], index: current.index + 1 });
+						navigate(data.payload.meta.id);
+					} catch (error) {
+						log(items => [{ kind: 'error' as const, message: error.message }, ...items]);
 					}
 					break;
 				}
@@ -191,7 +208,7 @@ function Studio() {
 					// apply work for a cancelled request or a replaced document.
 					const { version, proposalId } = data.payload;
 					if (cancelling.current || version !== latest.current?.version) {
-						vscode.postMessage({ command: 'cancelProposal', payload: { version, proposalId } });
+						host.postMessage({ command: 'cancelProposal', payload: { version, proposalId } });
 						break;
 					}
 					setAI(undefined);
@@ -200,10 +217,9 @@ function Studio() {
 					break;
 				}
 			}
-		}
-		window.addEventListener('message', receive);
-		vscode.postMessage({ command: 'ready' });
-		return () => window.removeEventListener('message', receive);
+		});
+		host.postMessage({ command: 'ready' });
+		return unsubscribe;
 	}, []);
 
 	function send(command: Action, data?: Record<string, string>) {
@@ -221,9 +237,9 @@ function Studio() {
 				setState({ ...state, index });
 				return;
 			}
-			if (state.index > 0) { return; }
+			if (!host.desktop || state.index > 0) { return; }
 		}
-		vscode.postMessage({ command, payload: { app: state?.history[state.index], version: state?.version, ...data } });
+		host.postMessage({ command, payload: { app: state?.history[state.index], version: state?.version, ...data } });
 	}
 
 	useLayoutEffect(() => {
@@ -234,7 +250,7 @@ function Studio() {
 			if (key !== 's' && event.target instanceof Element && event.target.closest('input,textarea')) { return; }
 			event.preventDefault();
 			event.stopPropagation();
-			if (!busy && !document.querySelector('dialog[open]')) {
+			if (!template && !busy && !document.querySelector('dialog[open]')) {
 				send(key === 's' ? 'save' : key === 'z' && !event.shiftKey ? 'undo' : 'redo');
 			}
 		}
@@ -252,61 +268,81 @@ function Studio() {
 	const table = app.tables.find(item => item.id === selected) ?? app.tables[0];
 	const update = (candidate: Application) => {
 		const next = validateApplication(candidate);
+		if (host.home) {
+			host.postMessage({ command: 'createProject', payload: { app: next } });
+			return;
+		}
 		setState({ ...state, history: [...state.history.slice(0, state.index + 1), next], index: state.index + 1 });
 	};
 	const editor = { app, send, update };
-	const currentTab = !table && (tab === 1 || tab === 2) ? 0 : tab;
+	const currentTab = !table && (tab === 'flow' || tab === 'rules') ? 'data' : tab;
 	const respond = (run?: boolean) => {
 		const { version, proposalId } = proposal!;
 		if (run === undefined) {
-			vscode.postMessage({ command: 'cancelProposal', payload: { version, proposalId } });
+			host.postMessage({ command: 'cancelProposal', payload: { version, proposalId } });
 		} else {
 			setAI({ phase: 'applying' });
-			vscode.postMessage({ command: 'applyProposal', payload: { version, proposalId, run } });
+			host.postMessage({ command: 'applyProposal', payload: { version, proposalId, run } });
 		}
 		setProposal(undefined);
 	};
 
-	return <div className="studio">
-		<header className="row top" inert={busy}>
+	const isPreview = currentTab === 'pages' && preview;
+	const go = (index: Tab) => { setTab(index); setPreview(false); };
+	return <div className="studio workbench">
+		{!template && !host.home && <header className="top" inert={busy}>
 			<button className="project" onClick={() => rename(app.name)} title="修改应用名称">
-				<Icon name="circuit-board" /><strong>{app.name}</strong><Icon name="edit" />
+				<svg viewBox="0 0 32 32" width="28" height="28" aria-hidden="true">
+					<defs><linearGradient id="brand"><stop stopColor="#29bffc"/><stop offset="1" stopColor="#9762ff"/></linearGradient></defs>
+					<path fill="none" stroke="url(#brand)" strokeWidth="3.6" strokeLinecap="round" strokeLinejoin="round" d="M3 11l5 11L19 7m-5 13 2 4L29 7M8 16l5-8"/>
+				</svg>
+				<strong>{app.name}</strong>{state.index > 0 && <span className="unsaved" title="有未保存的修改" />}
 			</button>
-			<small>{state.index ? '未保存' : '已同步'}</small><span className="grow" />
-			<ActionButton variant="ghost" title="撤销" icon="undo" onClick={() => send('undo')} />
-			<ActionButton variant="ghost" title="重做" icon="redo" onClick={() => send('redo')} />
-			<ActionButton variant="ghost" icon="save" onClick={() => send('save')}>保存</ActionButton>
-			<ActionButton icon="sparkle" onClick={() => send('ai')}>AI 开发</ActionButton>
-			<ActionButton icon="play" variant="default" disabled={!table} onClick={() => send('run')}>运行</ActionButton>
-		</header>
-		<nav className="row" inert={busy}>{tabs.map((item, index) =>
-			<button key={item.label} disabled={!table && (index === 1 || index === 2)} aria-current={currentTab === index ? 'page' : undefined} onClick={() => setTab(index)}>
-				<Icon name={item.icon} />{item.label}
-			</button>
-		)}</nav>
-		<main inert={busy} key={state.version + '-' + currentTab}>
-			{currentTab === 0 && <Model app={app} update={update} table={table} select={select} welcome={<>
-				<button onClick={() => update(customerApp())}><Icon name="database" /><h2>客户跟进系统</h2><p>客户、跟进记录与停用规则</p></button>
-				<button onClick={() => send('ai')}><Icon name="sparkle" /><h2>用 AI 创建</h2><p>描述业务，预览并确认生成结果</p></button>
+			{!isPreview ? <nav>{(Object.keys(tabs) as (keyof typeof tabs)[]).map(index =>
+				<button key={index} title={!table && (index === 'rules' || index === 'flow') ? '请先在数据模型中创建表' : undefined} disabled={!table && (index === 'rules' || index === 'flow')} aria-current={currentTab === index ? 'page' : undefined} onClick={() => go(index)}>
+					<Icon name={tabs[index].icon} />{tabs[index].label}
+				</button>
+			)}</nav> : <strong>交互预览</strong>}
+			<div className="work-actions">
+				{isPreview ? <ActionButton icon="close" onClick={() => setPreview(false)}>退出预览</ActionButton> : <>
+					<ActionButton variant="ghost" title="撤销" icon="undo" onClick={() => send('undo')} />
+					<ActionButton variant="ghost" title="重做" icon="redo" onClick={() => send('redo')} />
+					{host.desktop ? <>
+						<ActionButton variant="ghost" title="代码模式" icon="code" onClick={() => send('showCode')} />
+						<ActionButton variant="ghost" title="保存设计" icon="save" onClick={() => send('save')}>保存</ActionButton>
+						<ActionButton variant="ghost" icon="sparkle" onClick={() => send('ai')}>AI 开发</ActionButton>
+					</> : <>
+						<ActionButton variant="ghost" icon="new-file" onClick={() => host.postMessage({ command: 'new' })}>新建</ActionButton>
+						<ActionButton variant="ghost" icon="folder-opened" onClick={() => send('importDesign')}>打开</ActionButton>
+						<ActionButton icon="export" onClick={() => send('save')}>导出设计包</ActionButton>
+					</>}
+					<ActionButton icon="play" variant={host.desktop ? 'outline' : 'default'} disabled={!pageCount(app)} onClick={() => { setTab('pages'); setPreview(true); }}>预览</ActionButton>
+					{host.desktop && <ActionButton icon="cloud-upload" variant="default" onClick={() => go('publish')}>发布</ActionButton>}
+				</>}
+			</div>
+		</header>}
+		<main inert={busy}>
+			{currentTab === 'data' && <Model app={app} update={update} table={table} select={select} welcome={<>
+				<button onClick={() => go('pages')}><Icon name="layout" /><h2>设计页面</h2><p>创建自由页面或网站</p></button>
+				{host.desktop && <button onClick={() => send('ai')}><Icon name="sparkle" /><h2>用 AI 创建</h2><p>描述业务，确认生成结果</p></button>}
 			</>} />}
-			{currentTab === 0 && !table && <div className="row start-actions">
-				<ActionButton variant="ghost" icon="folder-opened" onClick={() => send('importDesign')}>导入设计</ActionButton>
-				<ActionButton variant="ghost" icon="settings-gear" onClick={() => send('configureAI')}>配置模型和 API Key</ActionButton>
-			</div>}
-			{currentTab === 1 && <Services {...editor} />}
-			{currentTab === 2 && <Pages {...editor} table={table} select={select} />}
-			{currentTab === 3 && <Delivery app={app} send={send} history={history} deployment={deployment} report={report} />}
+			{currentTab === 'flow' && <Workflows {...editor} onAccess={() => go('access')} />}
+			{currentTab === 'rules' && <Services {...editor} />}
+			{currentTab === 'pages' && <PageWorkspace {...editor} base={state.app} layouts={layouts?.version === state.version ? layouts : undefined}
+				template={template} showTemplate={showTemplate} route={route} navigate={navigate} preview={isPreview} exitPreview={() => setPreview(false)} />}
+			{currentTab === 'publish' && <Delivery app={app} send={send} history={history} deployment={deployment} report={report} />}
+			{currentTab === 'access' && <AccessPanel {...editor} />}
 		</main>
-		<footer className="row status" role="status">
+		{!template && !host.home && <footer className="row status" role="status">
 			{status ? <>
 				<span className={status.kind}>{status.message}</span>
 				{status.version && <code>{status.version}</code>}
 				{status.url && <ActionButton icon="open-preview" variant="ghost" onClick={() => send('openUrl', { url: status.url! })}>{status.url}</ActionButton>}
 				{status.details && <ActionButton icon="list-ordered" variant="ghost" onClick={() => showDetails(true)}>查看详情</ActionButton>}
-			</> : <small>{app.tables.length} 张表 · {app.rules.length} 条规则 · {app.pages.length} 个页面</small>}
+			</> : <small>{pageCount(app)} 个页面 · {app.tables.length} 张表</small>}
 			<span className="grow" />
-			<small>文档 v{state.version}</small>
-		</footer>
+			<small>{host.desktop ? (state.index ? '未保存' : '已保存') : (state.index ? '修改未导出' : '本地设计 · 导出设计包后可在桌面端生成程序')}</small>
+		</footer>}
 		{name !== undefined && <Dialog title="修改应用名称" confirm="确定" close={() => rename(undefined)} onConfirm={() => {
 			update({ ...app, name });
 			rename(undefined);
@@ -315,7 +351,7 @@ function Studio() {
 			edit={setInstruction} configure={() => send('configureAI')} submit={() => {
 				cancelling.current = false;
 				setAI({ phase: 'generating' });
-				vscode.postMessage({ command: 'ai', payload: { app, version: state.version, instruction: instruction.trim() } });
+				host.postMessage({ command: 'ai', payload: { app, version: state.version, instruction: instruction.trim() } });
 			}} close={() => {
 				if (ai.phase === 'editing') {
 					setAI(undefined);
@@ -326,7 +362,7 @@ function Studio() {
 				}
 			}} />}
 		{proposal && <ProposalPreview current={app} proposal={proposal} cancel={() => respond()} apply={respond} />}
-		{details && <Dialog title={status.message} confirm="关闭" cancel="查看记录" close={() => { showDetails(false); setTab(3); }} onConfirm={() => showDetails(false)}>
+		{details && <Dialog title={status.message} confirm="关闭" cancel="查看记录" close={() => { showDetails(false); setTab('publish'); }} onConfirm={() => showDetails(false)}>
 			<pre>{status.details}</pre>
 		</Dialog>}
 		{conflict && <Dialog title="设计文件已修改" confirm="载入外部版本" cancel="保留当前修改" danger close={() => {

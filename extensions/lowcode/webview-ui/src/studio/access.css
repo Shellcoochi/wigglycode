@@ -1,0 +1,63 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+.access-panel .shield { mask-image: url("@vscode/codicons/src/icons/shield.svg"); }
+.access-panel .person { mask-image: url("@vscode/codicons/src/icons/person.svg"); }
+.access-panel .organization { mask-image: url("@vscode/codicons/src/icons/organization.svg"); }
+.access-panel .lock { mask-image: url("@vscode/codicons/src/icons/lock.svg"); }
+.access-panel .unlock { mask-image: url("@vscode/codicons/src/icons/unlock.svg"); }
+.access-panel .check-all { mask-image: url("@vscode/codicons/src/icons/check-all.svg"); }
+.access-panel .copy { mask-image: url("@vscode/codicons/src/icons/copy.svg"); }
+
+.studio .access-panel { container-type: inline-size; max-width: 1080px; margin: 0 auto; padding: clamp(16px, 3vw, 36px); }
+.studio .access-start { max-width: 640px; padding-top: 12vh; align-items: start; }
+.studio .access-start .shield { width: 36px; height: 36px; color: var(--link); }
+.studio .access-start h2 { font-size: 22px; }
+.access-panel .access-tabs { border-bottom: 1px solid var(--line); gap: 20px; }
+.access-tabs button { padding: 6px 0 10px; color: var(--quiet); border-bottom: 2px solid transparent; }
+.access-tabs button[aria-pressed="true"] { color: var(--foreground); border-bottom-color: var(--ring); }
+.access-tabs button:hover { color: var(--link); }
+.studio .access-guest { padding: 12px 16px; background: var(--surface); border-radius: 6px; gap: 16px; }
+.studio .access-guest label { display: flex; align-items: center; gap: 12px; }
+.studio .access-guest select { max-width: 160px; }
+.studio .access-guest small { min-width: min(100%, 200px); }
+.access-layout { display: grid; grid-template-columns: minmax(144px, 22%) minmax(0, 1fr); gap: 24px; }
+.access-list { display: flex; flex-direction: column; gap: 4px; }
+.studio .access-list button {
+	display: flex;
+	align-items: center;
+	text-align: left;
+	gap: 8px;
+	justify-content: start;
+	width: 100%;
+	overflow-wrap: anywhere;
+	border-radius: 5px;
+	padding: 8px 12px;
+}
+.access-list button:hover { background: var(--vscode-list-hoverBackground); }
+.access-list button[aria-pressed="true"] { color: var(--link); background: var(--tint); font-weight: 600; }
+.access-detail h3 { overflow-wrap: anywhere; }
+.access-matrix { overflow: auto; border: 1px solid var(--line); border-radius: 6px; }
+.access-matrix table { width: 100%; text-align: center; font-size: 13px; }
+.access-matrix :is(td, th) { padding: 10px 12px; min-width: 64px; white-space: nowrap; }
+.access-matrix th { font-weight: 500; }
+.access-matrix th:first-child { text-align: left; min-width: 128px; }
+.access-matrix thead { background: var(--surface); }
+.access-matrix tr + tr, .access-matrix tbody { border-top: 1px solid var(--line); }
+.access-matrix tbody tr:hover { background: var(--surface); }
+.access-matrix td span { color: var(--quiet); }
+.access-matrix input { width: 15px; height: 15px; vertical-align: middle; }
+.access-matrix input:disabled { opacity: .4; }
+.access-matrix small { margin-left: 8px; }
+.access-fields { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(168px, 100%), 1fr)); }
+.access-fields :is(input, select) { min-width: 0; }
+.access-command { border-top: 1px solid var(--line); padding-top: 12px; }
+.studio .access-command code { display: block; padding: 12px; margin-top: 6px; color: var(--foreground); user-select: all; background: var(--surface); border-radius: 4px; }
+
+@container (max-width: 610px) {
+	.access-layout { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+	.access-list { flex-direction: row; flex-wrap: wrap; }
+	.studio .access-list button { width: auto; max-width: 100%; }
+}

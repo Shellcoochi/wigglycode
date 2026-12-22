@@ -18,6 +18,7 @@
     "workspace"
   ],
   "activationEvents": [
+    "onStartupFinished",
     "onCommand:wigglycode.lowcode.openDesigner",
     "onCommand:wigglycode.lowcode.initializeProject",
     "onCommand:wigglycode.lowcode.designMode",
@@ -62,6 +63,13 @@
         "icon": "$(circuit-board)",
         "category": "WigglyCode",
         "enablement": "!isWeb"
+      },
+      {
+        "command": "wigglycode.lowcode.showCode",
+        "title": "切换到代码",
+        "icon": "$(code)",
+        "category": "WigglyCode",
+        "enablement": "!isWeb && activeCustomEditorId == 'wigglycode.lowcode.application'"
       },
       {
         "command": "wigglycode.lowcode.openDesigner",
@@ -360,6 +368,10 @@
       ],
       "commandPalette": [
         {
+          "command": "wigglycode.lowcode.showCode",
+          "when": "!isWeb && activeCustomEditorId == 'wigglycode.lowcode.application'"
+        },
+        {
           "command": "wigglycode.lowcode.designMode",
           "when": "activeCustomEditorId == 'wigglycode.lowcode.designer'"
         },
@@ -455,9 +467,9 @@
       "properties": {
         "wigglycode.lowcode.openApplicationOnStartup": {
           "type": "boolean",
-          "default": false,
+          "default": true,
           "scope": "window",
-          "description": "打开已有全栈工程时自动显示应用设计器。仅打开设计，不运行或部署应用。"
+          "description": "打开含 .lowcode/application.json 的可信本机工程时自动进入应用设计。不会自动运行或部署应用。"
         }
       }
     }
@@ -469,6 +481,8 @@
     "build-ext": "node --experimental-strip-types ../../node_modules/gulp/bin/gulp.js --gulpfile ../../build/gulpfile.extensions.ts compile-extension:lowcode",
     "build-webview": "node ./esbuild.webview.mts",
     "compile-web": "npm-run-all2 -lp bundle-web typecheck-web",
+    "build:studio": "node esbuild.webview.mts && node scripts/standalone.mjs",
+    "test:studio": "node --test --test-concurrency=1 test/site.test.mjs test/applicationView.test.mjs test/access.test.mjs test/workflow.test.mjs test/starters.test.mjs test/standalone.test.mjs test/siteAI.test.mjs test/openApi.test.mjs test/shop.test.mjs",
     "bundle-web": "node ./esbuild.browser.mts",
     "typecheck-web": "node ../../node_modules/@typescript/native/lib/tsc.js --project ./tsconfig.json --noEmit",
     "watch-web": "npm-run-all2 -lp watch-bundle-web watch-typecheck-web",

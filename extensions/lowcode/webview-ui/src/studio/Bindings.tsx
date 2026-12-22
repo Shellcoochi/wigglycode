@@ -4,11 +4,12 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { useRef, useState } from 'react';
-import { DisplayExpressionError, displayFields, renderDisplay, type AppPage, type Application, type Rule, type Table } from '../../../src/application';
+import { DisplayExpressionError, displayFields, editableField, renderDisplay, type AppPage, type Application, type Rule, type Table } from '../../../src/application';
+import { host } from './host';
 import { Input } from '../components/ui/input';
 import { Switch } from '../components/ui/switch';
-import { ActionButton, Dialog, Icon, TablePicker, nextId, type Editor, type Selection } from './controls';
-import { caption, fieldFor, FieldInput, pageFor, tableFor, valueOf, type Choices, type Row, type Value } from './RecordFields';
+import { ActionButton, Dialog, Icon, nextId, type Editor } from './controls';
+import { sample, fieldFor, pageFor, type Value } from './RecordFields';
 import { Validation } from './Validation';
 import './display.css';
 
@@ -83,67 +84,12 @@ export function Services({ app, update, send }: Editor) {
 				<div className="reject">条件不满足 → 拒绝并返回「{rule.message}」</div>
 			</section>;
 		})}
-		<Validation app={app} send={send} sample={sample} />
+		{host.desktop && <Validation app={app} send={send} sample={sample} />}
 		{edit && <RuleEditor app={app} update={update} selected={edit === 'new' ? undefined : edit} close={() => setEdit(undefined)} />}
 		{remove && <Dialog title="删除规则" confirm="删除" danger close={() => setRemove(undefined)} onConfirm={() => {
 			update({ ...app, rules: app.rules.filter(rule => rule !== remove) });
 			setRemove(undefined);
 		}}>删除「{remove.id}」后，服务将不再执行这项校验。</Dialog>}
-	</section>;
-}
-
-/** Every table gets one synthetic row. Matching IDs let foreign keys resolve without recursive lookups. */
-function sample(table: Table): Row {
-	const row: Row = { id: 1, createdAt: '2026-01-01T10:00:00.000Z' };
-	for (const field of table.fields) {
-		row[field.id] = { text: field.label + '示例', datetime: row.createdAt, number: 123, boolean: true, reference: 1 }[field.type];
-	}
-	return row;
-}
-
-/** Read the same bindings and field renderers as the generated app, without touching the database. */
-function BindingPreview({ app, table, select }: Pick<Editor, 'app'> & Selection) {
-	const page = pageFor(app, table);
-	const choices: Choices = Object.fromEntries(app.tables.map(item => [item.id, [sample(item)]]));
-	const row = choices[table.id][0];
-	const columns = page.columns.map(id => fieldFor(table, id));
-	const links = app.tables.flatMap(child => child.fields.flatMap(field => {
-		if (!field.reference || child.id !== table.id && field.reference !== table.id) { return []; }
-		return [{ child, field, parent: tableFor(app, field.reference) }];
-	}));
-	return <section className="box stack binding-preview" aria-label="绑定预览">
-		<div className="row"><h3><Icon name="open-preview" />即时预览</h3><span className="grow" /><small>示例数据 · 只读</small></div>
-		<fieldset disabled className="preview-filters">
-			<Input type="search" aria-label="搜索" placeholder={'搜索' + table.name} />
-			{page.filters.map(id => <FieldInput key={id} app={app} table={table} filter field={fieldFor(table, id)} choices={choices} />)}
-		</fieldset>
-		<div className="preview-grid">
-			<table aria-label={page.title + '列表预览'}>
-				<thead><tr>{page.display && <th>{table.name}</th>}{columns.map(field => <th key={field.id}>{field.label}</th>)}</tr></thead>
-				<tbody><tr>
-					{page.display && <td className="display-value">{caption(app, table, row)}</td>}
-					{columns.map(field => <td key={field.id}>{valueOf(app, table, field, row, choices)}</td>)}
-				</tr></tbody>
-			</table>
-		</div>
-		<h3>新增与编辑</h3>
-		{page.fields.length ? <fieldset disabled className="preview-form">
-			{page.fields.map(id => {
-				const field = fieldFor(table, id);
-				return <label key={id}>{field.label}{field.required && ' *'}
-					<FieldInput app={app} table={table} field={field} choices={choices} initial={row[id]} />
-				</label>;
-			})}
-		</fieldset> : <small>当前没有绑定可编辑字段。</small>}
-		{links.length > 0 && <div className="preview-links">
-			<h3>关联记录</h3>
-			{links.map(({ child, field, parent }) => {
-				const target = child === table ? parent : child;
-				return <button key={child.id + '.' + field.id} className="relation" title={'查看' + target.name + '的页面绑定'} onClick={() => select(target.id)}>
-					<Icon name="link" />{child.name} · {field.label} → {parent.name} · ID
-				</button>;
-			})}
-		</div>}
 	</section>;
 }
 
@@ -184,7 +130,7 @@ function DisplayEditor({ table, page, save, close }: {
 		editor.focus();
 	}
 
-	return <Dialog title="列表显示表达式" confirm="应用" disabled={!!error} onConfirm={() => {
+	return <Dialog title="记录标题" confirm="应用" disabled={!!error} onConfirm={() => {
 		if (!error) { save(display === initial ? page.display : display); }
 	}} close={close}>
 		<p>点击字段插入占位符，可在字段间添加文字。清空后移除显示值。</p>
@@ -228,15 +174,20 @@ function DisplayEditor({ table, page, save, close }: {
 	</Dialog>;
 }
 
-const lists = { columns: '列表列', fields: '新增与编辑', filters: '精确筛选' };
+const lists = { columns: '列表', fields: '表单', filters: '筛选' };
 
-export function Pages({ app, update, send, table, select }: Editor & Selection) {
+export type BindingMode = keyof typeof lists;
+
+export function Pages({ app, update, send, table, mode, setMode }: Editor & {
+	table: Table;
+	mode: BindingMode;
+	setMode: (mode: BindingMode) => void;
+}) {
 	const page = pageFor(app, table);
-	const [mode, setMode] = useState<keyof typeof lists>('columns');
 	const [editing, setEditing] = useState<'title' | 'display'>();
 	const [name, setName] = useState('');
 	const bound = page[mode];
-	const options = mode === 'fields' ? table.fields.filter(f => f.id !== table.activeFieldId)
+	const options = mode === 'fields' ? table.fields.filter(f => editableField(table, f.id))
 		: [fieldFor(table, 'id'), ...table.fields, fieldFor(table, 'createdAt')];
 	const ids = [...bound, ...options.map(f => f.id).filter(id => !bound.includes(id))];
 	const patch = (changes: Partial<AppPage>) => update({ ...app, pages: app.pages.map(p => p === page ? { ...p, ...changes } : p) });
@@ -246,16 +197,12 @@ export function Pages({ app, update, send, table, select }: Editor & Selection) 
 		patch({ [mode]: values });
 	};
 	const api = '/api/' + table.id;
-	return <section className="content stack">
-		<div className="row">
-			<TablePicker table={table} select={select} app={app} /><h2>{page.title}</h2>
+	return <section className="record-inspector">
+		<header className="row">
+			<h2 className="grow">{page.title}</h2>
 			<ActionButton icon="edit" title="修改页面标题" variant="ghost" onClick={() => { setName(page.title); setEditing('title'); }} />
-			<span className="grow" />
-			<ActionButton icon="layout" onClick={() => send('editPage', { tableId: table.id })}>页面设计器</ActionButton>
-		</div>
-		<div className="binding-grid binding-workspace">
-			<div className="box stack">
-				<h3>字段映射</h3>
+		</header>
+		<section className="mapping">
 				<div className="row">{(Object.keys(lists) as (keyof typeof lists)[]).map(key =>
 					<button key={key} aria-pressed={mode === key} onClick={() => setMode(key)}>{lists[key]}</button>
 				)}</div>
@@ -266,7 +213,7 @@ export function Pages({ app, update, send, table, select }: Editor & Selection) 
 						<label className="grow"><input type="checkbox" checked={checked}
 							disabled={mode === 'fields' && f.required || mode === 'columns' && checked && bound.length === 1}
 							onChange={() => patch({ [mode]: checked ? bound.filter(item => item !== id) : [...bound, id] })} />
-							{f.label}{f.required && mode === 'fields' && ' *'}<code>{id}</code>
+							{f.label}{f.required && mode === 'fields' && ' *'}
 						</label>
 						{checked && <>
 							<ActionButton icon="chevron-up" title={'上移 ' + f.label} variant="ghost" disabled={!i} onClick={() => move(i, i - 1)} />
@@ -274,21 +221,27 @@ export function Pages({ app, update, send, table, select }: Editor & Selection) 
 						</>}
 					</div>;
 				})}</div>
-				<small>表单始终包含必填字段。自定义布局可在页面设计器中查看。</small>
-			</div>
-			<BindingPreview app={app} table={table} select={select} key={table.id} />
-		</div>
-		<div className="binding-grid">
-			<div className="box stack">
-				<div className="row"><h3>列表显示表达式</h3><span className="grow" />
+			{mode === 'fields' && <>
+				<small>必填字段始终显示。调整字段顺序，画布会同步更新。</small>
+				{host.desktop && <ActionButton icon="layout" onClick={() => send('editPage', { tableId: table.id })}>编辑表单布局</ActionButton>}
+			</>}
+		</section>
+		<section>
+				<div className="row"><h3>记录标题</h3><span className="grow" />
 					<ActionButton icon="code" onClick={() => setEditing('display')}>编辑表达式</ActionButton>
 				</div>
 				{page.display ? <><code>{page.display}</code><p>示例预览 · {renderDisplay(page.display, sample(table))}</p></>
-					: <small>将多个字段组合成一个展示值，例如客户编号和名称。</small>}
-			</div>
-			<div className="box stack">
-				<h3>接口与事件</h3>
-				<small>选择数据表以绑定同一组读写接口。</small>
+					: <small>可组合多个字段，例如编号和名称。</small>}
+		</section>
+		<section className="stack">
+			<h3>提交行为</h3>
+				<label><Switch checked={page.refresh} onCheckedChange={refresh => patch({ refresh })} />提交成功后刷新列表</label>
+				<label>请求失败时<select value={page.errorMode ?? 'inline'} onChange={e => patch({ errorMode: e.target.value as AppPage['errorMode'] })}>
+					<option value="inline">在页面内显示错误</option><option value="toast">弹出错误提示</option>
+				</select></label>
+		</section>
+		<details>
+			<summary>数据接口</summary>
 				<div className="routes">
 					<div>列表<code>GET {api}</code></div>
 					<div>详情<code>GET {api}/:id</code></div>
@@ -296,12 +249,7 @@ export function Pages({ app, update, send, table, select }: Editor & Selection) 
 					<div>编辑<code>PATCH {api}/:id</code></div>
 					{table.activeFieldId && <div>停用<code>POST {api}/:id/disable</code></div>}
 				</div>
-				<label><Switch checked={page.refresh} onCheckedChange={refresh => patch({ refresh })} />提交成功后刷新列表</label>
-				<label>请求失败时<select value={page.errorMode ?? 'inline'} onChange={e => patch({ errorMode: e.target.value as AppPage['errorMode'] })}>
-					<option value="inline">在页面内显示错误</option><option value="toast">弹出错误提示</option>
-				</select></label>
-			</div>
-		</div>
+		</details>
 		{editing === 'title' && <Dialog title="修改页面标题" close={() => setEditing(undefined)} onConfirm={() => {
 			patch({ title: name });
 			setEditing(undefined);

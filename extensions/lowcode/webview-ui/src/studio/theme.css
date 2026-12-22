@@ -1,0 +1,158 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+/*
+ * The webview host writes VS Code tokens to documentElement.style on every theme change.
+ * Only that token bridge needs priority over inline values. The application in the canvas
+ * has its own document and stylesheet, independent of these workbench colors.
+ */
+html.studio-theme {
+	color-scheme: light;
+	scrollbar-color: var(--vscode-scrollbarSlider-background) var(--vscode-editor-background);
+	--vscode-font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif !important;
+	--vscode-editor-font-family: ui-monospace, "SFMono-Regular", Consolas, monospace !important;
+	--vscode-font-size: 13px !important;
+	--vscode-font-weight: 400 !important;
+	--vscode-foreground: #1d273b !important;
+	--vscode-editor-foreground: var(--vscode-foreground) !important;
+	--vscode-editor-background: #ffffff !important;
+	--vscode-descriptionForeground: #606d82 !important;
+	--vscode-textLink-foreground: #454fc8 !important;
+	--vscode-textLink-activeForeground: #303aa8 !important;
+	--vscode-textPreformat-foreground: var(--vscode-foreground) !important;
+	--vscode-textPreformat-background: transparent !important;
+	--vscode-panel-border: #e1e6ef !important;
+	--vscode-widget-border: #d9dfeb !important;
+	--vscode-sideBar-background: #f5f7fb !important;
+	--vscode-menu-background: #ffffff !important;
+	--vscode-menu-foreground: var(--vscode-foreground) !important;
+	--vscode-list-hoverBackground: #f0f3fa !important;
+	--vscode-list-hoverForeground: #141e36 !important;
+	--vscode-input-background: #fafbfe !important;
+	--vscode-input-foreground: var(--vscode-foreground) !important;
+	--vscode-input-border: #d6ddea !important;
+	--vscode-button-background: #5059dc !important;
+	--vscode-button-foreground: #ffffff !important;
+	--vscode-button-secondaryBackground: #eff2f8 !important;
+	--vscode-button-secondaryForeground: #35425b !important;
+	--vscode-focusBorder: #606bea !important;
+	--vscode-charts-purple: #7849ca !important;
+	--vscode-testing-iconPassed: #10795a !important;
+	--vscode-editorWarning-foreground: #9c5a0a !important;
+	--vscode-errorForeground: #c3314c !important;
+	--vscode-gitDecoration-addedResourceForeground: var(--vscode-testing-iconPassed) !important;
+	--vscode-gitDecoration-deletedResourceForeground: var(--vscode-errorForeground) !important;
+	--vscode-scrollbarSlider-background: #cbd3e1 !important;
+	--vscode-scrollbarSlider-hoverBackground: #acb8cd !important;
+	--vscode-scrollbarSlider-activeBackground: #8694af !important;
+}
+
+html.studio-theme body { padding: 0; }
+html.studio-theme .studio {
+	--surface: #f5f7fb;
+	--tint: #ecefff;
+	--workspace: #f3f5fa;
+	--elevation: 0 1px 2px #1a25450a, 0 4px 12px #22386905;
+	font-family: var(--vscode-font-family);
+	font-size: var(--vscode-font-size);
+	font-weight: 400;
+	color: var(--foreground);
+	background: var(--background);
+}
+html.studio-theme .studio ::selection { background: #dce1ff; color: #17244b; }
+html.studio-theme .studio :focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+html.studio-theme .studio :is(h1, h2, h3) { color: #18233a; }
+html.studio-theme .studio :is(p, small) { line-height: 1.65; }
+
+/* Reserve the strongest color for the active tool, current selection and primary action. */
+html.studio-theme .workbench > .top { background: white; border-color: var(--line); }
+html.studio-theme .workbench .project { gap: 10px; }
+html.studio-theme .workbench .project .edit { opacity: .65; }
+html.studio-theme .workbench .project:is(:hover, :focus-visible) .edit { opacity: 1; }
+html.studio-theme .workbench nav button[aria-current] { color: var(--link); border-color: var(--primary); }
+html.studio-theme .workbench nav button[aria-current] .material-icon { color: var(--primary); }
+html.studio-theme .workbench .work-actions { color: #42506a; }
+html.studio-theme .workbench .work-actions button:has(.sparkle) { color: #6841b6; }
+html.studio-theme .workbench footer.status { background: #fbfcfe; }
+
+html.studio-theme .studio [data-slot="button"] { border-radius: 6px; font-weight: 500; }
+html.studio-theme .studio button.bg-primary { color: var(--primary-foreground); background: var(--primary); box-shadow: 0 1px 2px #2e388429; }
+html.studio-theme .studio button.bg-primary:hover { background: #414bc8; }
+html.studio-theme .studio button.bg-destructive { background: var(--destructive); color: white; }
+html.studio-theme .studio button.bg-destructive:hover { background: #a7233c; }
+html.studio-theme .studio button.bg-background { background: white; border-color: var(--border); box-shadow: 0 1px 2px #24376008; }
+html.studio-theme .studio button.bg-background:hover { color: var(--link); background: #fafaff; border-color: #bec7f7; }
+html.studio-theme .studio button:has(.trash):enabled:hover { color: var(--destructive); background: #fff0f2; }
+html.studio-theme .studio :is(select, textarea, input:not([type="checkbox"])) {
+	border-radius: 6px;
+	box-shadow: none;
+}
+html.studio-theme .studio :is(input, textarea)::placeholder { color: #788396; }
+html.studio-theme .studio :is(select, textarea, input:not([type="checkbox"])):focus {
+	border-color: var(--ring);
+	background: white;
+	outline: 0;
+	box-shadow: 0 0 0 3px #606bea20;
+}
+html.studio-theme .studio :is(.devices, .choice-list, .mapping > .row) { background: #f0f3f9; }
+html.studio-theme .studio :is(.devices, .choice-list, .mapping) [aria-pressed="true"] {
+	background: white;
+	color: var(--link);
+	box-shadow: 0 1px 3px #23305722;
+}
+
+/* Preserve the artboard's measured bounds and the diagram's node and connector geometry. */
+html.studio-theme .studio :is(.page-rail, .page-inspector, .canvas-tools, .inspector, .tools, .caption) { background: white; }
+html.studio-theme .studio :is(.canvas-stage, .board) {
+	background-color: var(--workspace);
+	background-image: radial-gradient(#d5dceb 0.8px, transparent 1px);
+	background-size: 18px 18px;
+}
+html.studio-theme .studio .canvas-stage .artboard { box-shadow: 0 0 0 1px #2330570b, 0 3px 8px #14244e09, 0 10px 28px #14244e0b; }
+html.studio-theme .studio .page-links button[aria-current] { color: var(--link); background: var(--tint); font-weight: 600; }
+html.studio-theme .studio .layer-list button[aria-pressed="true"] .material-icon { color: var(--link); }
+html.studio-theme .studio .site-grid [data-slot="button"]:hover .material-icon { color: currentColor; }
+html.studio-theme .studio .sheet article { box-shadow: 0 2px 4px #14244e08, 0 6px 16px #14244e0c; }
+html.studio-theme .studio .sheet article.selected { box-shadow: 0 0 0 3px #636dea1c, 0 6px 16px #14244e10; }
+html.studio-theme .studio .selected .table-title { background: #f0f2ff; }
+html.studio-theme .studio .sheet .db-row { border-color: #edf0f6; }
+html.studio-theme .studio .sheet .db-row.system { background: #fbfcfe; }
+
+/* Empty projects emphasize the available starting points without changing the tool rail. */
+html.studio-theme .page-workspace:has(.work-start) { background: #f7f9fd; }
+html.studio-theme .work-start h1 { font-size: clamp(23px, 2.2vw, 29px); letter-spacing: -.02em; }
+html.studio-theme .work-start > p { font-size: 14px; }
+html.studio-theme .studio :is(.start-options button, .starts button, .box) {
+	background: white;
+	border-radius: 10px;
+	box-shadow: var(--elevation);
+}
+html.studio-theme .studio :is(.start-options, .starts) button:hover {
+	color: var(--link);
+	background: #fcfcff;
+	border-color: #a5aff2;
+	box-shadow: 0 5px 18px #33489712;
+}
+html.studio-theme .studio .start-options button:hover h2 { color: inherit; }
+html.studio-theme .studio .start-options button:has(.sparkle) {
+	grid-column: 1 / -1;
+	display: grid;
+	grid-template-columns: auto 1fr;
+	align-items: center;
+	gap: 2px 16px;
+	padding-block: 14px;
+	background: linear-gradient(110deg, #f1efff, #f0f5ff);
+	border-color: #dddffc;
+}
+html.studio-theme .studio .start-options button:has(.sparkle):hover { border-color: #ac9fe8; }
+html.studio-theme .studio .start-options .sparkle { grid-row: 1 / 3; color: var(--vscode-charts-purple); }
+html.studio-theme .studio .start-options button:has(.sparkle) h2 { margin: 0; }
+
+html.studio-theme .studio dialog { border-radius: 12px; box-shadow: 0 8px 24px #19274714, 0 22px 60px #16214226; }
+html.studio-theme .studio dialog::backdrop { background: #15234148; }
+html.studio-theme .studio dialog footer { background: #fbfcff; }
+html.studio-theme .studio .workflow-map { box-shadow: var(--elevation); }
+html.studio-theme .studio .access-tabs button { margin-bottom: -1px; border-radius: 0; padding: 8px 0; background: transparent; }
+html.studio-theme .studio .access-tabs button[aria-pressed="true"] { border-bottom-color: var(--primary); color: var(--link); font-weight: 600; }

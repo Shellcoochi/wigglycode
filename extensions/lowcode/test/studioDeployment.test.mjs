@@ -22,9 +22,30 @@ const hooks = registerHooks({
 });
 const require = createRequire(import.meta.url);
 const { Studio } = require('../out/studio.js');
+const { writeStarter } = require('../out/start.js');
+const { storefront } = require('../out/starters.js');
+const { portalTemplate } = require('../out/site.js');
+const { emptyApp } = require('../out/application.js');
 const { LowCodeProjectProvider } = require('../out/lowCodeProjectProvider.js');
 const { workspace, window, CancellationError } = require('vscode');
 hooks.deregister();
+
+test('首次创建写入网站与表单，重复选择同一目录不会覆盖已有工程', async t => {
+	for (const app of [{ ...emptyApp(), site: portalTemplate() }, storefront()]) {
+		const root = mkdtempDisposableSync(join(tmpdir(), 'studio-create-'));
+		t.after(() => root.remove());
+		const read = file => JSON.parse(readFileSync(join(root.path, '.lowcode', file), 'utf8'));
+		await writeStarter(root.path, app);
+		const manifest = read('project.json');
+		assert.deepEqual(manifest.pages, app.tables.map(table => 'form_' + table.id));
+		for (const id of manifest.pages) {
+			assert.equal(read('pages/' + id + '.page.json').meta.id, id);
+		}
+		await assert.rejects(writeStarter(root.path, customerApp()), { code: 'EEXIST' });
+		assert.deepEqual(read('application.json'), app);
+		assert.deepEqual(read('project.json'), manifest);
+	}
+});
 
 function fixture(t) {
 	const root = mkdtempDisposableSync(join(tmpdir(), 'studio-deploy-'));
@@ -50,6 +71,8 @@ function fixture(t) {
 	const projects = { folder: { uri: { fsPath: root.path } }, load: LowCodeProjectProvider.prototype.load };
 	const runtime = {};
 	const studio = new Studio(context, { projects }, runtime, { appendLine() {} }, document, panel);
+	const stylesheet = /name="application-stylesheet" content="data:text\/css;base64,([^"]+)"/.exec(panel.webview.html);
+	assert.deepEqual(Buffer.from(stylesheet[1], 'base64'), readFileSync(join(extensionPath, 'webview-dist/app.css')));
 	studio.remote = {};
 	const send = (command, payload) => studio.receive(command, payload);
 	const latest = command => messages.findLast(item => item.command === command).payload;

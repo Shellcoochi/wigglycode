@@ -3,17 +3,17 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
 import * as vscode from 'vscode';
 import { validateApplication, type Application } from './application';
-import { applicationPrompt, proposeApplication } from './applicationAI';
+import { applicationPrompt, modelContext, proposeApplication } from './applicationAI';
 import { readApplication, snapshot } from './applicationProject';
 import { checkApplication } from './checkApplication';
 import { type Delivery, type Running, type Target } from './delivery';
 import { expectedRelease, type DeploymentStatus, type DeploymentView } from './deploymentStatus';
 import type { activate } from './extension';
-import { exportDesign, parseDesignArchive, type Design } from './forms';
+import { exportDesign, parseDesignArchive, portablePage, type Design } from './forms';
 import { buildEnvironment, customFile, exportSource, generate, withBuiltSource, type Difference, type Source } from './generation';
 import { loadWebview } from './lowCodeComponentsView';
 import { planImport } from './projectImport';
@@ -111,17 +111,24 @@ export class Studio {
 				this.request?.cancel();
 				this.pending = undefined;
 				this.sync();
+				void this.refreshLayouts();
+			} else if (!this.saving && panel.active && event.contentChanges.length
+				&& event.document.uri.fsPath.startsWith(join(this.root.fsPath, '.lowcode', 'pages') + sep)) {
+				void this.refreshLayouts();
 			}
 		});
 		panel.onDidChangeViewState(() => {
 			if (!panel.visible) { this.request?.cancel(); }
+			else if (panel.active) { void this.refreshLayouts(); }
 		});
 		panel.onDidDispose(() => {
 			messages.dispose();
 			changes.dispose();
 			this.request?.cancel();
 		});
-		loadWebview(panel.webview, context.extensionUri, 'studio');
+		// The nested about:blank document cannot fetch resources via the host's Webview URI.
+		const css = readFileSync(join(context.extensionPath, 'webview-dist', 'app.css'), 'base64');
+		loadWebview(panel.webview, context.extensionUri, 'studio', css);
 	}
 
 	private sync(initial = false, accepted = false) {
@@ -142,12 +149,27 @@ export class Studio {
 
 	private get root() { return this.services.projects.folder.uri; }
 
+	/** Capture the same open form buffers used by export, including edits made in the layout editor. */
+	private async refreshLayouts() {
+		const version = this.document.version;
+		try {
+			const project = await snapshot(this.services.projects, this.document, version);
+			const forms = Object.fromEntries(project.pages.map(page => [page.meta.id.slice('form_'.length), portablePage(page)]));
+			void this.panel.webview.postMessage({ command: 'layouts', payload: { forms, version } });
+		} catch (error) {
+			if (version === this.document.version && !this.saving) {
+				void this.panel.webview.postMessage({ command: 'layouts', payload: { error: error.message, version } });
+			}
+		}
+	}
+
 	private async save(project: Project, design: Design, incoming?: ReturnType<typeof planImport>) {
 		this.saving = true;
 		try {
 			await project.save(design, incoming);
 			await this.context.workspaceState.update(draftKey, undefined);
 			this.sync(false, true);
+			await this.refreshLayouts();
 		} finally {
 			this.saving = false;
 		}
@@ -159,6 +181,7 @@ export class Studio {
 			if (vscode.workspace.isTrusted) {
 				const { project, needsManifestSave } = await this.services.projects.load();
 				this.showTarget(needsManifestSave ? undefined : this.configuredTarget(project.id));
+				await this.refreshLayouts();
 			}
 			return;
 		}
@@ -208,6 +231,19 @@ export class Studio {
 
 	private async dispatch(command: string, payload: Payload) {
 		switch (command) {
+			case 'showCode':
+				await vscode.commands.executeCommand('wigglycode.lowcode.showCode');
+				return;
+			case 'importPage': {
+				const project = await snapshot(this.services.projects, this.document, payload.version, 'project');
+				const choices = project.pages.filter(page => !page.meta.id.startsWith('form_'));
+				if (!choices.length) { throw new Error('此工程还没有独立设计的页面'); }
+				const selection = await vscode.window.showQuickPick(choices.map(page => ({ label: page.meta.name, page })), { title: '复制独立页面到网站' });
+				if (!selection) { throw new vscode.CancellationError(); }
+				project.check();
+				void this.panel.webview.postMessage({ command: 'importPage', payload: portablePage(selection.page) });
+				return;
+			}
 			case 'configureTarget':
 			case 'inspectDeployment':
 			case 'resumeDeployment':
@@ -277,7 +313,7 @@ export class Studio {
 			// Serialize the captured buffers without saving the user's draft or independent documents.
 			const value = exportDesign(project.prepare(payload.app), project.pages);
 			const path = await exportFile(this.root, 'json', new TextEncoder().encode(JSON.stringify(value, null, 2) + '\n'), project.check);
-			return this.status('ok', '已导出设计 · ' + value.pages.length + ' 个页面', { details: path });
+			return this.status('ok', '已导出设计 · ' + (value.pages.length + (value.app.site?.pages.length ?? 0)) + ' 个页面', { details: path });
 		}
 		if (command === 'importDesign') {
 			const [file] = await vscode.window.showOpenDialog({ filters: { WigglyCode: ['json'] }, canSelectMany: false }) ?? [];
@@ -287,7 +323,7 @@ export class Studio {
 			await confirm('导入「' + design.app.name + '」并替换当前应用设计？', '导入设计',
 				incoming.summary + '\n\n保留本工程的标识、数据库和手写代码。');
 			await this.save(project, design, incoming);
-			return this.status('ok', '已导入 ' + design.app.name + ' · ' + pages.length + ' 个页面');
+			return this.status('ok', '已导入 ' + design.app.name + ' · ' + (pages.length + (design.app.site?.pages.length ?? 0)) + ' 个页面');
 		}
 		const design = project.prepare(payload.app);
 		if (project.needsManifestSave && (command === 'deploy' || command === 'preflight' || command === 'exportSource')) {
@@ -569,7 +605,7 @@ export class Studio {
 				app,
 				(failure, previousOperations) => send({
 					system: applicationPrompt,
-					user: JSON.stringify({ instruction, app, failure, previousOperations })
+					user: JSON.stringify({ instruction, app: modelContext(app), failure, previousOperations })
 				}),
 				candidate => checkApplication(this.context.extensionPath, 'node', project.projectId, project.prepare(candidate), abort.signal),
 				message => this.status('busy', message),

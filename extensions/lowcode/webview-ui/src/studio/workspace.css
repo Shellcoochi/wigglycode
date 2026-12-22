@@ -1,0 +1,169 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+.studio .material-icon.window { mask-image: url("@vscode/codicons/src/icons/window.svg"); }
+.studio .material-icon.device-mobile { mask-image: url("@vscode/codicons/src/icons/device-mobile.svg"); }
+.studio .material-icon.layout-sidebar-left { mask-image: url("@vscode/codicons/src/icons/layout-sidebar-left.svg"); }
+.studio .material-icon.globe { mask-image: url("@vscode/codicons/src/icons/globe.svg"); }
+.studio .material-icon.note { mask-image: url("@vscode/codicons/src/icons/note.svg"); }
+.studio .material-icon.symbol-file { mask-image: url("@vscode/codicons/src/icons/symbol-file.svg"); }
+.studio .material-icon.search { mask-image: url("@vscode/codicons/src/icons/search.svg"); }
+.studio .material-icon.home { mask-image: url("@vscode/codicons/src/icons/home.svg"); }
+.studio .material-icon.browser { mask-image: url("@vscode/codicons/src/icons/browser.svg"); }
+.studio .material-icon.dashboard { mask-image: url("@vscode/codicons/src/icons/dashboard.svg"); }
+.studio .material-icon.package { mask-image: url("@vscode/codicons/src/icons/package.svg"); }
+.studio .material-icon.shield-compact { mask-image: url("@vscode/codicons/src/icons/shield-compact.svg"); }
+.studio .material-icon.layers { mask-image: url("@vscode/codicons/src/icons/layers.svg"); }
+
+/* Design controls live outside the application document. Keep chrome quiet around the canvas. */
+.studio.workbench { --rail: clamp(170px, 15vw, 215px); --props: clamp(262px, 21vw, 312px); }
+.studio.workbench .top {
+	display: flex;
+	gap: 16px;
+	align-items: center;
+	padding: 0 14px;
+	min-height: 54px;
+	flex-wrap: wrap;
+}
+.workbench .project { width: calc(var(--rail) - 16px); text-align: left; }
+.workbench .project svg { flex: none; }
+.workbench .project .unsaved { width: 6px; height: 6px; border-radius: 50%; background: var(--link); flex: none; }
+.studio.workbench nav { display: flex; align-items: stretch; gap: 18px; padding: 0; border: none; }
+.studio.workbench nav button { height: 54px; padding: 0 3px; gap: 6px; white-space: nowrap; }
+.studio.workbench nav button[aria-current] { color: var(--link); font-weight: 600; border-color: var(--link); }
+.work-actions, .page-options, .devices, .choice-list button {
+	display: flex;
+	align-items: center;
+	gap: 5px;
+}
+.work-actions { margin-left: auto; }
+.work-actions .sparkle { color: var(--vscode-charts-purple); }
+.work-actions button:last-child { padding-inline: 14px; }
+.studio.workbench footer.status { min-height: 26px; padding-block: 3px; color: var(--quiet); }
+.studio.workbench footer.status small { font-size: 11px; }
+.studio.workbench main { min-height: 0; }
+.page-workspace { display: grid; height: 100%; grid-template-columns: var(--rail) minmax(0,1fr) var(--props); }
+.page-workspace[data-collapsed=true] { grid-template-columns: minmax(0,1fr) var(--props); }
+.page-workspace[data-expanded=true] { grid-template-columns: minmax(0,1fr); }
+.page-rail, .page-inspector { min-height: 0; overflow: auto; }
+.page-rail { display: flex; flex-direction: column; border-right: 1px solid var(--line); padding: 0 10px; }
+.page-inspector { border-left: 1px solid var(--line); }
+.studio .rail-heading { min-height: 47px; padding-left: 7px; }
+.studio :is(.rail-heading, .record-inspector) h2 { font-size: 13px; }
+.studio .page-rail :is(.page-links button, .add-page, .rail-bottom button, .layer-list button) {
+	display: flex;
+	align-items: center;
+	gap: 9px;
+	padding: 8px 10px;
+	border-radius: 5px;
+	text-align: left;
+	width: 100%;
+	min-height: 34px;
+}
+.page-rail button span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.page-rail .material-icon, .page-rail .add-page { color: var(--quiet); }
+.page-links button:hover, .add-page:hover, .rail-bottom button:hover, .start-options button:hover { background: var(--accent); }
+.page-links button[aria-current], .page-links button[aria-current] .material-icon { color: var(--link); }
+.page-links button[aria-current] { background: var(--tint); font-weight: 550; }
+.page-options { justify-content: space-between; padding: 4px 0; }
+.layer-tree { margin-top: 16px; padding: 16px 0; border-top: 1px solid var(--line); }
+.layer-tree h3 { padding: 0 8px 8px; color: var(--quiet); font-size: 12px; }
+.layer-list .layer-list { margin-left: 12px; border-left: 1px solid var(--line); }
+.studio .page-rail .layer-list button { padding: 5px 6px; min-height: 28px; }
+.layer-list .material-icon { width: 14px; height: 14px; }
+.rail-bottom { margin-top: auto; padding-block: 10px; border-top: 1px solid var(--line); }
+.rail-bottom button { font-size: 12px; }
+.canvas-area { min-width: 0; min-height: 0; display: grid; grid-template-rows: auto minmax(0, 1fr); }
+.canvas-tools { min-height: 47px; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 8px; padding: 5px 14px; border-bottom: 1px solid var(--line); }
+.canvas-tools > :last-child { justify-self: end; }
+.canvas-tools strong { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.canvas-tools .row { min-width: 0; flex-wrap: nowrap; }
+.studio .devices, .studio .choice-list, .studio .mapping > .row {
+	display: flex;
+	background: var(--surface);
+	border-radius: 6px;
+	padding: 3px;
+	gap: 3px;
+}
+.studio .devices [data-slot="button"] { padding: 3px; width: 34px; min-height: 24px; }
+.studio :is(.devices, .choice-list, .mapping) [aria-pressed] { flex: 1; justify-content: center; color: var(--quiet); }
+.studio :is(.devices, .choice-list, .mapping) [aria-pressed=true] {
+	color: var(--link);
+	background: var(--background);
+	box-shadow: 0 1px 3px #0002;
+}
+.canvas-stage {
+	min-height: 0;
+	overflow: auto;
+	display: flex;
+	padding: 22px;
+	background-color: color-mix(in srgb, var(--background) 93%, var(--quiet));
+	background-image: radial-gradient(color-mix(in srgb, var(--foreground) 11%, transparent) 1px, transparent 1px);
+	background-size: 17px 17px;
+}
+.artboard {
+	flex-shrink: 0;
+	margin-inline: auto;
+	background-color: white;
+	border-radius: 5px;
+	overflow: hidden;
+	color: #172a36;
+	box-shadow: 0 1px 4px #0002, 0 10px 30px #0001;
+}
+.artboard > p { padding: 20px; }
+.artboard iframe { width: 100%; height: 100%; display: block; border: none; transform-origin: top left; }
+.canvas-stage:not([data-device=desktop]) .artboard { border-radius: 16px; }
+[data-expanded=true] .canvas-stage[data-device=desktop] { padding: 0; }
+[data-expanded=true] .canvas-stage[data-device=desktop] .artboard { border-radius: 0; }
+.record-inspector > :is(header, section, details) { border-bottom: 1px solid var(--line); padding: 16px; }
+.record-inspector > header.row { min-height: 47px; padding-block: 6px; }
+.record-inspector :is(section, details) { font-size: 12px; }
+.record-inspector section { display: grid; gap: 12px; }
+.record-inspector .property:last-child { border-bottom: none; }
+.record-inspector .property label { flex: 1; overflow-wrap: anywhere; }
+.studio .record-inspector .property button { width: 22px; padding: 2px; }
+.record-inspector .routes { padding-top: 10px; }
+.record-inspector .routes code { font-size: 11px; }
+.record-inspector .property button:disabled { opacity: .22; }
+.studio.workbench .more-pages { border-top: 1px solid var(--line); padding-top: 14px; gap: 8px; }
+.page-workspace:has(.work-start) { display: flex; overflow: auto; }
+.work-start { width: min(880px, 90%); margin: auto; padding-block: 32px; }
+.start-brand { margin-bottom: clamp(32px, 7vh, 70px); }
+.start-brand strong { font-size: 20px; color: var(--primary); letter-spacing: -.6px; }
+.start-actions { margin-bottom: 28px; }
+.work-start p { margin: 8px 0 24px; color: var(--quiet); }
+.start-options { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 16px; }
+.start-options button { text-align: left; border: 1px solid var(--line); border-radius: 8px; padding: 22px; }
+.studio .start-options button .material-icon { width: 26px; height: 26px; color: var(--link); }
+.studio .start-options button :is(.globe,.package) { color: #108069; }
+.studio .start-options button :is(.layers,.note) { color: #bb6425; }
+.start-options button h2 { margin: 10px 0 4px; }
+@media (max-width: 1100px) {
+	.studio.workbench .top { gap: 8px; }
+	.studio.workbench nav { gap: 10px; }
+	.studio.workbench nav button .material-icon { display: none; }
+	.studio.workbench .work-actions { gap: 2px; }
+	.studio.workbench .work-actions button { padding-inline: 6px; }
+	.canvas-stage { padding: 12px; }
+}
+@media (max-width: 900px) {
+	.studio.workbench .top { padding-block: 6px; }
+	.studio.workbench nav { order: 3; width: 100%; justify-content: space-evenly; }
+	.studio.workbench nav button { height: 32px; }
+	.studio.workbench .page-workspace:not([data-expanded=true]) { grid-template-columns: minmax(0, 1fr) var(--props); grid-template-rows: auto minmax(0, 1fr); }
+	.studio.workbench .page-rail { grid-column: 1/-1; flex-direction: row; align-items: center; border-bottom: 1px solid var(--line); }
+	.studio.workbench .page-rail :is(.page-links, .rail-bottom) { display: flex; flex-shrink: 0; border: none; padding: 0; margin: 0; }
+	.studio.workbench .page-rail button { white-space: nowrap; }
+	.page-rail .layer-tree, .rail-heading h2, .canvas-tools > small { display: none; }
+	.studio.workbench .page-workspace[data-collapsed=true]:not([data-expanded=true]) { grid-template-rows: minmax(0, 1fr); }
+	.work-start { grid-column: 1/-1; }
+}
+@media (max-width: 650px) {
+	.start-options { grid-template-columns: repeat(2,minmax(0,1fr)); }
+	.studio.workbench .page-workspace:not([data-expanded=true]) { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(315px,1fr) minmax(190px, 40%); }
+	.studio.workbench .page-workspace[data-collapsed=true]:not([data-expanded=true]) { grid-template-rows: minmax(315px,1fr) minmax(190px, 40%); }
+	.studio.workbench .work-actions { flex-wrap: wrap; }
+	.page-inspector { border-top: 1px solid var(--line); border-left: none; }
+}

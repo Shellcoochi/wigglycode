@@ -169,24 +169,6 @@
 .studio .flow h3 { color: var(--link); }
 .studio .reject { border-left: 2px solid var(--vscode-editorWarning-foreground); padding-left: 12px; overflow-wrap: anywhere; }
 .studio .binding-grid, .studio .pair { display: grid; gap: 16px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.studio .binding-workspace { grid-template-columns: minmax(292px, 2fr) minmax(0, 3fr); }
-.studio .binding-preview { gap: 12px; }
-.studio .preview-filters, .studio .preview-form {
-	display: grid;
-	grid-template-columns: repeat(auto-fit, minmax(min(144px, 100%), 1fr));
-	min-width: 0;
-	gap: 8px;
-}
-.studio .preview-form { align-items: end; }
-.studio .binding-preview :is(input, select):disabled { opacity: 1; cursor: default; min-width: 0; font-size: 12px; }
-.studio .preview-grid { overflow: auto; border: 1px solid var(--line); border-radius: 5px; }
-.studio .preview-grid table { width: 100%; white-space: nowrap; text-align: left; font-size: 12px; }
-.studio .preview-grid :is(th, td) { padding: 8px 10px; }
-.studio .preview-grid th { background: var(--surface); font-weight: 500; border-bottom: 1px solid var(--line); }
-.studio .preview-grid .display-value { color: var(--link); }
-.studio .preview-grid .active { color: var(--vscode-testing-iconPassed, var(--link)); }
-.studio .preview-links { display: grid; gap: 5px; }
-.studio .preview-links button { display: flex; align-items: center; gap: 6px; justify-self: start; }
 .studio [aria-pressed] { font-size: 12px; padding: 4px 8px; border-radius: 4px; }
 .studio [aria-pressed]:hover { background: var(--accent); }
 .studio [aria-pressed="true"] { color: var(--link); background: var(--tint); }

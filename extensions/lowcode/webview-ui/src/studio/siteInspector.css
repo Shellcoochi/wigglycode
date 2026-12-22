@@ -1,0 +1,32 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+.site-inspector .arrow-left { mask-image: url("@vscode/codicons/src/icons/arrow-left.svg"); }
+.site-inspector .arrow-up { mask-image: url("@vscode/codicons/src/icons/arrow-up.svg"); }
+.site-inspector .arrow-down { mask-image: url("@vscode/codicons/src/icons/arrow-down.svg"); }
+.site-inspector .copy { mask-image: url("@vscode/codicons/src/icons/copy.svg"); }
+.site-inspector .text-size { mask-image: url("@vscode/codicons/src/icons/text-size.svg"); }
+.site-inspector .preview { mask-image: url("@vscode/codicons/src/icons/preview.svg"); }
+.site-inspector .file-media { mask-image: url("@vscode/codicons/src/icons/file-media.svg"); }
+.site-inspector .list-flat { mask-image: url("@vscode/codicons/src/icons/list-flat.svg"); }
+.site-inspector .layers { mask-image: url("@vscode/codicons/src/icons/layers.svg"); }
+.site-inspector .graph { mask-image: url("@vscode/codicons/src/icons/graph.svg"); }
+.site-inspector .dashboard { mask-image: url("@vscode/codicons/src/icons/dashboard.svg"); }
+
+.studio .site-inspector { font-size: 12px; }
+.studio .site-inspector section { display: grid; gap: 12px; padding: 16px; }
+.studio .site-inspector section + section { border-top: 1px solid var(--line); }
+.studio .site-inspector > small { display: block; padding: 16px 16px 0; }
+.studio .site-inspector h3 { font-size: 13px; overflow-wrap: anywhere; }
+.studio .site-inspector :is(input:not([type="checkbox"]), select, textarea) { font-family: inherit; min-width: 0; width: 100%; }
+.studio .site-inspector label { color: var(--quiet); gap: 4px; }
+.site-inspector .site-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.studio .site-grid [data-slot="button"] { width: 100%; justify-content: start; gap: 6px; }
+.studio .site-grid .material-icon { color: var(--quiet); }
+.site-inspector .site-order { display: flex; gap: 6px; }
+.studio .site-order [data-slot="button"] { flex: 1; }
+.studio .site-inspector .site-color { display: flex; align-items: center; justify-content: space-between; }
+.site-inspector .site-color span { display: flex; gap: 8px; align-items: center; font-variant-numeric: tabular-nums; }
+.studio .site-inspector input[type="color"] { padding: 2px; width: 40px; height: 30px; cursor: pointer; }

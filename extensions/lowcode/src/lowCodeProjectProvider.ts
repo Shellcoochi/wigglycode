@@ -16,6 +16,11 @@ const manifestSchema = z.object({
 const emptyLegacyProject = z.object({ name: z.string().min(1), version: z.literal('0.0.1'), pages: z.tuple([]) }).strict();
 type ProjectFile = z.infer<typeof manifestSchema>;
 
+/** Allocate a project identity exactly once when the user creates its design directory. */
+export function createProject(name: string, pages: string[] = []): ProjectFile {
+	return { id: crypto.randomUUID(), name, version: '1.0.0', pages };
+}
+
 /** Match the buffer's line endings so a local edit can be distinguished from an external replacement. */
 export function serialize(value: ProjectFile | PageSchema | Application, eol = vscode.EndOfLine.LF): string {
 	const text = JSON.stringify(value, null, 2) + '\n';
@@ -166,7 +171,7 @@ export class LowCodeProjectProvider implements vscode.TreeDataProvider<PageItem>
 		}
 		await vscode.workspace.fs.createDirectory(vscode.Uri.joinPath(this.folder.uri, '.lowcode', 'pages'));
 		const edit = new vscode.WorkspaceEdit();
-		const project: ProjectFile = { id: crypto.randomUUID(), name: this.folder.name, version: '1.0.0', pages: [] };
+		const project = createProject(this.folder.name);
 		edit.createFile(this.file, { overwrite: false, contents: new TextEncoder().encode(serialize(project)) });
 		if (!await vscode.workspace.applyEdit(edit)) {
 			throw new Error(vscode.l10n.t("无法创建工程清单。"));

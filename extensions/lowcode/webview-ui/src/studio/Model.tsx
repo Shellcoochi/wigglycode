@@ -5,6 +5,7 @@
 
 import { useRef, useState, type PointerEvent, type ReactNode } from 'react';
 import { defaultPage, referencesFor, renameField, type Application, type Field, type Table } from '../../../src/application';
+import { productTable } from '../../../src/starters';
 import { Input } from '../components/ui/input';
 import { ActionButton, Dialog, Icon, TablePicker, nextId, type Editor } from './controls';
 
@@ -52,7 +53,46 @@ function saveField(app: Application, table: Table, original: Field | undefined, 
 type ModelAction = { kind: 'create' } | { kind: 'rename' | 'remove'; table: Table }
 	| { kind: 'field'; table: Table; field?: Field } | { kind: 'drop'; table: Table; field: Field };
 
-function ModelDialog({ app, action, commit, close }: {
+type Catalog = NonNullable<Table['catalog']>;
+const catalogLabels = [['nameField', '名称'], ['priceField', '单价'], ['stockField', '库存']] as const;
+
+/** Creating a catalog supplies its core fields. Existing tables require an explicit mapping. */
+function CatalogSettings({ app, table, enabled, toggle, mapping, change }: {
+	app: Application;
+	table?: Table;
+	enabled: boolean;
+	toggle: (value: boolean) => void;
+	mapping: Catalog;
+	change: (value: Catalog) => void;
+}) {
+	const names = table?.fields.filter(item => item.type === 'text' && item.required && !item.multiline) ?? [];
+	const quantities = table?.fields.filter(item => item.type === 'number' && item.required && !item.unique) ?? [];
+	const unavailable = !app.access ? '请先在「权限」中启用访问控制。'
+		: table?.workflow ? '商品表不能同时使用审批流程。'
+			: table && (!names.length || quantities.length < 2) ? '需要一个必填单行文本字段、两个必填且非唯一的数字字段。' : '';
+	function binding(key: keyof Catalog, title: string, fields: Field[]) {
+		return <label>{title}<select required value={mapping[key]} onChange={event => change({ ...mapping, [key]: event.target.value })}>
+			<option value="" disabled>选择字段</option>
+			{fields.map(item => <option value={item.id} key={item.id}>{item.label} · {item.id}</option>)}
+		</select></label>;
+	}
+	return <aside className="stack">
+		<label><input type="checkbox" disabled={!!unavailable} checked={enabled} onChange={event => toggle(event.target.checked)} />设为商品表</label>
+		{unavailable && <small>{unavailable}</small>}
+		{enabled && (table ? <>
+			{binding('nameField', '商品名称', names)}
+			<div className="pair">
+				{binding('priceField', '单价（元）', quantities)}
+				{binding('stockField', '库存', quantities)}
+			</div>
+			{mapping.priceField && mapping.priceField === mapping.stockField && <p className="error" role="alert">单价和库存需要使用不同的字段。</p>}
+		</> : <p>自动添加商品名称、单价（元）和库存三个必填字段。</p>)}
+		{enabled && <small>单价须大于零，最多两位小数。库存须为非负整数。添加「商品橱窗」后，为购买者授予「查看」和「下单」权限。</small>}
+		{!enabled && table?.catalog && <small>取消前请先移除商品橱窗和订单权限。商品数据和字段将保留。</small>}
+	</aside>;
+}
+
+export function ModelDialog({ app, action, commit, close }: {
 	app: Application;
 	action: ModelAction;
 	commit: (app: Application, tableId?: string) => void;
@@ -66,6 +106,8 @@ function ModelDialog({ app, action, commit, close }: {
 		id: nextId('field', table?.fields ?? []), type: 'text', label: '', required: true, unique: false
 	});
 	const [active, setActive] = useState(!!original && original.id === table?.activeFieldId);
+	const [catalog, setCatalog] = useState(!!table?.catalog);
+	const [mapping, setMapping] = useState<Catalog>(table?.catalog ?? { nameField: '', priceField: '', stockField: '' });
 	const uses = table && original ? referencesFor(app, table.id, original.id) : [];
 
 	if (action.kind === 'drop' || action.kind === 'remove') {
@@ -100,27 +142,31 @@ function ModelDialog({ app, action, commit, close }: {
 		if (!table) {
 			const x = 32 + app.tables.length % 2 * 362;
 			const y = Math.max(32, ...app.tables.filter(t => Math.abs(t.x - x) < cardWidth).map(t => t.y + cardHeight(t) + 40));
-			const added: Table = { id: tableId, name, x, y, fields: [field] };
-			if (active) { added.activeFieldId = field.id; }
+			const added: Table = catalog ? productTable(tableId, name, x, y) : { id: tableId, name, x, y, fields: [field] };
+			if (!catalog && active) { added.activeFieldId = field.id; }
 			commit({ ...app, tables: [...app.tables, added], pages: [...app.pages, defaultPage(added)] }, added.id);
 		} else if (action.kind === 'rename') {
+			const changed = { ...table, name };
+			if (catalog) { changed.catalog = mapping; }
+			else { delete changed.catalog; }
 			commit({
 				...app,
-				tables: app.tables.map(t => t === table ? { ...t, name } : t),
+				tables: app.tables.map(t => t === table ? changed : t),
 				pages: app.pages.map(p => p.tableId === table.id && p.title === table.name ? { ...p, title: name } : p)
 			});
 		} else {
 			commit(saveField(app, table, original, field, active));
 		}
 	};
-	const title = !table ? '新建数据表' : action.kind === 'rename' ? '修改表名' : original ? '编辑字段' : '添加字段';
+	const title = !table ? '新建数据表' : action.kind === 'rename' ? '编辑数据表' : original ? '编辑字段' : '添加字段';
 	return <Dialog title={title} close={close} onConfirm={save} confirm={!table ? '创建数据表' : '确定'}>
 		{(!table || action.kind === 'rename') && <div className="pair">
 			<label>表名<Input required value={name} placeholder="例如 客户" onChange={e => setName(e.target.value)} /></label>
 			<label>接口标识<Input required readOnly={!!table} value={tableId} onChange={e => setTableId(e.target.value)} /></label>
 		</div>}
-		{!table && <><small>主键 ID 和创建时间由系统生成。添加第一个业务字段后即可创建页面和接口。</small><h3>首个字段</h3></>}
-		{action.kind !== 'rename' && <>
+		{(!table || action.kind === 'rename') && <CatalogSettings app={app} table={table} enabled={catalog} toggle={setCatalog} mapping={mapping} change={setMapping} />}
+		{!table && !catalog && <><small>主键 ID 和创建时间由系统生成。添加第一个业务字段后即可创建页面和接口。</small><h3>首个字段</h3></>}
+		{(action.kind === 'field' || !table && !catalog) && <>
 			<div className="pair">
 				<label>字段名<Input required value={field.label} placeholder="例如 客户编号" onChange={e => setField({ ...field, label: e.target.value })} /></label>
 				<label>字段标识<Input required value={field.id} onChange={e => setField({ ...field, id: e.target.value })} /></label>
@@ -129,6 +175,7 @@ function ModelDialog({ app, action, commit, close }: {
 			<label>数据类型<select value={field.type} onChange={e => {
 				const type = e.target.value as Field['type'];
 				const next = { ...field, type };
+				if (type !== 'text') { delete next.multiline; }
 				if (type === 'reference') {
 					next.reference = app.tables[0].id;
 				} else {
@@ -145,6 +192,7 @@ function ModelDialog({ app, action, commit, close }: {
 			<div className="row">
 				<label><input type="checkbox" checked={field.required} onChange={e => setField({ ...field, required: e.target.checked })} />必填</label>
 				<label><input type="checkbox" disabled={active} checked={field.unique} onChange={e => setField({ ...field, unique: e.target.checked })} />唯一</label>
+				{field.type === 'text' && <label><input type="checkbox" checked={!!field.multiline} onChange={e => setField({ ...field, multiline: e.target.checked })} />多行文本</label>}
 				{field.type === 'boolean' && <label><input type="checkbox" checked={active} onChange={e => {
 					setActive(e.target.checked);
 					if (e.target.checked) { setField({ ...field, unique: false }); }
@@ -203,11 +251,11 @@ export function Model({ app, table, select, update, welcome }: Pick<Editor, 'app
 
 	return <>
 		{!table ? <section className="welcome">
-			<h1>创建全栈应用</h1>
-			<p>从数据表开始，自动生成接口和页面。也可以从模板或需求描述开始。</p>
+			<h1>数据模型</h1>
+			<p>需要收集或管理数据时，在这里创建数据表。每张表都带有列表、表单和读写接口。</p>
 			<div className="starts">
 				<button onClick={() => setAction({ kind: 'create' })}>
-					<Icon name="new-file" /><h2>空白应用</h2><p>设计第一张数据表</p>
+					<Icon name="database" /><h2>新建数据表</h2><p>设计第一张数据表</p>
 				</button>
 				{welcome}
 			</div>
@@ -265,10 +313,14 @@ export function Model({ app, table, select, update, welcome }: Pick<Editor, 'app
 			</div>
 			<section className="inspector stack">
 				<div className="row"><h2>{table.name}</h2><span className="grow" />
-					<ActionButton icon="edit" title="修改表名" variant="ghost" onClick={() => setAction({ kind: 'rename', table })} />
+					<ActionButton icon="edit" title="修改表名和商品设置" variant="ghost" onClick={() => setAction({ kind: 'rename', table })}>编辑表</ActionButton>
 					<ActionButton icon="trash" title="删除数据表" variant="ghost" onClick={() => setAction({ kind: 'remove', table })} />
 				</div>
 				<code>/api/{table.id}</code>
+				{table.catalog && <aside><h3>商品表</h3>
+					{catalogLabels.map(([key, label]) =>
+						<p key={key}>{label} · {table.fields.find(item => item.id === table.catalog![key])!.label}</p>)}
+				</aside>}
 				<div className="row"><h3>字段 · {table.fields.length}</h3><span className="grow" />
 					<ActionButton icon="add" onClick={() => setAction({ kind: 'field', table })}>添加字段</ActionButton>
 				</div>

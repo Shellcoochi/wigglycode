@@ -1,0 +1,71 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+.workflow-panel .git-branch { mask-image: url("@vscode/codicons/src/icons/git-branch.svg"); }
+.workflow-panel .arrow-right { mask-image: url("@vscode/codicons/src/icons/arrow-right.svg"); }
+.workflow-panel .person { mask-image: url("@vscode/codicons/src/icons/person.svg"); }
+.workflow-panel .shield { mask-image: url("@vscode/codicons/src/icons/shield.svg"); }
+.workflow-panel .circle-large { mask-image: url("@vscode/codicons/src/icons/circle-large.svg"); }
+.workflow-panel .pass { mask-image: url("@vscode/codicons/src/icons/pass.svg"); }
+
+.studio .workflow-panel { container-type: inline-size; max-width: 920px; }
+.workflow-panel > .row select { max-width: min(240px, 60%); }
+.studio .workflow-empty { align-self: center; align-items: start; max-width: 490px; margin-top: 12vh; }
+.studio .workflow-empty h2 { font-size: 20px; }
+.studio .workflow-empty > .material-icon { width: 36px; height: 36px; color: var(--link); }
+.workflow-map { border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.workflow-source {
+	display: grid;
+	grid-template-columns: minmax(140px, 26%) minmax(0, 1fr);
+	overflow-wrap: anywhere;
+}
+.workflow-source + .workflow-source { border-top: 1px solid var(--line); }
+.workflow-from { display: flex; align-items: start; gap: 10px; background: var(--surface); padding: 24px; }
+.workflow-from small { display: block; margin-top: 3px; }
+.workflow-from .material-icon { color: var(--link); margin-top: 2px; }
+.workflow-paths { display: grid; justify-items: start; padding: 12px 16px; gap: 6px; }
+.workflow-paths > button:not([data-slot]) {
+	width: 100%;
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) 16px minmax(0, 1fr) 16px;
+	gap: clamp(10px, 3vw, 32px);
+	align-items: center;
+	padding: 10px 12px;
+	text-align: left;
+	color: var(--quiet);
+	border-radius: 6px;
+}
+.workflow-paths > button:is(:hover, :focus-visible) { background: var(--surface); }
+.workflow-action strong { color: var(--foreground); }
+.workflow-action small { display: flex; align-items: center; gap: 5px; margin-top: 3px; }
+.studio .workflow-action .material-icon { width: 13px; height: 13px; }
+.workflow-to { justify-self: start; background: var(--tint); color: var(--link); padding: 4px 12px; border-radius: 5px; }
+.studio .workflow-paths [data-slot] { color: var(--link); }
+
+.studio .workflow-panel dialog:has(.workflow-steps) { width: min(800px, 94vw); }
+.workflow-setup { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr)); gap: 12px; }
+.workflow-steps { display: grid; gap: 12px; }
+.workflow-steps > button { justify-self: start; }
+.workflow-step {
+	display: grid;
+	grid-template-columns: repeat(4, minmax(0, 1fr)) 28px;
+	align-items: end;
+	gap: 10px;
+	border-top: 1px solid var(--line);
+	padding-top: 12px;
+}
+.workflow-step :is(input, select), .workflow-setup :is(input, select) { min-width: 0; width: 100%; }
+
+@container (max-width: 540px) {
+	.workflow-source { grid-template-columns: minmax(0, 1fr); }
+	.workflow-from { padding: 12px; }
+	.workflow-paths { padding: 8px; }
+	.workflow-from small { display: inline; margin-left: 8px; }
+}
+
+@media (max-width: 700px) {
+	.workflow-step { grid-template-columns: repeat(2, minmax(0, 1fr)) 28px; }
+	.workflow-step > button { grid-area: 1 / 3 / span 2; align-self: center; }
+}
