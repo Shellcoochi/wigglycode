@@ -7,9 +7,10 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { test } from 'node:test';
+import { schemaSql } from '../runtime/database.mjs';
 
 const require = createRequire(import.meta.url);
-const { customerApp, referencesFor, renameField, renderDisplay, validateApplication } = require('../out/application.js');
+const { applyApplicationOperations, customerApp, referencesFor, renameField, renderDisplay, validateApplication } = require('../out/application.js');
 const { materialize, parseDesign, portable } = require('../out/forms.js');
 
 test('rename updates form, expression, rule and active column references without mutating the original', () => {
@@ -74,4 +75,82 @@ test('portable forms exclude private connection config and source data', () => {
 	} });
 	assert.doesNotMatch(JSON.stringify(portable(design)), /private/);
 	assert.match(JSON.stringify(design), /private/);
+});
+
+test('字段改标签保留数据库结构、引用、手工布局和单独编辑过的文案', () => {
+	const { app, forms } = materialize(customerApp());
+	const nodes = forms.customers.components[0].children;
+	nodes.unshift(nodes.splice(1, 1)[0]);
+	nodes[0].style = { padding: 12 };
+	nodes[1].children[0].props.children = '手写编号说明';
+	const { app: changed, summary } = applyApplicationOperations(app, [
+		{ type: 'setFieldLabel', tableId: 'customers', fieldId: 'name', label: '  企业名称  ' },
+		{ type: 'setFieldLabel', tableId: 'customers', fieldId: 'code', label: '企业编号' },
+		{ type: 'setFieldLabel', tableId: 'followups', fieldId: 'customerId', label: '关联企业' }
+	]);
+	assert.match(summary[0], /客户.*name.*客户名称.*企业名称/);
+	assert.equal(schemaSql(changed), schemaSql(app));
+	assert.deepEqual(changed.rules, app.rules);
+	assert.deepEqual(changed.pages, app.pages);
+	assert.equal(changed.tables[0].fields[1].label, '企业名称');
+	assert.deepEqual(changed.tables[1].fields[0], { ...app.tables[1].fields[0], label: '关联企业' });
+	const updated = materialize(changed, forms, app).forms.customers.components[0].children;
+	assert.deepEqual(updated.map(node => node.id), nodes.map(node => node.id));
+	assert.deepEqual(updated[0].style, nodes[0].style);
+	assert.equal(updated[0].children[0].props.children, '企业名称');
+	assert.equal(updated[1].children[0].props.children, '手写编号说明');
+	assert.equal(nodes[0].children[0].props.children, '客户名称');
+	assert.deepEqual(app, customerApp());
+});
+
+test('局部页面操作按顺序合并，保留未指定的字段顺序、列表列和页面行为', () => {
+	const app = customerApp();
+	const custom = { ...app.pages[0], fields: ['name', 'code'], columns: ['createdAt', 'name'], errorMode: 'toast' };
+	const { app: changed, summary } = applyApplicationOperations(app, [
+		{ type: 'setPage', page: custom },
+		{ type: 'patchPage', tableId: 'customers', patch: { title: '企业档案', refresh: false } },
+		{ type: 'patchPage', tableId: 'customers', patch: { filters: [], display: '' } }
+	]);
+	assert.deepEqual(changed.pages[0], { ...custom, title: '企业档案', refresh: false, filters: [], display: '' });
+	assert.deepEqual(changed.pages[1], app.pages[1]);
+	assert.match(summary[1], /客户.*企业档案.*不刷新/);
+	assert.match(summary[2], /企业档案.*清空筛选项.*清空显示表达式/);
+	assert.deepEqual(app, customerApp());
+	assert.equal(custom.refresh, true);
+});
+
+test('局部操作可引用同批新增字段，提供的数组整体替换', () => {
+	const field = { id: 'source', label: '来源', type: 'text', required: false, unique: false };
+	const patch = {
+		fields: ['name', 'source', 'code'], columns: ['source', 'name'], filters: ['source'],
+		display: '{{name}} · {{source}}', errorMode: 'inline'
+	};
+	const app = customerApp();
+	const { app: changed } = applyApplicationOperations(app, [
+		{ type: 'addField', tableId: 'customers', field },
+		{ type: 'setFieldLabel', tableId: 'customers', fieldId: 'source', label: '客户来源' },
+		{ type: 'patchPage', tableId: 'customers', patch }
+	]);
+	assert.deepEqual(changed.pages[0], { ...app.pages[0], ...patch });
+	assert.deepEqual(changed.tables[0].fields.at(-1), { ...field, label: '客户来源' });
+	assert.equal(field.label, '来源');
+});
+
+test('非法局部修改拒绝整批操作，不能改标识、绕过绑定校验或注入额外属性', () => {
+	const app = customerApp();
+	const rename = { type: 'setFieldLabel', tableId: 'customers', fieldId: 'name', label: '企业名称' };
+	const update = { type: 'patchPage', tableId: 'customers', patch: { title: '企业档案' } };
+	const operations = [
+		{ ...rename, label: '   ' }, { ...rename, fieldId: 'missing' }, { ...rename, tableId: 'unknown' },
+		{ ...rename, id: 'other' }, { ...rename, required: false }, { ...rename, reference: 'other' },
+		{ ...update, tableId: 'unknown' }, { ...update, extra: true },
+		...[{}, { tableId: 'followups' }, { title: '  ' }, { columns: [] }, { columns: ['code', 'code'] },
+			{ fields: ['code'] }, { fields: ['code', 'name', 'active'] }, { filters: ['missing'] },
+			{ display: '{{missing}}' }, { refresh: 'false' }, { errorMode: 'dialog' }, { script: 'blocked' }
+		].map(patch => ({ ...update, patch }))
+	];
+	for (const bad of operations) {
+		assert.throws(() => applyApplicationOperations(app, [rename, update, bad]), JSON.stringify(bad));
+		assert.deepEqual(app, customerApp());
+	}
 });

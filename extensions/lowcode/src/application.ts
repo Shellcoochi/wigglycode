@@ -213,13 +213,34 @@ export function customerApp(): Application {
 	});
 }
 
+/** A page patch replaces only named settings. The page's table is its identity, never a setting. */
+const pagePatch = page.omit({ tableId: true }).partial().strict().refine(
+	patch => Object.keys(patch).length > 0 && Object.values(patch).every(value => value !== undefined),
+	'请提供要修改的页面设置'
+);
+
 const changes = z.array(z.discriminatedUnion('type', [
 	z.object({ type: z.literal('name'), name: label }).strict(),
 	z.object({ type: z.literal('createTable'), table: table.omit({ x: true, y: true }) }).strict(),
 	z.object({ type: z.literal('addField'), tableId: key, field, filter: z.boolean().optional() }).strict(),
+	z.object({ type: z.literal('setFieldLabel'), tableId: key, fieldId: key, label }).strict(),
 	z.object({ type: z.literal('setRule'), rule }).strict(),
-	z.object({ type: z.literal('setPage'), page }).strict()
+	z.object({ type: z.literal('setPage'), page }).strict(),
+	z.object({ type: z.literal('patchPage'), tableId: key, patch: pagePatch }).strict()
 ])).min(1, '请给出工程操作');
+
+/** Show explicit clears and disabled behaviors in the approval preview as well as new values. */
+function describePagePatch(patch: z.infer<typeof pagePatch>): string {
+	const details: string[] = [];
+	if (patch.title !== undefined) { details.push('标题改为「' + patch.title + '」'); }
+	if (patch.fields) { details.push('表单字段 ' + (patch.fields.join('、') || '无')); }
+	if (patch.columns) { details.push('列表字段 ' + patch.columns.join('、')); }
+	if (patch.filters) { details.push(patch.filters.length ? '筛选项 ' + patch.filters.join('、') : '清空筛选项'); }
+	if (patch.display !== undefined) { details.push(patch.display ? '显示表达式 ' + patch.display : '清空显示表达式'); }
+	if (patch.refresh !== undefined) { details.push(patch.refresh ? '提交后刷新列表' : '提交后不刷新列表'); }
+	if (patch.errorMode) { details.push(patch.errorMode === 'toast' ? '弹出错误提示' : '在页面内显示错误'); }
+	return details.join('，');
+}
 
 /** Models may contribute declarative edits, never migrations, source files or deployment commands. */
 export function applyApplicationOperations(base: Application, input: unknown) {
@@ -250,6 +271,15 @@ export function applyApplicationOperations(base: Application, input: unknown) {
 				summary.push(`${t.name} · 新增${op.field.required ? '必填' : '可选'}字段 ${op.field.label}${op.filter ? ' 和筛选项' : ''}`);
 				break;
 			}
+			case 'setFieldLabel': {
+				const t = app.tables.find(t => t.id === op.tableId);
+				if (!t) { throw new Error('找不到表 · ' + op.tableId); }
+				const selected = t.fields.find(f => f.id === op.fieldId);
+				if (!selected) { throw new Error(`找不到字段 · ${op.tableId}.${op.fieldId}`); }
+				summary.push(`${t.name} · 字段 ${selected.id} 的标签从「${selected.label}」改为「${op.label}」`);
+				selected.label = op.label;
+				break;
+			}
 			case 'setRule': {
 				const index = app.rules.findIndex(r => r.id === op.rule.id);
 				app.rules.splice(index < 0 ? app.rules.length : index, 1, op.rule);
@@ -261,6 +291,13 @@ export function applyApplicationOperations(base: Application, input: unknown) {
 				if (index < 0) { throw new Error('未建表 · ' + op.page.tableId); }
 				app.pages[index] = op.page;
 				summary.push(`更新页面 · ${op.page.title}（${op.page.fields.join('、')}）`);
+				break;
+			}
+			case 'patchPage': {
+				const current = app.pages.find(p => p.tableId === op.tableId);
+				if (!current) { throw new Error('找不到页面 · ' + op.tableId); }
+				summary.push(`更新页面「${current.title}」 · ${describePagePatch(op.patch)}`);
+				Object.assign(current, op.patch);
 				break;
 			}
 		}
