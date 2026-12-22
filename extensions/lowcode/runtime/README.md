@@ -15,6 +15,7 @@ npm start
 - `openapi.json` 描述数据接口。使用 `GET /api/schema` 查看应用定义，`GET /health` 检查服务和版本。
 - `custom/validate.mjs` 在新增、编辑、停用写入之前执行，可用 `node --inspect-brk --enable-source-maps --env-file-if-exists=.env server.mjs` 启动调试。此文件必须同步返回，不要在里面写凭据。
 - `npm run plan` 查看本次 SQL 及被阻止的变化。默认数据文件为 `data/app.sqlite`。正式升级前先停服备份，保留原源码，并在副本上检查新版。可选列可自动添加，改名、删列及约束变化需要手动迁移。`schema.sql` 仅用于初始化空库。
+- 需要在独立目录演练升级时，先指定一个空的 `DATA_DIR`，在新版源码目录执行 `node server.mjs --upgrade-from /path/to/old/app.sqlite`。命令只读打开旧库，用 SQLite 备份生成新库，在新库内迁移后退出。目标已存在 `app.sqlite` 时会拒绝覆盖。演练不启动服务，正式切换前仍需停止旧库写入并制作最新备份。
 - 手工回退先停止新服务，另存当前数据库，再将升级前的数据库与旧版代码配对启动。新版本写入的记录保留在另存的副本中，需按业务规则合并。
 
 ## 离线检查自定义校验
