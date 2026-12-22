@@ -41,6 +41,32 @@ test('adding a field preserves manual positions and nested content, with stable 
 	assert.throws(() => materialize(next, design.forms, next), /输入绑定/);
 });
 
+test('an explicit form reorder moves root field groups around manual and nested content', () => {
+	const { app, forms } = materialize(customerApp());
+	const root = forms.customers.components[0];
+	const [code, name, phone, submit] = root.children;
+	code.style = { padding: 12 };
+	const note = { id: 'note', componentName: 'Text', props: { children: '联系信息' } };
+	const group = { id: 'group', componentName: 'Container', isContainer: true, children: [phone] };
+	root.children = [code, note, group, name, submit];
+	const next = structuredClone(app);
+	next.pages[0].fields = ['name', 'code', 'phone'];
+	const design = materialize(next, forms, app);
+	assert.deepEqual(design.forms.customers.components[0].children, [name, note, group, code, submit]);
+	assert.deepEqual(root.children, [code, note, group, name, submit]);
+	assert.deepEqual(materialize(next, design.forms, next), design);
+});
+
+test('adding a field in the middle honors its requested position on the first save', () => {
+	const { app, forms } = materialize(customerApp());
+	const next = structuredClone(app);
+	next.tables[0].fields.push({ id: 'source', label: '来源', type: 'text', required: false, unique: false });
+	next.pages[0].fields.splice(1, 0, 'source');
+	const { customers } = materialize(next, forms, app).forms;
+	assert.deepEqual(customers.components[0].children.map(node => node.id),
+		['field_code', 'field_source', 'field_name', 'field_phone', 'submit']);
+});
+
 test('portable forms exclude private connection config and source data', () => {
 	const design = materialize(customerApp());
 	design.forms.customers.dataSources.push({ id: 'local', type: 'api', name: '原型', config: {

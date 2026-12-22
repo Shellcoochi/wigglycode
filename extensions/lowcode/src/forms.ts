@@ -54,6 +54,26 @@ function synchronize(nodes: DesignerNode[], fields: Field[], previous: Field[]):
 	return result;
 }
 
+/**
+ * Only an explicit change to the binding order overrides the page designer's layout.
+ * Refill the existing root slots so nested groups, headings and custom controls stay put.
+ */
+function reorderFields(nodes: DesignerNode[], current: string[], previous: string[]): void {
+	const groups = new Map(nodes.map(node => [node.id, node]));
+	const ordered = current.map(id => 'field_' + id).filter(id => groups.has(id));
+	const slots = new Set(ordered);
+	const retained = previous.map(id => 'field_' + id).filter(id => slots.has(id));
+	if (retained.every((id, index) => ordered[index] === id)) {
+		return;
+	}
+	let next = 0;
+	for (let index = 0; index < nodes.length; index++) {
+		if (slots.has(nodes[index].id)) {
+			nodes[index] = groups.get(ordered[next++])!;
+		}
+	}
+}
+
 function checkBindings(page: PageSchema, fields: string[]): void {
 	const remaining = new Set(fields);
 	let submits = 0;
@@ -97,6 +117,10 @@ export function materialize(input: unknown, layouts: Forms = {}, before?: Applic
 				const index = nodes.findIndex(n => n.props?.['data-action'] === 'submit');
 				nodes.splice(index < 0 ? nodes.length : index, 0, fieldGroup(field));
 			}
+		}
+		const previousPage = before?.pages.find(page => page.tableId === table.id);
+		if (existing && previousPage) {
+			reorderFields(nodes, p.fields, previousPage.fields);
 		}
 		checkBindings(page, p.fields);
 		forms[table.id] = validatePage(page);
