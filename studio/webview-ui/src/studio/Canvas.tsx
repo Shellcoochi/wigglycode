@@ -3,10 +3,11 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { Design } from '../../../src/forms';
 import { ApplicationView } from '../ApplicationView';
+import { connectPageMoves, findCard } from './pageMove';
 
 export type CanvasProps = Design & {
 	viewport: number;
@@ -14,6 +15,7 @@ export type CanvasProps = Design & {
 	selectPage: (id: string) => void;
 	selectedId?: string;
 	selectNode: (id?: string) => void;
+	moveNode?: (id: string, parentId: string, index: number) => void;
 	form: boolean;
 	closeForm: () => void;
 	preview: boolean;
@@ -24,9 +26,12 @@ export type CanvasProps = Design & {
  * Mount the exported client inside an empty document. Its CSS, viewport units and media
  * queries use the artboard dimensions. No application script or server is loaded here.
  */
-export function Canvas({ app, forms, viewport, pageId, selectPage, selectedId, selectNode, preview, form, closeForm, exitPreview }: CanvasProps) {
+export function Canvas({ app, forms, viewport, pageId, selectPage, selectedId, selectNode, moveNode, preview, form, closeForm, exitPreview }: CanvasProps) {
 	const frame = useRef<HTMLIFrameElement>(null);
 	const [body, setBody] = useState<HTMLElement>();
+	const [occurrence, setOccurrence] = useState<{ page: string; card: string; row: string }>();
+	const page = app.site?.pages.find(item => item.meta.id === pageId);
+	const movable = !!moveNode;
 	// Keep desktop media queries active even when the inspector narrows the drawing area.
 	useLayoutEffect(() => {
 		const element = frame.current!;
@@ -50,8 +55,27 @@ export function Canvas({ app, forms, viewport, pageId, selectPage, selectedId, s
 		const style = doc.createElement('style');
 		style.textContent = css + `
 			[data-editable] .site-content [data-renderer-id] { cursor: pointer; }
+			[data-editable] .site-content [draggable=true] { cursor: grab; user-select: none; }
+			[data-editable] .site-content [data-repeated] { outline: 1px dashed #457ed9; outline-offset: -1px; }
 			[data-editable] .site-content [data-hover] { outline: 1px solid #457ed9; outline-offset: -1px; }
 			[data-editable] .site-content [data-selected] { outline: 2px solid #276bef; outline-offset: -2px; }
+			[data-editable] .drop-guide {
+				position: fixed; z-index: 1000; pointer-events: none; color: #276bef;
+				box-sizing: border-box; border: solid currentColor; border-width: 0;
+			}
+			[data-editable] .drop-guide::after {
+				content: attr(data-title); position: absolute; left: 0; bottom: 100%;
+				background: #276bef; color: white; font-size: 12px; line-height: 20px;
+				border-radius: 3px; padding-inline: 6px; white-space: nowrap;
+			}
+			[data-editable] .drop-guide[data-below]::after { top: 0; bottom: auto; }
+			[data-editable] .drop-guide[data-edge=top] { border-top-width: 3px; }
+			[data-editable] .drop-guide[data-edge=bottom] { border-bottom-width: 3px; }
+			[data-editable] .drop-guide[data-edge=left] { border-left-width: 3px; }
+			[data-editable] .drop-guide[data-edge=right] { border-right-width: 3px; }
+			[data-editable] .drop-guide[data-edge=inside] { border-width: 2px; background: #276bef16; }
+			[data-editable] .drop-guide[data-edge=blocked] { border: 1px dashed #c02e36; }
+			[data-editable] .drop-guide[data-edge=blocked]::after { background: #c02e36; }
 		`;
 		doc.head.append(style);
 		setBody(doc.body);
@@ -68,14 +92,57 @@ export function Canvas({ app, forms, viewport, pageId, selectPage, selectedId, s
 		return () => doc.removeEventListener('keydown', key);
 	}, [body, exitPreview]);
 
+	// A portal can replace all card DOM nodes while reloading example records after any page edit.
+	// Remember the clicked occurrence outside the design and reapply handles when the rows return.
 	useLayoutEffect(() => {
-		if (!body || preview) { return; }
-		body.setAttribute('data-editable', '');
-		const selected = selectedId && body.querySelector('.site-content [data-renderer-id="' + CSS.escape(selectedId) + '"]');
-		if (selected) {
-			selected.setAttribute('data-selected', '');
-			selected.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+		if (!body || preview || !page) { return; }
+		const content = body.querySelector<HTMLElement>('.site-content')!;
+		const card = selectedId && findCard(page, selectedId);
+		const row = card && occurrence?.page === pageId && occurrence.card === card.id ? occurrence.row : undefined;
+		let active: HTMLElement | undefined;
+		function decorate() {
+			const matches: HTMLElement[] = [];
+			for (const element of content.querySelectorAll<HTMLElement>('[data-renderer-id]')) {
+				const id = element.dataset.rendererId;
+				if (movable && id !== 'root') { element.draggable = true; }
+				if (id === selectedId) { matches.push(element); }
+			}
+			const current = matches.find(item => item.closest<HTMLElement>('[data-record-id]')?.dataset.recordId === row) ?? matches[0];
+			for (const item of matches) {
+				item.toggleAttribute('data-selected', item === current);
+				item.toggleAttribute('data-repeated', item !== current);
+			}
+			if (active !== current) {
+				active = current;
+				active?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+			}
 		}
+		decorate();
+		const observer = new MutationObserver(decorate);
+		observer.observe(content, { childList: true, subtree: true });
+		return () => {
+			observer.disconnect();
+			for (const element of content.querySelectorAll('[data-renderer-id]')) {
+				if (movable) { element.removeAttribute('draggable'); }
+				element.removeAttribute('data-selected');
+				element.removeAttribute('data-repeated');
+			}
+		};
+	}, [body, page, pageId, preview, selectedId, occurrence, movable]);
+
+	const move = useEffectEvent((id: string, parentId: string, index: number, row?: string) => {
+		const card = findCard(page!, parentId);
+		if (card && row) { setOccurrence({ page: pageId, card: card.id, row }); }
+		moveNode!(id, parentId, index);
+	});
+	useLayoutEffect(() => {
+		if (!body || !page || preview || !movable) { return; }
+		return connectPageMoves(body, page, move);
+	}, [body, page, preview, movable]);
+
+	useLayoutEffect(() => {
+		if (!body || preview || !page) { return; }
+		body.setAttribute('data-editable', '');
 		// Element constructors differ across documents. Delegate by the material's stable ID.
 		function hit(event: MouseEvent) {
 			return (event.target as Element).closest<HTMLElement>('.site-content [data-renderer-id]');
@@ -91,18 +158,21 @@ export function Canvas({ app, forms, viewport, pageId, selectPage, selectedId, s
 			if (!element) { return; }
 			event.preventDefault();
 			event.stopPropagation();
-			selectNode(element.dataset.rendererId);
+			const id = element.dataset.rendererId!;
+			const row = (event.target as Element).closest<HTMLElement>('[data-record-id]')?.dataset.recordId;
+			const card = findCard(page!, id);
+			if (row && card) { setOccurrence({ page: pageId, card: card.id, row }); }
+			selectNode(id);
 		}
 		body.addEventListener('mouseover', highlight);
 		body.addEventListener('click', pick, true);
 		return () => {
 			body.removeAttribute('data-editable');
-			if (selected) { selected.removeAttribute('data-selected'); }
 			hovered?.removeAttribute('data-hover');
 			body.removeEventListener('mouseover', highlight);
 			body.removeEventListener('click', pick, true);
 		};
-	}, [body, pageId, preview, selectNode, selectedId]);
+	}, [body, page, pageId, preview, selectNode]);
 
 	return <>
 		<iframe title="应用画布" ref={frame} />

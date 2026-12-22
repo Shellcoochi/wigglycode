@@ -7,9 +7,9 @@ import type { DesignerNode, DropResult } from '../types';
 import { findNode, findParentNodeId } from '../utils/tools';
 
 /** Project both native palette drops and React DnD moves onto the parent flex axis. */
-export function getDropResult(node: DesignerNode, element: Element, point: { x: number; y: number }): DropResult {
+export function getDropResult(node: DesignerNode, element: Element, point: { x: number; y: number }, childAttribute: 'data-node-id' | 'data-renderer-id' = 'data-node-id'): DropResult {
 	const container = node.isContainer ? element : element.parentElement!;
-	const direction = getComputedStyle(container).flexDirection;
+	const direction = container.ownerDocument.defaultView!.getComputedStyle(container).flexDirection;
 	const horizontal = direction === 'row' || direction === 'row-reverse';
 
 	const edge = (id: string, rect: DOMRectReadOnly): DropResult => ({
@@ -26,7 +26,7 @@ export function getDropResult(node: DesignerNode, element: Element, point: { x: 
 	let nearestDistance = Infinity;
 	let result: DropResult = { id: node.id, position: 'inside' };
 	for (const child of node.children ?? []) {
-		const childElement = element.querySelector(`[data-node-id="${CSS.escape(child.id)}"]`);
+		const childElement = element.querySelector(`[${childAttribute}="${CSS.escape(child.id)}"]`);
 		if (!childElement) {
 			continue;
 		}
