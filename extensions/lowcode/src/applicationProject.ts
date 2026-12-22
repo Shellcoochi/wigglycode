@@ -107,5 +107,8 @@ export async function snapshot(projects: LowCodeProjectProvider, document: vscod
 			if (doc.isDirty && !await doc.save()) { throw new Error('未能保存 · ' + doc.fileName); }
 		}
 	}
-	return { projectId: manifest.project.id, pages, prepare: (input: unknown) => materialize(input, forms, before), check, save };
+	return {
+		projectId: manifest.project.id, needsManifestSave: manifest.needsManifestSave, pages,
+		prepare: (input: unknown) => materialize(input, forms, before), check, save
+	};
 }

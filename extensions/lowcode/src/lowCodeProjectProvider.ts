@@ -132,7 +132,8 @@ export class LowCodeProjectProvider implements vscode.TreeDataProvider<PageItem>
 			const project: ProjectFile = legacy.success
 				? { ...legacy.data, version: '1.0.0', id: crypto.randomUUID() }
 				: parseValue(manifestSchema, value);
-			return { document, version: document.version, project };
+			// A legacy manifest gets a new identity on every load until the first explicit save.
+			return { document, version: document.version, project, needsManifestSave: legacy.success || document.isDirty };
 		} catch (error) {
 			throw new Error(`.lowcode/project.json · ${error.message}`);
 		}

@@ -15,3 +15,5 @@ export class WorkspaceEdit {
 export class Range {}
 export const Uri = { joinPath: (base, ...paths) => ({ path: [base.path, ...paths].join('/') }) };
 export const workspace = { asRelativePath: uri => uri.path };
+export const window = {};
+export class CancellationError extends Error {}
