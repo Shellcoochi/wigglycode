@@ -5,6 +5,7 @@
 
 import * as vscode from 'vscode';
 import { z } from 'zod';
+import type { Application } from './application';
 import { identifier, parseValue, validatePage, type PageSchema } from './pageModel';
 
 /** The manifest owns ordering and stable file IDs. All page content, including names, lives in the page documents. */
@@ -16,7 +17,7 @@ const emptyLegacyProject = z.object({ name: z.string().min(1), version: z.litera
 type ProjectFile = z.infer<typeof manifestSchema>;
 
 /** Match the buffer's line endings so a local edit can be distinguished from an external replacement. */
-export function serialize(value: ProjectFile | PageSchema, eol = vscode.EndOfLine.LF): string {
+export function serialize(value: ProjectFile | PageSchema | Application, eol = vscode.EndOfLine.LF): string {
 	const text = JSON.stringify(value, null, 2) + '\n';
 	return eol === vscode.EndOfLine.CRLF ? text.replaceAll('\n', '\r\n') : text;
 }
@@ -94,7 +95,7 @@ export class LowCodeProjectProvider implements vscode.TreeDataProvider<PageItem>
 		return item;
 	}
 
-	private get folder(): vscode.WorkspaceFolder {
+	get folder(): vscode.WorkspaceFolder {
 		const folder = vscode.workspace.workspaceFolders?.[0];
 		if (!folder) {
 			throw new Error(vscode.l10n.t("请先打开一个工作区文件夹。"));
@@ -106,11 +107,11 @@ export class LowCodeProjectProvider implements vscode.TreeDataProvider<PageItem>
 		return vscode.Uri.joinPath(this.folder.uri, '.lowcode', 'project.json');
 	}
 
-	private pageUri(id: string): vscode.Uri {
+	pageUri(id: string): vscode.Uri {
 		return vscode.Uri.joinPath(this.folder.uri, '.lowcode', 'pages', id + '.page.json');
 	}
 
-	private async exists(): Promise<boolean> {
+	async exists(): Promise<boolean> {
 		try {
 			await vscode.workspace.fs.stat(this.file);
 			return true;
@@ -123,7 +124,7 @@ export class LowCodeProjectProvider implements vscode.TreeDataProvider<PageItem>
 	}
 
 	/** Legacy initialization wrote only an empty list. Upgrade that specific shape on the first page creation. */
-	private async load() {
+	async load() {
 		const document = await vscode.workspace.openTextDocument(this.file);
 		try {
 			const value = JSON.parse(document.getText());
