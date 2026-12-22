@@ -28,6 +28,21 @@ export interface Source {
 	files: Record<string, string>;
 }
 
+/**
+ * Check the same executable and minimal environment before a paid request and before building.
+ * The model can take minutes to respond, so the build must still verify the runtime it will use.
+ */
+export async function buildEnvironment(node: string) {
+	const env = { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot };
+	try {
+		const result = await execute(node, ['--version'], { env, timeout: 5000 });
+		if (Number(result.stdout.trim().slice(1).split('.')[0]) < 24) { throw new Error(result.stdout.trim()); }
+	} catch (error) {
+		throw new Error('构建需要 Node.js 24 或更高版本，请检查 PATH · ' + error.message);
+	}
+	return env;
+}
+
 /** Build only extension-owned templates. Syntax checks never import user-written modules. */
 export async function buildSource(extension: string, node: string, directory: string, projectId: string, design: Design, custom?: string): Promise<Source> {
 	const { app, forms } = portable(design);
@@ -69,13 +84,7 @@ export async function buildSource(extension: string, node: string, directory: st
 		await mkdir(dirname(file), { recursive: true });
 		await writeFile(file, text, { flag: 'wx' });
 	}
-	const env = { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot };
-	try {
-		const result = await execute(node, ['--version'], { env, timeout: 5000 });
-		if (Number(result.stdout.trim().slice(1).split('.')[0]) < 24) { throw new Error(result.stdout.trim()); }
-	} catch (error) {
-		throw new Error('构建需要 Node.js 24 或更高版本，请检查 PATH · ' + error.message);
-	}
+	const env = await buildEnvironment(node);
 	await execute(node, ['build.mjs'], { cwd: directory, env, timeout: 30000 });
 	files['schema.sql'] = await readFile(join(directory, 'schema.sql'), 'utf8');
 	const version = hash(json(files)).slice(0, 16);

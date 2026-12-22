@@ -13,7 +13,7 @@ import { checkApplication } from './checkApplication';
 import { type Delivery, type Running, type Target } from './delivery';
 import type { activate } from './extension';
 import { parseDesign, portable, type Design } from './forms';
-import { customFile, generate, sourceArchive, type Difference } from './generation';
+import { buildEnvironment, customFile, generate, sourceArchive, type Difference } from './generation';
 import { loadWebview } from './lowCodeComponentsView';
 import { RemoteDelivery, type RemoteTarget } from './remoteDelivery';
 
@@ -375,16 +375,22 @@ export class Studio {
 		const abort = new AbortController();
 		const subscription = request.token.onCancellationRequested(() => abort.abort());
 		try {
-			const result = await proposeApplication(app, failure => this.services.ai.request({
-				system: applicationPrompt,
-				user: JSON.stringify({ instruction, app, failure })
-			}, request.token), async candidate => {
-				const design = project.prepare(candidate);
-				await checkApplication(this.context.extensionPath, 'node', project.projectId, design, abort.signal);
-			}, message => this.status('busy', message), () => {
-				if (request.token.isCancellationRequested || !this.panel.active) { throw new vscode.CancellationError(); }
-				project.check();
-			});
+			this.status('busy', '正在检查本机 Node.js 环境…');
+			await buildEnvironment('node');
+			const send = this.services.ai.createSession(request.token);
+			const result = await proposeApplication(
+				app,
+				(failure, previousOperations) => send({
+					system: applicationPrompt,
+					user: JSON.stringify({ instruction, app, failure, previousOperations })
+				}),
+				candidate => checkApplication(this.context.extensionPath, 'node', project.projectId, project.prepare(candidate), abort.signal),
+				message => this.status('busy', message),
+				() => {
+					if (request.token.isCancellationRequested || !this.panel.visible) { throw new vscode.CancellationError(); }
+					project.check();
+				}
+			);
 			this.pending = { project, version: payload.version, design: project.prepare(result.app) };
 			void this.panel.webview.postMessage({ command: 'proposal', payload: { ...result, version: payload.version } });
 		} finally {

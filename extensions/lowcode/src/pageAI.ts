@@ -4,12 +4,12 @@
  *--------------------------------------------------------------------------------------------*/
 
 import * as vscode from 'vscode';
+import { InvalidModelResponse, type Prompt } from './modelRequest';
 import { findNode, parsePageOperations, type DesignerNode, type PageOperation, type PageSchema } from './pageModel';
 
 type Endpoint = { provider: 'api'; endpoint: string; model: string; apiKey: string };
 type EditorModel = { provider: 'editor'; vendor: string; model: string };
 type Connection = Endpoint | EditorModel;
-type Prompt = { system: string; user: string };
 
 const connectionKey = 'wigglycode.lowcode.pageAI';
 // Only expose presentation properties. The preview renders before approval, so even a passive
@@ -208,10 +208,10 @@ async function requestOperations(connection: Connection, prompt: Prompt, token: 
 	try {
 		result = JSON.parse(content);
 	} catch {
-		throw new Error(vscode.l10n.t("模型没有返回有效的操作 JSON。"));
+		throw new InvalidModelResponse(vscode.l10n.t("模型没有返回有效的操作 JSON。"));
 	}
 	if (!Array.isArray(result?.operations) || Object.keys(result).length !== 1) {
-		throw new Error(vscode.l10n.t("模型应只返回包含 operations 数组的对象。"));
+		throw new InvalidModelResponse(vscode.l10n.t("模型应只返回包含 operations 数组的对象。"));
 	}
 	// A provider may reflect its Authorization header. Block it before the diff or document sees it.
 	if (connection.provider === 'api' && JSON.stringify(result.operations).includes(connection.apiKey)) {
@@ -239,7 +239,7 @@ export class PageAI {
 			options.push({ label: vscode.l10n.t("删除模型配置"), action: 'delete' });
 		}
 		const choice = await vscode.window.showQuickPick(options, {
-			title: vscode.l10n.t("页面 AI 模型"),
+			title: vscode.l10n.t("AI 模型"),
 			placeHolder: current ? vscode.l10n.t("当前模型为 {0}，新配置会替换现有连接。", current.model) : vscode.l10n.t("选择模型来源")
 		});
 		if (!choice) {
@@ -257,7 +257,7 @@ export class PageAI {
 				}
 				const selected = await vscode.window.showQuickPick(models.map(model => ({
 					label: model.name, description: model.vendor, detail: model.id, model
-				})), { title: vscode.l10n.t("选择页面 AI 模型") });
+				})), { title: vscode.l10n.t("选择 AI 模型") });
 				if (selected) {
 					next = { provider: 'editor', vendor: selected.model.vendor, model: selected.model.id };
 				}
@@ -301,7 +301,8 @@ export class PageAI {
 	/** Return a proposed edit without changing a document or invoking any model-supplied tools. */
 	async generate(page: PageSchema, instruction: string, token: vscode.CancellationToken): Promise<PageOperation[]> {
 		const user = JSON.stringify({ instruction, components: page.components.map(describeNode) });
-		const result = await this.request({ system: editPrompt, user }, token);
+		const send = this.createSession(token);
+		const result = await send({ system: editPrompt, user });
 		if (!result.length) {
 			throw new Error(vscode.l10n.t("模型未提出页面修改，请说明要更改的组件和内容。"));
 		}
@@ -310,13 +311,20 @@ export class PageAI {
 		return operations;
 	}
 
-	/** Use the same secret store and response checks for application and page operations. */
-	async request(prompt: Prompt, token: vscode.CancellationToken): Promise<unknown[]> {
-		const connection = await this.connection();
-		if (!connection) {
-			throw new Error(vscode.l10n.t("请先配置 AI 模型。"));
-		}
-		return requestOperations(connection, prompt, token);
+	/** Bind all repair attempts to one connection. A change in another window must never redirect a design. */
+	createSession(token: vscode.CancellationToken): (prompt: Prompt) => Promise<unknown[]> {
+		let selected: Connection | undefined;
+		return async prompt => {
+			const connection = await this.connection();
+			if (!connection) {
+				throw new Error(vscode.l10n.t("请先配置 AI 模型。"));
+			}
+			if (selected && JSON.stringify(connection) !== JSON.stringify(selected)) {
+				throw new Error(vscode.l10n.t("模型配置已更改，请重新发起请求。"));
+			}
+			selected = connection;
+			return requestOperations(connection, prompt, token);
+		};
 	}
 
 	/** Re-read the current connection so a deletion or replacement in another window takes effect. */

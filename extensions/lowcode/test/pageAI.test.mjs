@@ -88,7 +88,7 @@ function session(document = page) {
 		delete: name => secrets.delete(name)
 	} });
 	return {
-		token, listeners, secrets, messages, inputs,
+		ai, token, listeners, secrets, messages, inputs,
 		configure: (...values) => {
 			answers.push(...values);
 			return ai.configure();
@@ -274,4 +274,36 @@ test('宿主模型按提供方和 ID 精确选择，流式文本仅解析为操�
 	assert.deepEqual(await generate(), [operation]);
 	vscode.lm.selectChatModels = async () => [];
 	await assert.rejects(generate(), /重新选择/);
+});
+
+test('修复期间更换接口不会把工程或上轮结果转发到新地址', async t => {
+	const { configure, ai, token } = session();
+	await configure('api', endpoint, 'test-model', crypto.randomUUID());
+	const request = ai.createSession(token);
+	const fetch = t.mock.method(globalThis, 'fetch', async () => completion('{"operations":[]}'));
+	const prompt = { system: '返回操作', user: '测试设计' };
+	await request(prompt);
+	await configure('api', 'https://new.example.org', 'other-model', crypto.randomUUID());
+	await assert.rejects(request(prompt), /模型配置已更改/);
+	assert.equal(fetch.mock.callCount(), 1);
+});
+
+test('只有模型操作格式错误可以进入修复，接入异常和密钥回显不能重试', async t => {
+	const { InvalidModelResponse } = require('../out/modelRequest.js');
+	const { configure, ai, token } = session();
+	const key = crypto.randomUUID();
+	await configure('api', endpoint, 'test-model', key);
+	const request = ai.createSession(token);
+	const fetch = t.mock.method(globalThis, 'fetch');
+	for (const [response, retry] of [
+		[completion('oops'), true],
+		[completion('{"actions":[]}'), true],
+		[new Response('oops'), false],
+		[new Response(null, { status: 429 }), false],
+		[completion(JSON.stringify({ operations: [{ type: 'name', name: key }] })), false]
+	]) {
+		fetch.mock.mockImplementation(async () => response);
+		await assert.rejects(request({ system: '返回操作', user: '测试设计' }), error =>
+			(error instanceof InvalidModelResponse) === retry && !error.message.includes(key));
+	}
 });

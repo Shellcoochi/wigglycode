@@ -18,7 +18,7 @@ import { fromBuffer } from 'yauzl';
 import { customerApp } from '../out/application.js';
 import { Delivery } from '../out/delivery.js';
 import { materialize, parseDesign, portable } from '../out/forms.js';
-import { customFile, generate, sourceArchive } from '../out/generation.js';
+import { buildEnvironment, customFile, generate, sourceArchive } from '../out/generation.js';
 
 const extension = join(import.meta.dirname, '..');
 const read = file => readFileSync(file, 'utf8');
@@ -28,6 +28,12 @@ const validator = `export function validate({ tableId, record }) {
 	}
 }
 `;
+
+test('生成前检查本机 Node.js，构建子进程仅接收必要的环境变量', async () => {
+	const env = await buildEnvironment(process.execPath);
+	assert.deepEqual(env, { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot });
+	await assert.rejects(buildEnvironment(join(extension, 'missing-node')), /需要 Node.js 24.*PATH/);
+});
 
 /** A manual form arrangement and local data source exercise both export boundaries. */
 function project(root) {
