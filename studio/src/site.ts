@@ -285,11 +285,21 @@ export function sitePage(id: string, name: string, children: DesignerNode[]): Pa
 	};
 }
 
-export function blankSitePage(name: string): PageSchema {
-	const page = sitePage('page_' + crypto.randomUUID(), name, []);
+export function blankSitePage(name: string, id = 'page_' + crypto.randomUUID()): PageSchema {
+	const page = sitePage(id, name, []);
 	const content = page.components[0];
 	content.props!.className = 'site-section';
 	content.style = { minHeight: 280, gap: 20, paddingBlock: 32 };
+	return page;
+}
+
+/** The page already supplies the responsive margins, so the list only needs its own content. */
+export function cardPage(name: string, table: Table, fields: string[], id?: string): PageSchema {
+	const page = blankSitePage(name, id);
+	const list = collectionBlock('cards', table, undefined, fields);
+	delete list.props!.className;
+	list.style = {};
+	page.components[0].children = [list];
 	return page;
 }
 

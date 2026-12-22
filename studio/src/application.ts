@@ -8,7 +8,7 @@ import { accessSchema, validateAccess } from './access';
 import { validateWorkflow, workflowSchema } from './workflow';
 import { findNode, identifier as pageId, pageSchema, parseValue, validatePage, type DesignerNode } from './pageModel';
 import { fieldFor } from './recordFields';
-import { heading as headingStyle, section, sitePage, text, siteBlock } from './site';
+import { cardPage, heading as headingStyle, section, sitePage, text, siteBlock } from './site';
 
 const identifier = /^[a-zA-Z][a-zA-Z0-9_]*$/;
 const key = z.string().regex(identifier, '标识以字母开头，仅允许字母、数字和下划线');
@@ -416,6 +416,9 @@ const changes = z.array(z.discriminatedUnion('type', [
 			heading: label, body: label, link: z.object({ label, pageId }).strict().optional()
 		}).strict()).min(1)
 	}).strict(),
+	z.object({
+		type: z.literal('createCardPage'), id: pageId, name: label, tableId: key, fields: z.array(key).min(1)
+	}).strict(),
 	z.object({ type: z.literal('setPageText'), pageId, nodeId: pageId, text: label }).strict(),
 	z.object({ type: z.literal('createTable'), table: table.omit({ x: true, y: true, workflow: true, catalog: true }) }).strict(),
 	z.object({ type: z.literal('addField'), tableId: key, field, filter: z.boolean().optional() }).strict(),
@@ -462,6 +465,16 @@ export function applyApplicationOperations(base: Application, input: unknown) {
 				app.site ??= { pages: [], accent: '#136e65', footer: '' };
 				app.site.pages.push(sitePage(op.id, op.name, blocks));
 				summary.push('新建页面 · ' + op.name);
+				break;
+			}
+			case 'createCardPage': {
+				const table = app.tables.find(item => item.id === op.tableId);
+				if (!table) { throw new Error('找不到表 · ' + op.tableId); }
+				distinct(op.fields, '卡片字段');
+				const fields = op.fields.map(id => fieldFor(table, id).label);
+				app.site ??= { pages: [], accent: '#136e65', footer: '' };
+				app.site.pages.push(cardPage(op.name, table, op.fields, op.id));
+				summary.push(`新建卡片页「${op.name}」 · ${table.name}（${fields.join('、')}），提供完整记录详情入口`);
 				break;
 			}
 			case 'setPageText': {

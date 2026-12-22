@@ -6,11 +6,27 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { applyApplicationOperations, emptyApp } from '../out/application.js';
+import { applyApplicationOperations, customerApp, emptyApp } from '../out/application.js';
 import { modelContext } from '../out/applicationAI.js';
 import { expenseApproval } from '../out/starters.js';
 import { portalTemplate } from '../out/site.js';
 import { findNode } from '../out/pageModel.js';
+
+test('AI 按字段顺序生成可编辑卡片，保留后台配置且禁止把绑定值改成文案', () => {
+	const base = customerApp();
+	const create = { type: 'createCardPage', id: 'directory', name: '通讯录', tableId: 'customers', fields: ['name', 'phone'] };
+	const { app, summary } = applyApplicationOperations(base, [create]);
+	const list = app.site.pages[0].components[0].children[0];
+	assert.deepEqual(list.children.slice(0, -1).map(item => item.props['data-field']), ['name', 'phone']);
+	assert.equal(list.children.at(-1).props['data-detail'], true);
+	assert.deepEqual(app.pages, base.pages);
+	assert.match(summary[0], /客户名称、联系电话.*详情/);
+	assert.throws(() => applyApplicationOperations(app, [
+		{ type: 'setPageText', pageId: create.id, nodeId: list.children[0].id, text: '改写记录' }
+	]), /静态文本/);
+	assert.throws(() => applyApplicationOperations(base, [{ ...create, fields: ['name', 'name'] }]), /重复/);
+	assert.throws(() => applyApplicationOperations(base, [{ ...create, fields: ['invalid'] }]), /没有字段/);
+});
 
 test('门户方案可在一次操作中新建相互链接的页面，保留已有节点与数据', () => {
 	const home = { type: 'createPage', id: 'home', name: '首页', sections: [
