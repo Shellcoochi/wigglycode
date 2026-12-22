@@ -3,7 +3,6 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-
 import { existsSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
 import * as vscode from 'vscode';
@@ -16,6 +15,13 @@ import type { activate } from './extension';
 import { parseDesign, portable, type Design } from './forms';
 import { customFile, generate, sourceArchive, type Difference } from './generation';
 import { loadWebview } from './lowCodeComponentsView';
+import { RemoteDelivery, type RemoteTarget } from './remoteDelivery';
+
+type Destination = Target | RemoteTarget;
+
+function location(target: Destination): string {
+	return ('alias' in target ? target.alias + ' · ~/.wiggly/' + target.projectId : target.directory) + ' · 端口 ' + target.port;
+}
 
 type Project = Awaited<ReturnType<typeof snapshot>>;
 interface Payload {
@@ -71,6 +77,7 @@ export class Studio {
 	private pending?: { project: Project; design: Design; version: number };
 	private request?: vscode.CancellationTokenSource;
 	private readonly urls = new Set<string>();
+	private readonly remote: RemoteDelivery;
 
 	constructor(
 		private readonly context: vscode.ExtensionContext,
@@ -80,6 +87,7 @@ export class Studio {
 		private readonly document: vscode.TextDocument,
 		private readonly panel: vscode.WebviewPanel
 	) {
+		this.remote = new RemoteDelivery(context.extensionPath, line => output.appendLine(line));
 		const messages = panel.webview.onDidReceiveMessage(({ command, payload }) => {
 			this.receive(command, payload).catch(error => {
 				if (error instanceof vscode.CancellationError) { this.status('ok', '已取消'); }
@@ -224,15 +232,17 @@ export class Studio {
 		}
 		if (command === 'configureTarget' || command === 'rollback' || command === 'stopDeployment') {
 			const target = await this.target(project.projectId, command === 'configureTarget');
-			if (command === 'configureTarget') { return this.status('ok', '已设置部署目标', { details: target.directory + ' · ' + target.port }); }
+			if (command === 'configureTarget') { return this.status('ok', '已设置部署目标', { details: location(target) }); }
 			if (command === 'stopDeployment') {
-				await confirm('停止部署服务？', '停止服务', target.directory);
-				await this.runtime.stopDeployment(target);
+				await confirm('停止部署服务？', '停止服务', location(target));
+				if ('alias' in target) { await this.remote.stopDeployment(target); }
+				else { await this.runtime.stopDeployment(target); }
 				return this.status('ok', '部署服务已停止');
 			}
-			await confirm('同时恢复上一版本的代码和数据库快照？', '回滚', '当前版本之后写入的数据会保存在原版本目录，回滚后不会自动合并。');
+			await confirm('同时恢复上一版本的代码和数据库快照？', '回滚', location(target) + '\n当前版本之后写入的数据会保存在原版本目录，回滚后不会自动合并。');
 			this.status('busy', '正在恢复历史版本…');
-			return this.running('已恢复上一版本和数据库', await this.runtime.rollback(target));
+			const running = 'alias' in target ? await this.remote.rollback(target) : await this.runtime.rollback(target);
+			return this.running('已恢复上一版本和数据库', running, target);
 		}
 
 		const design = project.prepare(payload.app);
@@ -270,15 +280,27 @@ export class Studio {
 				return this.running('应用正在运行', await this.runtime.run(source.directory, data));
 			case 'plan': {
 				const { sql, blocked } = await this.runtime.plan(source.directory, data);
-				return this.status(blocked.length ? 'error' : 'ok', blocked.length ? '存在需要手动迁移的变更' : `开发库 · ${sql.length} 条变更`, {
-					version, details: [...blocked, ...sql].join('\n') || '表结构一致'
-				});
+				return this.planResult('开发库', sql, blocked, version);
 			}
+			case 'preflight':
 			case 'deploy': {
 				const target = await this.target(project.projectId, false);
+				if ('alias' in target) {
+					const preview = command === 'preflight';
+					const action = preview ? '预检' : '发布';
+					await confirm(action + ' ' + design.app.name + ' · ' + version + '？', action,
+						location(target) + '\n将通过 SSH 上传运行文件和自定义校验模块，在远端构建镜像并检查迁移。' +
+						(preview ? '预检不会切换服务。' : '检查通过后自动迁移并切换服务。'));
+					this.status('busy', '正在远程构建并检查迁移…');
+					if (preview) {
+						const { sql, blocked } = await this.remote.preflight(source.directory, target);
+						return this.planResult('远端部署库', sql, blocked, version);
+					}
+					return this.running('部署成功', await this.remote.deploy(source.directory, target), target);
+				}
 				const { sql, blocked } = await this.runtime.preflight(source.directory, target);
-				if (blocked.length) { return this.status('error', '部署库需要手动迁移', { details: blocked.join('\n') }); }
-				await confirm(`发布 ${design.app.name} · ${version}？`, '发布', [target.directory + ' · ' + target.port, ...sql].join('\n'));
+				if (command === 'preflight' || blocked.length) { return this.planResult('本机部署库', sql, blocked, version); }
+				await confirm(`发布 ${design.app.name} · ${version}？`, '发布', [location(target), ...sql].join('\n'));
 				this.status('busy', '正在创建发布版本并检查服务…');
 				return this.running('部署成功', await this.runtime.deploy(source.directory, target));
 			}
@@ -286,31 +308,60 @@ export class Studio {
 		}
 	}
 
-	private running(message: string, { url, version }: Running) {
+	private planResult(name: string, sql: string[], blocked: string[], version: string) {
+		return this.status(blocked.length ? 'error' : 'ok', blocked.length ? name + '需要手动迁移' : name + ' · ' + sql.length + ' 条变更', {
+			version, details: [...blocked, ...sql].join('\n') || '表结构一致'
+		});
+	}
+
+	private running(message: string, { url, version, port }: Running, target?: Destination) {
+		if (target && 'alias' in target) {
+			return this.status('ok', message + ' · ' + target.alias, {
+				version, details: ['远端主机访问地址 ' + url, '本机访问前请在终端建立 SSH 隧道',
+					'ssh -N -L 127.0.0.1:' + port + ':127.0.0.1:' + port + ' ' + target.alias, '运行日志见「输出」中的 WigglyCode'].join('\n')
+			});
+		}
 		this.status('ok', message, { url, version, details: '运行日志见「输出」中的 WigglyCode' });
 	}
 
-	private async target(projectId: string, configure: boolean): Promise<Target> {
-		const current = this.context.workspaceState.get<Target>(targetKey);
+	private async target(projectId: string, configure: boolean): Promise<Destination> {
+		const current = this.context.workspaceState.get<Destination>(targetKey);
 		if (current && !configure) { return { ...current, projectId }; }
-		const directory = await vscode.window.showInputBox({
-			title: '独立部署目录', prompt: '首次发布使用空目录。每个版本在该目录保存独立代码、数据库和日志。',
-			value: current?.directory ?? this.root.fsPath + '-deploy',
-			validateInput: value => {
-				if (!value.trim() || resolve(value) !== value) { return '请输入绝对路径'; }
-				if (value === this.root.fsPath || value.startsWith(this.root.fsPath + sep)) { return '请使用工程目录之外的独立目录'; }
-				return undefined;
-			}
-		});
-		if (!directory) { throw new vscode.CancellationError(); }
+		const choice = await vscode.window.showQuickPick([
+			{ label: '本机独立目录', description: 'Node.js 24 · SQLite', remote: false },
+			{ label: 'Linux 主机', description: 'SSH · Python 3 · Docker Compose v2', remote: true }
+		], { title: '部署目标', placeHolder: current ? '当前目标 · ' + location(current) : '选择应用和数据库的运行位置' });
+		if (!choice) { throw new vscode.CancellationError(); }
+		let destination: { directory: string } | { alias: string };
+		if (choice.remote) {
+			const alias = await vscode.window.showInputBox({
+				title: 'SSH 主机别名', prompt: '使用 ~/.ssh/config 中已验证主机密钥、可免密登录的 Host 别名。',
+				value: current && 'alias' in current ? current.alias : undefined,
+				validateInput: name => /^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/.test(name) ? undefined : '请输入 SSH 主机别名'
+			});
+			if (!alias) { throw new vscode.CancellationError(); }
+			destination = { alias };
+		} else {
+			const directory = await vscode.window.showInputBox({
+				title: '独立部署目录', prompt: '首次发布使用空目录。每个版本在该目录保存独立代码、数据库和日志。',
+				value: (current && 'directory' in current ? current.directory : undefined) ?? this.root.fsPath + '-deploy',
+				validateInput: value => {
+					if (!value.trim() || resolve(value) !== value) { return '请输入绝对路径'; }
+					if (value === this.root.fsPath || value.startsWith(this.root.fsPath + sep)) { return '请使用工程目录之外的独立目录'; }
+					return undefined;
+				}
+			});
+			if (!directory) { throw new vscode.CancellationError(); }
+			destination = { directory };
+		}
 		const value = await vscode.window.showInputBox({
 			title: '部署端口', value: String(current?.port ?? 3000),
 			validateInput: v => !/^\d+$/.test(v) || +v < 1 || +v > 65535 ? '请输入 1 至 65535 之间的端口' : undefined
 		});
 		if (!value) { throw new vscode.CancellationError(); }
-		const target = { directory, port: +value };
+		const target = { ...destination, port: +value, projectId };
 		await this.context.workspaceState.update(targetKey, target);
-		return { ...target, projectId };
+		return target;
 	}
 
 	private async propose(project: Project, payload: Payload) {

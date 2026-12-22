@@ -62,10 +62,11 @@ function Delivery({ send, app, history }: Pick<Editor, 'send' | 'app'> & { histo
 			</div>
 			<div className="box stack">
 				<h3><Icon name="rocket" />部署环境</h3>
-				<p>将应用发布到独立的本地目录和端口。</p>
+				<p>在「配置目标」中选择本机目录，或使用已配置 Docker Compose 的 Linux 主机。</p>
 				<div className="row">
 					<ActionButton icon="cloud-upload" variant="default" disabled={empty} onClick={() => send('deploy')}>一键部署</ActionButton>
 					<ActionButton icon="settings-gear" onClick={() => send('configureTarget')}>配置目标</ActionButton>
+					<ActionButton icon="check" disabled={empty} onClick={() => send('preflight')}>部署预检</ActionButton>
 					<ActionButton icon="history" onClick={() => send('rollback')}>回滚版本</ActionButton>
 					<ActionButton icon="debug-stop" onClick={() => send('stopDeployment')}>停止部署服务</ActionButton>
 				</div>
