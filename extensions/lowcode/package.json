@@ -1,500 +1,26 @@
 {
-  "name": "lowcode",
-  "displayName": "WigglyCode LowCode",
-  "description": "WigglyCode low-code designer integration.",
-  "version": "0.0.1",
-  "publisher": "vscode",
+  "name": "wiggly-studio",
+  "productName": "WigglyCode",
+  "version": "0.1.0",
+  "private": true,
   "license": "MIT",
   "engines": {
-    "vscode": "^1.70.0"
+    "node": ">=24.11.0"
   },
-  "main": "./out/desktop",
-  "browser": "./dist/browser/extension",
-  "categories": [
-    "Other"
-  ],
-  "extensionKind": [
-    "ui",
-    "workspace"
-  ],
-  "activationEvents": [
-    "onStartupFinished",
-    "onCommand:wigglycode.lowcode.openDesigner",
-    "onCommand:wigglycode.lowcode.initializeProject",
-    "onCommand:wigglycode.lowcode.designMode",
-    "onCommand:wigglycode.lowcode.previewMode",
-    "onCommand:wigglycode.lowcode.codeMode",
-    "onCommand:wigglycode.lowcode.selectTool",
-    "onCommand:wigglycode.lowcode.panTool",
-    "onCommand:wigglycode.lowcode.zoomOut",
-    "onCommand:wigglycode.lowcode.zoomIn",
-    "onCommand:wigglycode.lowcode.resetViewport",
-    "onCommand:wigglycode.lowcode.undo",
-    "onCommand:wigglycode.lowcode.redo",
-    "onCommand:wigglycode.lowcode.save",
-    "onCommand:wigglycode.lowcode.share",
-    "onCommand:wigglycode.lowcode.insertComponent",
-    "onView:wigglycode.project",
-    "onView:wigglycode.components",
-    "onView:wigglycode.variables",
-    "onView:wigglycode.datasources",
-    "onView:wigglycode.outline",
-    "onCustomEditor:wigglycode.lowcode.designer",
-    "onCommand:wigglycode.lowcode.newPage",
-    "onCommand:wigglycode.lowcode.renamePage",
-    "onCommand:wigglycode.lowcode.configureAI",
-    "onCommand:wigglycode.lowcode.editWithAI",
-    "onCommand:wigglycode.lowcode.openSource",
-    "onCommand:wigglycode.lowcode.openApplication",
-    "onCustomEditor:wigglycode.lowcode.application",
-    "workspaceContains:.lowcode/application.json"
-  ],
-  "capabilities": {
-    "virtualWorkspaces": false,
-    "untrustedWorkspaces": {
-      "supported": true
-    }
-  },
-  "contributes": {
-    "commands": [
-      {
-        "command": "wigglycode.lowcode.openApplication",
-        "title": "全栈应用设计",
-        "icon": "$(circuit-board)",
-        "category": "WigglyCode",
-        "enablement": "!isWeb"
-      },
-      {
-        "command": "wigglycode.lowcode.showCode",
-        "title": "切换到代码",
-        "icon": "$(code)",
-        "category": "WigglyCode",
-        "enablement": "!isWeb && activeCustomEditorId == 'wigglycode.lowcode.application'"
-      },
-      {
-        "command": "wigglycode.lowcode.openDesigner",
-        "title": "打开页面设计器",
-        "icon": "$(go-to-file)",
-        "category": "WigglyCode"
-      },
-      {
-        "command": "wigglycode.lowcode.initializeProject",
-        "title": "初始化项目",
-        "icon": "$(new-folder)",
-        "category": "WigglyCode"
-      },
-      {
-        "command": "wigglycode.lowcode.designMode",
-        "title": "Design",
-        "category": "WigglyCode",
-        "icon": "$(edit)"
-      },
-      {
-        "command": "wigglycode.lowcode.previewMode",
-        "title": "Preview",
-        "category": "WigglyCode",
-        "icon": "$(preview)"
-      },
-      {
-        "command": "wigglycode.lowcode.codeMode",
-        "title": "Code",
-        "category": "WigglyCode",
-        "icon": "$(code)"
-      },
-      {
-        "command": "wigglycode.lowcode.selectTool",
-        "title": "Pan Tool Active",
-        "category": "WigglyCode",
-        "icon": "$(move)"
-      },
-      {
-        "command": "wigglycode.lowcode.panTool",
-        "title": "Pan Tool",
-        "category": "WigglyCode",
-        "icon": "$(move)"
-      },
-      {
-        "command": "wigglycode.lowcode.zoomOut",
-        "title": "Zoom Out",
-        "category": "WigglyCode",
-        "icon": "$(zoom-out)"
-      },
-      {
-        "command": "wigglycode.lowcode.zoomIn",
-        "title": "Zoom In",
-        "category": "WigglyCode",
-        "icon": "$(zoom-in)"
-      },
-      {
-        "command": "wigglycode.lowcode.resetViewport",
-        "title": "Reset Viewport",
-        "category": "WigglyCode",
-        "icon": "$(target)"
-      },
-      {
-        "command": "wigglycode.lowcode.undo",
-        "title": "Undo",
-        "category": "WigglyCode",
-        "icon": "$(discard)"
-      },
-      {
-        "command": "wigglycode.lowcode.redo",
-        "title": "Redo",
-        "category": "WigglyCode",
-        "icon": "$(redo)"
-      },
-      {
-        "command": "wigglycode.lowcode.save",
-        "title": "Save",
-        "category": "WigglyCode",
-        "icon": "$(save)"
-      },
-      {
-        "command": "wigglycode.lowcode.share",
-        "title": "Share",
-        "category": "WigglyCode",
-        "icon": "$(share)"
-      },
-      {
-        "command": "wigglycode.lowcode.insertComponent",
-        "title": "Insert Component",
-        "category": "WigglyCode",
-        "icon": "$(add)"
-      },
-      {
-        "category": "WigglyCode",
-        "command": "wigglycode.lowcode.newPage",
-        "title": "新建页面",
-        "icon": "$(new-file)"
-      },
-      {
-        "category": "WigglyCode",
-        "command": "wigglycode.lowcode.renamePage",
-        "title": "重命名页面",
-        "icon": "$(edit)"
-      },
-      {
-        "category": "WigglyCode",
-        "command": "wigglycode.lowcode.configureAI",
-        "title": "配置 AI 模型",
-        "icon": "$(settings-gear)"
-      },
-      {
-        "category": "WigglyCode",
-        "command": "wigglycode.lowcode.editWithAI",
-        "title": "用 AI 设计页面",
-        "icon": "$(sparkle)"
-      },
-      {
-        "category": "WigglyCode",
-        "command": "wigglycode.lowcode.openSource",
-        "title": "打开页面源文件",
-        "icon": "$(json)"
-      }
-    ],
-    "viewsContainers": {
-      "activitybar": [
-        {
-          "id": "wigglycode-project",
-          "title": "项目",
-          "icon": "$(files)"
-        },
-        {
-          "id": "wigglycode-components",
-          "title": "组件库",
-          "icon": "$(symbol-structure)"
-        },
-        {
-          "id": "wigglycode-variables",
-          "title": "变量",
-          "icon": "$(symbol-variable)"
-        },
-        {
-          "id": "wigglycode-datasources",
-          "title": "数据源",
-          "icon": "$(database)"
-        },
-        {
-          "id": "wigglycode-outline",
-          "title": "大纲",
-          "icon": "$(list-tree)"
-        }
-      ]
-    },
-    "views": {
-      "wigglycode-project": [
-        {
-          "id": "wigglycode.project",
-          "name": "项目"
-        }
-      ],
-      "wigglycode-components": [
-        {
-          "type": "webview",
-          "id": "wigglycode.components",
-          "name": "组件库"
-        }
-      ],
-      "wigglycode-variables": [
-        {
-          "id": "wigglycode.variables",
-          "name": "变量"
-        }
-      ],
-      "wigglycode-datasources": [
-        {
-          "id": "wigglycode.datasources",
-          "name": "数据源"
-        }
-      ],
-      "wigglycode-outline": [
-        {
-          "id": "wigglycode.outline",
-          "name": "大纲"
-        }
-      ]
-    },
-    "menus": {
-      "view/title": [
-        {
-          "command": "wigglycode.lowcode.openApplication",
-          "when": "view == wigglycode.project && !isWeb",
-          "group": "navigation@0"
-        },
-        {
-          "command": "wigglycode.lowcode.initializeProject",
-          "when": "view == wigglycode.project",
-          "group": "navigation"
-        },
-        {
-          "command": "wigglycode.lowcode.openDesigner",
-          "when": "view == wigglycode.project",
-          "group": "navigation"
-        },
-        {
-          "command": "wigglycode.lowcode.newPage",
-          "when": "view == wigglycode.project",
-          "group": "navigation@1"
-        },
-        {
-          "command": "wigglycode.lowcode.configureAI",
-          "when": "view == wigglycode.project",
-          "group": "navigation@2"
-        }
-      ],
-      "editor/title": [
-        {
-          "command": "wigglycode.lowcode.designMode",
-          "when": "activeCustomEditorId == 'wigglycode.lowcode.designer'",
-          "group": "navigation@1"
-        },
-        {
-          "command": "wigglycode.lowcode.previewMode",
-          "when": "activeCustomEditorId == 'wigglycode.lowcode.designer'",
-          "group": "navigation@2"
-        },
-        {
-          "command": "wigglycode.lowcode.codeMode",
-          "when": "activeCustomEditorId == 'wigglycode.lowcode.designer'",
-          "group": "navigation@3"
-        },
-        {
-          "command": "wigglycode.lowcode.panTool",
-          "when": "activeCustomEditorId == 'wigglycode.lowcode.designer' && !wigglycode.lowcode.panToolActive",
-          "group": "navigation@4"
-        },
-        {
-          "command": "wigglycode.lowcode.selectTool",
-          "when": "activeCustomEditorId == 'wigglycode.lowcode.designer' && wigglycode.lowcode.panToolActive",
-          "group": "navigation@4"
-        },
-        {
-          "command": "wigglycode.lowcode.zoomOut",
-          "when": "activeCustomEditorId == 'wigglycode.lowcode.designer'",
-          "group": "navigation@6"
-        },
-        {
-          "command": "wigglycode.lowcode.zoomIn",
-          "when": "activeCustomEditorId == 'wigglycode.lowcode.designer'",
-          "group": "navigation@7"
-        },
-        {
-          "command": "wigglycode.lowcode.resetViewport",
-          "when": "activeCustomEditorId == 'wigglycode.lowcode.designer'",
-          "group": "navigation@8"
-        },
-        {
-          "command": "wigglycode.lowcode.undo",
-          "when": "activeCustomEditorId == 'wigglycode.lowcode.designer'",
-          "group": "navigation@9"
-        },
-        {
-          "command": "wigglycode.lowcode.redo",
-          "when": "activeCustomEditorId == 'wigglycode.lowcode.designer'",
-          "group": "navigation@10"
-        },
-        {
-          "command": "wigglycode.lowcode.save",
-          "when": "activeCustomEditorId == 'wigglycode.lowcode.designer'",
-          "group": "navigation@11"
-        },
-        {
-          "command": "wigglycode.lowcode.share",
-          "when": "activeCustomEditorId == 'wigglycode.lowcode.designer'",
-          "group": "navigation@12"
-        },
-        {
-          "command": "wigglycode.lowcode.editWithAI",
-          "when": "activeCustomEditorId == 'wigglycode.lowcode.designer'",
-          "group": "navigation@0"
-        },
-        {
-          "command": "wigglycode.lowcode.openSource",
-          "when": "activeCustomEditorId == 'wigglycode.lowcode.designer'",
-          "group": "1_wiggly"
-        }
-      ],
-      "view/item/context": [
-        {
-          "command": "wigglycode.lowcode.renamePage",
-          "when": "view == wigglycode.project && viewItem == wigglycode.page",
-          "group": "inline"
-        },
-        {
-          "command": "wigglycode.lowcode.openSource",
-          "when": "view == wigglycode.project && viewItem == wigglycode.page",
-          "group": "1_wiggly"
-        }
-      ],
-      "commandPalette": [
-        {
-          "command": "wigglycode.lowcode.showCode",
-          "when": "!isWeb && activeCustomEditorId == 'wigglycode.lowcode.application'"
-        },
-        {
-          "command": "wigglycode.lowcode.designMode",
-          "when": "activeCustomEditorId == 'wigglycode.lowcode.designer'"
-        },
-        {
-          "command": "wigglycode.lowcode.previewMode",
-          "when": "activeCustomEditorId == 'wigglycode.lowcode.designer'"
-        },
-        {
-          "command": "wigglycode.lowcode.codeMode",
-          "when": "activeCustomEditorId == 'wigglycode.lowcode.designer'"
-        },
-        {
-          "command": "wigglycode.lowcode.panTool",
-          "when": "activeCustomEditorId == 'wigglycode.lowcode.designer' && !wigglycode.lowcode.panToolActive"
-        },
-        {
-          "command": "wigglycode.lowcode.selectTool",
-          "when": "activeCustomEditorId == 'wigglycode.lowcode.designer' && wigglycode.lowcode.panToolActive"
-        },
-        {
-          "command": "wigglycode.lowcode.zoomOut",
-          "when": "activeCustomEditorId == 'wigglycode.lowcode.designer'"
-        },
-        {
-          "command": "wigglycode.lowcode.zoomIn",
-          "when": "activeCustomEditorId == 'wigglycode.lowcode.designer'"
-        },
-        {
-          "command": "wigglycode.lowcode.resetViewport",
-          "when": "activeCustomEditorId == 'wigglycode.lowcode.designer'"
-        },
-        {
-          "command": "wigglycode.lowcode.undo",
-          "when": "activeCustomEditorId == 'wigglycode.lowcode.designer'"
-        },
-        {
-          "command": "wigglycode.lowcode.redo",
-          "when": "activeCustomEditorId == 'wigglycode.lowcode.designer'"
-        },
-        {
-          "command": "wigglycode.lowcode.save",
-          "when": "activeCustomEditorId == 'wigglycode.lowcode.designer'"
-        },
-        {
-          "command": "wigglycode.lowcode.share",
-          "when": "activeCustomEditorId == 'wigglycode.lowcode.designer'"
-        },
-        {
-          "command": "wigglycode.lowcode.editWithAI",
-          "when": "activeCustomEditorId == 'wigglycode.lowcode.designer'"
-        },
-        {
-          "command": "wigglycode.lowcode.insertComponent",
-          "when": "false"
-        },
-        {
-          "command": "wigglycode.lowcode.openApplication",
-          "when": "!isWeb"
-        }
-      ]
-    },
-    "customEditors": [
-      {
-        "viewType": "wigglycode.lowcode.designer",
-        "displayName": "WigglyCode 页面设计器",
-        "selector": [
-          {
-            "filenamePattern": "*.page.json"
-          }
-        ],
-        "priority": "default"
-      },
-      {
-        "viewType": "wigglycode.lowcode.application",
-        "displayName": "WigglyCode 全栈应用设计",
-        "selector": [
-          {
-            "filenamePattern": "**/.lowcode/application.json"
-          }
-        ],
-        "priority": "default"
-      }
-    ],
-    "viewsWelcome": [
-      {
-        "view": "wigglycode.project",
-        "contents": "[全栈应用设计](command:wigglycode.lowcode.openApplication)\n[新建页面](command:wigglycode.lowcode.newPage)",
-        "when": "!isWeb && workspaceFolderCount > 0"
-      }
-    ],
-    "configuration": {
-      "title": "WigglyCode",
-      "properties": {
-        "wigglycode.lowcode.openApplicationOnStartup": {
-          "type": "boolean",
-          "default": true,
-          "scope": "window",
-          "description": "打开含 .lowcode/application.json 的可信本机工程时自动进入应用设计。不会自动运行或部署应用。"
-        }
-      }
-    }
-  },
+  "main": "dist/main.cjs",
   "scripts": {
-    "compile": "gulp compile-extension:lowcode && npm run build-webview",
-    "watch": "npm-run-all2 -lp watch-webview watch-ext",
-    "vscode:prepublish": "npm run build-ext && npm run build-webview",
-    "build-ext": "node --experimental-strip-types ../../node_modules/gulp/bin/gulp.js --gulpfile ../../build/gulpfile.extensions.ts compile-extension:lowcode",
-    "build-webview": "node ./esbuild.webview.mts",
-    "compile-web": "npm-run-all2 -lp bundle-web typecheck-web",
-    "build:studio": "node esbuild.webview.mts && node scripts/standalone.mjs",
-    "test:studio": "node --test --test-concurrency=1 test/site.test.mjs test/applicationView.test.mjs test/access.test.mjs test/workflow.test.mjs test/starters.test.mjs test/standalone.test.mjs test/siteAI.test.mjs test/openApi.test.mjs test/shop.test.mjs",
-    "bundle-web": "node ./esbuild.browser.mts",
-    "typecheck-web": "node ../../node_modules/@typescript/native/lib/tsc.js --project ./tsconfig.json --noEmit",
-    "watch-web": "npm-run-all2 -lp watch-bundle-web watch-typecheck-web",
-    "watch-bundle-web": "node ./esbuild.browser.mts --watch",
-    "watch-typecheck-web": "node ../../node_modules/@typescript/native/lib/tsc.js --project ./tsconfig.json --noEmit --watch",
-    "typecheck-webview": "node ../../node_modules/@typescript/native/lib/tsc.js --project ./webview-ui/tsconfig.json",
-    "test": "node --test test/*.test.mjs",
-    "test:deployment:offline": "node --test --test-concurrency=1 test/deploymentStatus.test.mjs test/remoteStatus.test.mjs test/releaseUpgrade.test.mjs test/studioDeployment.test.mjs test/deploymentView.test.mjs",
-    "watch-ext": "gulp watch-extension:lowcode",
-    "watch-webview": "node ./esbuild.webview.mts --watch"
+    "typecheck": "tsc --noEmit && tsc -p webview-ui",
+    "build": "npm run typecheck && tsc && node scripts/build.mts && node scripts/standalone.mjs",
+    "start": "npm run build && electron .",
+    "package": "npm run build && node scripts/package.mjs",
+    "test": "npm run build && node --test --test-concurrency=1 test/*.test.mjs",
+    "test:offline": "npm run build && node scripts/offline.mjs"
   },
   "dependencies": {
+    "@codemirror/lang-javascript": "^6",
+    "@codemirror/lang-json": "^6",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6",
     "@radix-ui/react-collapsible": "^1.1.12",
     "@radix-ui/react-label": "^2.1.8",
     "@radix-ui/react-select": "^2.2.6",
@@ -503,6 +29,9 @@
     "@radix-ui/react-tabs": "^1.1.13",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
+    "codemirror": "^6.0.2",
+    "diff": "^8.0.4",
+    "lucide-static": "0.468.0",
     "nanoid": "^5.1.16",
     "react": "19.2.0",
     "react-dnd": "^16.0.1",
@@ -510,19 +39,22 @@
     "react-dom": "19.2.0",
     "sonner": "^2.0.7",
     "tailwind-merge": "^3.4.0",
+    "yazl": "2.4.3",
     "zod": "^3.25.76"
   },
   "devDependencies": {
+    "@electron/packager": "^19",
     "@tailwindcss/postcss": "^4",
     "@types/node": "24.x",
     "@types/react": "^19",
     "@types/react-dom": "^19",
-    "@types/vscode-webview": "^1.57.0",
+    "@types/yazl": "2.4.2",
+    "electron": "42.7.0",
+    "esbuild": "0.28.1",
+    "jsdom": "^26",
     "postcss": "^8",
-    "tailwindcss": "^4"
-  },
-  "repository": {
-    "type": "git",
-    "url": "https://github.com/microsoft/vscode.git"
+    "tailwindcss": "^4",
+    "typescript": "6.0.3",
+    "yauzl": "3.3.1"
   }
 }

@@ -9,7 +9,7 @@ import { join, resolve } from 'node:path';
 
 const assets = join(import.meta.dirname, '..', 'webview-dist');
 
-/** The canvas reads its stylesheet URL from the same meta element as the desktop Webview. */
+/** The canvas reads its stylesheet URL from the same meta element as the desktop renderer. */
 function stylesheet(css) {
 	return 'data:text/css;base64,' + Buffer.from(css).toString('base64');
 }
@@ -45,7 +45,7 @@ export function standaloneHtml(script, studioCss, applicationCss) {
 `;
 }
 
-/** Embed the existing Webview outputs without bundling a server or the live application client. */
+/** Embed the existing renderer outputs without bundling a server or the live application client. */
 export function buildStandalone(output) {
 	const read = name => readFileSync(join(assets, name), 'utf8');
 	const html = standaloneHtml(read('studio.js'), read('studio.css'), read('app.css'));

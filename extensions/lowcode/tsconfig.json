@@ -1,17 +1,17 @@
 {
-	"extends": "../tsconfig.base.json",
 	"compilerOptions": {
 		"rootDir": "./src",
 		"outDir": "./out",
-		"types": [
-			"node"
-		],
-		"typeRoots": [
-			"./node_modules/@types"
-		]
+		"target": "ES2024",
+		"module": "Node16",
+		"types": ["node"],
+		"strict": true,
+		"useUnknownInCatchVariables": false,
+		"noImplicitReturns": true,
+		"noImplicitOverride": true,
+		"noUnusedLocals": true,
+		"noUnusedParameters": true,
+		"skipLibCheck": true
 	},
-	"include": [
-		"src/**/*",
-		"../../src/vscode-dts/vscode.d.ts"
-	]
+	"include": ["src"]
 }

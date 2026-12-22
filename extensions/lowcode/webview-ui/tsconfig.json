@@ -1,14 +1,13 @@
 {
-	"extends": "../../tsconfig.base.json",
+	"extends": "../tsconfig.json",
 	"compilerOptions": {
+		"rootDir": "..",
 		"module": "ESNext",
 		"moduleResolution": "bundler",
 		"lib": ["ES2024", "DOM", "DOM.Iterable"],
-		"types": ["vscode-webview", "node"],
 		"jsx": "react-jsx",
 		"noEmit": true,
-		"skipLibCheck": true,
 		"paths": { "@/*": ["./src/*"] }
 	},
-	"include": ["src", "../../../src/typings/css.d.ts"]
+	"include": ["src"]
 }
