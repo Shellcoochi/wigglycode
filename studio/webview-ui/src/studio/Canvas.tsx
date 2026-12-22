@@ -7,7 +7,7 @@ import { useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { Design } from '../../../src/forms';
 import { ApplicationView } from '../ApplicationView';
-import { connectPageMoves, findCard } from './pageMove';
+import { connectPageMoves, findCard, type PageDrag, type PageSource } from './pageMove';
 
 export type CanvasProps = Design & {
 	viewport: number;
@@ -16,6 +16,8 @@ export type CanvasProps = Design & {
 	selectedId?: string;
 	selectNode: (id?: string) => void;
 	moveNode?: (id: string, parentId: string, index: number) => void;
+	drag?: PageDrag;
+	shortcut?: (event: KeyboardEvent) => void;
 	form: boolean;
 	closeForm: () => void;
 	preview: boolean;
@@ -26,7 +28,7 @@ export type CanvasProps = Design & {
  * Mount the exported client inside an empty document. Its CSS, viewport units and media
  * queries use the artboard dimensions. No application script or server is loaded here.
  */
-export function Canvas({ app, forms, viewport, pageId, selectPage, selectedId, selectNode, moveNode, preview, form, closeForm, exitPreview }: CanvasProps) {
+export function Canvas({ app, forms, viewport, pageId, selectPage, selectedId, selectNode, moveNode, drag, shortcut, preview, form, closeForm, exitPreview }: CanvasProps) {
 	const frame = useRef<HTMLIFrameElement>(null);
 	const [body, setBody] = useState<HTMLElement>();
 	const [occurrence, setOccurrence] = useState<{ page: string; card: string; row: string }>();
@@ -86,11 +88,12 @@ export function Canvas({ app, forms, viewport, pageId, selectPage, selectedId, s
 		if (!body) { return; }
 		const doc = body.ownerDocument;
 		const key = (event: KeyboardEvent) => {
+			if (!preview && !doc.querySelector('dialog[open]')) { shortcut?.(event); }
 			if (event.key === 'Escape' && !doc.querySelector('dialog[open]')) { exitPreview(); }
 		};
 		doc.addEventListener('keydown', key);
 		return () => doc.removeEventListener('keydown', key);
-	}, [body, exitPreview]);
+	}, [body, exitPreview, shortcut, preview]);
 
 	// A portal can replace all card DOM nodes while reloading example records after any page edit.
 	// Remember the clicked occurrence outside the design and reapply handles when the rows return.
@@ -130,15 +133,16 @@ export function Canvas({ app, forms, viewport, pageId, selectPage, selectedId, s
 		};
 	}, [body, page, pageId, preview, selectedId, occurrence, movable]);
 
-	const move = useEffectEvent((id: string, parentId: string, index: number, row?: string) => {
+	const place = useEffectEvent((source: PageSource, parentId: string, index: number, row?: string) => {
 		const card = findCard(page!, parentId);
 		if (card && row) { setOccurrence({ page: pageId, card: card.id, row }); }
-		moveNode!(id, parentId, index);
+		if (source.kind === 'insert') { source.insert(parentId, index); }
+		else { moveNode!(source.id, parentId, index); }
 	});
 	useLayoutEffect(() => {
-		if (!body || !page || preview || !movable) { return; }
-		return connectPageMoves(body, page, move);
-	}, [body, page, preview, movable]);
+		if (!body || !page || preview || !movable || !drag) { return; }
+		return connectPageMoves(body, page, drag, place);
+	}, [body, page, preview, movable, drag]);
 
 	useLayoutEffect(() => {
 		if (!body || preview || !page) { return; }

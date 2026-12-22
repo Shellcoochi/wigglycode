@@ -3,7 +3,7 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { customerApp, emptyApp, pageCount, tablePageId, type Application } from '../../../src/application';
 import { materialize, type Forms } from '../../../src/forms';
 import { applyPageOperations, findNode, type PageSchema } from '../../../src/pageModel';
@@ -17,7 +17,8 @@ import { ModelDialog } from './Model';
 import { SiteInspector } from './SiteInspector';
 import { CardFields, initialCards } from './DataCards';
 import { PageLayers } from './PageLayers';
-import { findCard } from './pageMove';
+import { PagePalette, pageEditing } from './PagePalette';
+import { PageDrag } from './pageMove';
 import { ActionButton, Dialog, Icon, type Editor } from './controls';
 import './workspace.css';
 
@@ -61,6 +62,7 @@ function NewPage({ close, add, app, start }: {
 			{app.tables.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
 		</select></label> : <small>自行组合标题、图片、按钮等区块，无需数据表。</small>}
 		{kind === 'cards' && source && <CardFields source={source} change={setSource} />}
+		{app.access && <small className="issue">新页面默认仅在设计中可见。请在「权限」中为角色开放页面和所用数据表的查看权限。</small>}
 		<div className="stack more-pages">
 			{!app.site && <ActionButton icon="globe" onClick={() => start('portal')}>浏览门户网站模板</ActionButton>}
 			<ActionButton icon="table" onClick={() => start('data')}>新建数据表、列表与表单</ActionButton>
@@ -78,10 +80,11 @@ interface Props extends Editor {
 	navigate: (id: string) => void;
 	preview: boolean;
 	exitPreview: () => void;
+	shortcut: (event: KeyboardEvent) => void;
 }
 
 /** Page selection and viewport size are editor state. Neither is written to the published site. */
-export function PageWorkspace({ app, update, send, base, layouts, template, showTemplate, route, navigate, preview, exitPreview }: Props) {
+export function PageWorkspace({ app, update, send, base, layouts, template, showTemplate, route, navigate, preview, exitPreview, shortcut }: Props) {
 	const [device, setDevice] = useState<Device>('desktop');
 	const [selection, setSelection] = useState<{ pageId: string; id: string }>();
 	const [dialog, show] = useState<'add' | 'data' | 'rename' | 'delete'>();
@@ -98,7 +101,13 @@ export function PageWorkspace({ app, update, send, base, layouts, template, show
 	const current = items.find(item => item.id === (template ? templatePage : route)) ?? items[0];
 	const page = site?.pages.find(item => item.meta.id === current?.id);
 	const selected = selection && page?.meta.id === selection.pageId ? findNode(selection.id, page.components)?.id : undefined;
-	const card = selected ? findCard(page!, selected) : undefined;
+	const drag = useMemo(() => new PageDrag(), [page?.meta.id]);
+	const search = useRef<HTMLInputElement>(null);
+	const editing = page && !preview && !template ? pageEditing({ app, update }, page, selected, pick) : undefined;
+	function openPalette() {
+		collapse(false);
+		requestAnimationFrame(() => search.current?.select());
+	}
 	function pick(id?: string) {
 		setSelection(id ? { pageId: page!.meta.id, id } : undefined);
 	}
@@ -120,7 +129,8 @@ export function PageWorkspace({ app, update, send, base, layouts, template, show
 		return () => window.removeEventListener('keydown', escape);
 	});
 	function leave() {
-		if (template) { showTemplate(); }
+		if (drag.source) { drag.end(); }
+		else if (template) { showTemplate(); }
 		else if (preview) { exitPreview(); }
 		else { pick(undefined); }
 	}
@@ -165,31 +175,34 @@ export function PageWorkspace({ app, update, send, base, layouts, template, show
 	}
 	const hidden = expanded || collapsed;
 	return <div className="page-workspace" data-expanded={expanded} data-collapsed={hidden}>
-		{!expanded && current && !collapsed && <div className="page-rail">
-			<div className="row rail-heading"><h2 className="grow">页面</h2>
-				<ActionButton icon="add" variant="ghost" title="添加页面" onClick={() => show('add')} />
+		{!expanded && current && !collapsed && <div className="page-sidebar">
+			<div className="page-rail">
+				<div className="row rail-heading"><h2 className="grow">页面</h2>
+					<ActionButton icon="add" variant="ghost" title="添加页面" onClick={() => show('add')} />
+				</div>
+				<div className="page-links">{items.map(item => <button key={item.id} aria-current={item === current ? 'page' : undefined} onClick={() => navigate(item.id)}>
+					<Icon name={item.icon} /><span>{item.title}</span>
+				</button>)}</div>
+				<button className="add-page" onClick={() => show('add')}><Icon name="add" />添加页面</button>
+				{page && <div className="page-options">
+					<ActionButton icon="edit" variant="ghost" title="重命名页面" onClick={() => { rename(page.meta.name); show('rename'); }} />
+					<ActionButton icon="chevron-up" variant="ghost" title="上移页面" disabled={!index} onClick={() => move(-1)} />
+					<ActionButton icon="chevron-down" variant="ghost" title="下移页面" disabled={index === site!.pages.length - 1} onClick={() => move(1)} />
+					<ActionButton icon="trash" variant="ghost" title="删除页面" onClick={() => show('delete')} />
+				</div>}
+				{page && <PageLayers drag={drag} key={page.meta.id} page={page} selected={selected} pick={pick} move={moveNode} />}
+				{table && <div className="layer-tree"><h3>页面结构</h3>
+					<div className="page-links">{([['columns', '数据列表', 'list-ordered'], ['filters', '筛选条件', 'search'], ['fields', '新增与编辑表单', 'note']] as const).map(([id, label, icon]) =>
+						<button key={id} aria-current={mode === id ? 'page' : undefined} onClick={() => setMode(id)}><Icon name={icon} /><span>{label}</span></button>
+					)}</div>
+				</div>}
+				<div className="rail-bottom">
+					{host.desktop && <button onClick={() => send('showHome')}><Icon name="home" />应用与模板</button>}
+					{!app.site && <button onClick={portal}><Icon name="globe" />门户网站模板</button>}
+					<button onClick={() => send('importDesign')}><Icon name="folder-opened" />导入设计</button>
+				</div>
 			</div>
-			<div className="page-links">{items.map(item => <button key={item.id} aria-current={item === current ? 'page' : undefined} onClick={() => navigate(item.id)}>
-				<Icon name={item.icon} /><span>{item.title}</span>
-			</button>)}</div>
-			<button className="add-page" onClick={() => show('add')}><Icon name="add" />添加页面</button>
-			{page && <div className="page-options">
-				<ActionButton icon="edit" variant="ghost" title="重命名页面" onClick={() => { rename(page.meta.name); show('rename'); }} />
-				<ActionButton icon="chevron-up" variant="ghost" title="上移页面" disabled={!index} onClick={() => move(-1)} />
-				<ActionButton icon="chevron-down" variant="ghost" title="下移页面" disabled={index === site!.pages.length - 1} onClick={() => move(1)} />
-				<ActionButton icon="trash" variant="ghost" title="删除页面" onClick={() => show('delete')} />
-			</div>}
-			{page && <PageLayers key={page.meta.id} page={page} selected={selected} pick={pick} move={moveNode} />}
-			{table && <div className="layer-tree"><h3>页面结构</h3>
-				<div className="page-links">{([['columns', '数据列表', 'list-ordered'], ['filters', '筛选条件', 'search'], ['fields', '新增与编辑表单', 'note']] as const).map(([id, label, icon]) =>
-					<button key={id} aria-current={mode === id ? 'page' : undefined} onClick={() => setMode(id)}><Icon name={icon} /><span>{label}</span></button>
-				)}</div>
-			</div>}
-			<div className="rail-bottom">
-				{host.desktop && <button onClick={() => send('showHome')}><Icon name="home" />应用与模板</button>}
-				{!app.site && <button onClick={portal}><Icon name="globe" />门户网站模板</button>}
-				<button onClick={() => send('importDesign')}><Icon name="folder-opened" />导入设计</button>
-			</div>
+			{editing && <PagePalette key={editing.page.meta.id} editing={editing} drag={drag} search={search} />}
 		</div>}
 		{current ? <div className="canvas-area">
 			<div className="canvas-tools">
@@ -203,13 +216,13 @@ export function PageWorkspace({ app, update, send, base, layouts, template, show
 				{template ? <div className="row">
 					<ActionButton icon="close" variant="ghost" onClick={leave}>退出预览</ActionButton>
 					<ActionButton icon="add" variant="default" onClick={() => useTemplate(template)}>{app.tables.length ? '添加到当前应用' : '使用模板'}</ActionButton>
-				</div> : <small>{preview ? '交互预览' : table ? '示例数据' : card ? '编辑全部卡片' : '点击编辑 · 拖动排版'}</small>}
+				</div> : <small>{preview ? '交互预览' : table ? '示例数据' : editing?.card ? '编辑全部卡片' : '点击编辑 · 拖动排版'}</small>}
 			</div>
 			<div className="canvas-stage" data-device={device}>
 				<div className="artboard" style={{ width: device === 'desktop' ? '100%' : sizes[device], maxWidth: '100%' }}>
 					{!template && layouts?.error ? <p role="alert">{layouts.error}</p> : !design ? <p>正在加载页面…</p>
 						: 'error' in design ? <p role="alert">{design.error}</p>
-							: <Canvas {...design} viewport={sizes[device]} pageId={current.id} selectPage={template ? setTemplatePage : navigate} selectedId={selected}
+							: <Canvas {...design} drag={drag} shortcut={shortcut} viewport={sizes[device]} pageId={current.id} selectPage={template ? setTemplatePage : navigate} selectedId={selected}
 								selectNode={pick} moveNode={page && !expanded ? moveNode : undefined}
 								preview={expanded} form={!template && mode === 'fields'} closeForm={() => setMode('columns')} exitPreview={leave} />}
 				</div>
@@ -240,7 +253,7 @@ export function PageWorkspace({ app, update, send, base, layouts, template, show
 			</div>
 		</div>}
 		{!expanded && current && <div className="page-inspector">
-			{page && <SiteInspector key={page.meta.id} app={app} page={page} update={update} selectedId={selected} select={pick} />}
+			{editing && <SiteInspector key={editing.page.meta.id} editing={editing} openPalette={openPalette} />}
 			{table && <Pages key={table.id} app={app} update={update} send={send} table={table} mode={mode} setMode={setMode} />}
 		</div>}
 		{dialog === 'add' && <NewPage app={app} close={() => show(undefined)} add={add} start={start} />}

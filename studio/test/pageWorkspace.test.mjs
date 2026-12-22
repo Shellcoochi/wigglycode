@@ -12,7 +12,7 @@ import { customerApp, emptyApp } from '../out/application.js';
 import { materialize } from '../out/forms.js';
 import { blankSitePage } from '../out/site.js';
 import { contentStudio } from '../out/starters.js';
-import { setupEditor } from './editorFixture.mjs';
+import { drag, setupEditor } from './editorFixture.mjs';
 
 const root = join(import.meta.dirname, '..');
 const stylesheet = readFileSync(join(root, 'webview-dist/app.css'));
@@ -169,4 +169,56 @@ test('更换数据来源前须逐项指定新字段，提交后布局和详情�
 	assert.match(canvas().querySelector('[data-record-id="2"]').textContent, /跟进内容示例 2/);
 	await click('撤销');
 	assert.equal(card().props['data-collection'], 'customers');
+});
+
+test('组件搜索、拖入第三条记录、跨画布和结构树调整位置共用一份选区和历史', async t => {
+	const app = customerApp();
+	app.site = { pages: [blankSitePage('名录')], accent: '#136e65', footer: '' };
+	const { click, find, canvas, window, draft, edit } = await workspace(t, app);
+	await click('数据卡片');
+	await click('插入卡片');
+	const items = () => draft().site.pages[0].components[0].children[0].children;
+	const search = find('.page-palette input');
+	await edit(search, '电话');
+	assert.equal(find('[data-material="heading"]'), null);
+	const target = () => canvas().querySelector('[data-record-id="3"] [data-field="code"]');
+	const drop = (from, to) => window.simulate(() => drag(from, to).drop());
+	await drop(find('[data-material="field-phone"]'), target());
+	const phone = items()[1];
+	assert.equal(phone.props['data-field'], 'phone');
+	assert.equal(canvas().querySelectorAll('[data-field="phone"]').length, 6);
+	const selected = () => canvas().querySelector('[data-selected]');
+	assert.equal(selected().closest('[data-record-id]').dataset.recordId, '3');
+	const layer = id => find(`[data-page-node="${id}"]`);
+	await drop(selected(), layer(items().at(-1).id));
+	assert.equal(items().at(-1).id, phone.id);
+	await drop(layer(phone.id), target());
+	assert.equal(items()[1].id, phone.id);
+	await drop(layer(phone.id), target());
+	await click('撤销');
+	assert.equal(items().at(-1).id, phone.id);
+	await edit(search, '标题');
+	await drop(find('[data-material="heading"]'), layer(items()[0].id));
+	assert.equal(items()[1].title, '标题');
+});
+
+test('拖入数据卡片的落点保留到确认，取消不产生撤销记录', async t => {
+	const app = customerApp();
+	app.site = { pages: [blankSitePage('目录')], accent: '#136e65', footer: '' };
+	const { click, find, canvas, window, draft } = await workspace(t, app);
+	await click('标题');
+	await click('正文');
+	const items = () => draft().site.pages[0].components[0].children;
+	const insert = () => window.simulate(() => drag(find('[data-material="cards"]'),
+		canvas().querySelector(`[data-renderer-id="${items()[0].id}"]`)).drop());
+	await insert();
+	await click('取消');
+	assert.equal(items().length, 2);
+	await insert();
+	await click('插入卡片');
+	assert.equal(items()[1].props['data-collection'], 'customers');
+	await click('撤销');
+	assert.equal(items().length, 2);
+	await click('撤销');
+	assert.equal(items().length, 1);
 });

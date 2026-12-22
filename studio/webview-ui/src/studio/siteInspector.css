@@ -7,13 +7,13 @@
 .site-inspector .arrow-up { mask-image: url("lucide-static/icons/arrow-up.svg"); }
 .site-inspector .arrow-down { mask-image: url("lucide-static/icons/arrow-down.svg"); }
 .site-inspector .copy { mask-image: url("lucide-static/icons/copy.svg"); }
-.site-inspector .text-size { mask-image: url("lucide-static/icons/type.svg"); }
-.site-inspector .preview { mask-image: url("lucide-static/icons/eye.svg"); }
-.site-inspector .file-media { mask-image: url("lucide-static/icons/image.svg"); }
-.site-inspector .list-flat { mask-image: url("lucide-static/icons/list.svg"); }
-.site-inspector .layers { mask-image: url("lucide-static/icons/layers.svg"); }
-.site-inspector .graph { mask-image: url("lucide-static/icons/chart-no-axes-combined.svg"); }
-.site-inspector .dashboard { mask-image: url("lucide-static/icons/gauge.svg"); }
+:is(.site-inspector, .page-palette) .text-size { mask-image: url("lucide-static/icons/type.svg"); }
+:is(.site-inspector, .page-palette) .preview { mask-image: url("lucide-static/icons/eye.svg"); }
+:is(.site-inspector, .page-palette) .file-media { mask-image: url("lucide-static/icons/image.svg"); }
+:is(.site-inspector, .page-palette) .list-flat { mask-image: url("lucide-static/icons/list.svg"); }
+:is(.site-inspector, .page-palette) .layers { mask-image: url("lucide-static/icons/layers.svg"); }
+:is(.site-inspector, .page-palette) .graph { mask-image: url("lucide-static/icons/chart-no-axes-combined.svg"); }
+:is(.site-inspector, .page-palette) .dashboard { mask-image: url("lucide-static/icons/gauge.svg"); }
 
 .studio .site-inspector { font-size: 12px; }
 .studio .site-inspector section { display: grid; gap: 12px; padding: 16px; }
@@ -31,18 +31,15 @@
 .site-inspector .site-color span { display: flex; gap: 8px; align-items: center; font-variant-numeric: tabular-nums; }
 .studio .site-inspector input[type="color"] { padding: 2px; width: 40px; height: 30px; cursor: pointer; }
 
-.site-inspector .inspector-switch {
-	display: flex;
+.site-inspector .inspector-heading {
 	position: sticky;
 	top: 0;
+	padding: 0 16px;
+	line-height: 46px;
 	background: var(--background);
 	z-index: 1;
-	padding: 0 16px;
-	gap: 18px;
 	border-bottom: 1px solid var(--line);
 }
-.inspector-switch button { color: var(--quiet); height: 46px; border-bottom: 2px solid transparent; font-size: 13px; }
-.inspector-switch button[aria-pressed=true] { color: var(--link); border-color: currentColor; font-weight: 600; }
 .site-inspector .card-context {
 	display: flex;
 	align-items: center;

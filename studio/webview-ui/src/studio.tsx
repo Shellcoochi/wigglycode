@@ -262,19 +262,21 @@ function Studio() {
 		host.postMessage({ command, payload: { app: state?.history[state.index], version: state?.version, ...data } });
 	}
 
-	useLayoutEffect(() => {
-		function shortcut(event: KeyboardEvent) {
-			if (document.querySelector('dialog[open], [data-form-editor]')) { return; }
-			if (event.isComposing || event.altKey || !(event.ctrlKey || event.metaKey)) { return; }
-			const key = event.key.toLowerCase();
-			if (key !== 's' && key !== 'z' && key !== 'y') { return; }
-			if (key !== 's' && event.target instanceof Element && event.target.closest('input,textarea')) { return; }
-			event.preventDefault();
-			event.stopPropagation();
-			if (!template && !busy && !document.querySelector('dialog[open]')) {
-				send(key === 's' ? 'save' : key === 'z' && !event.shiftKey ? 'undo' : 'redo');
-			}
+	/** Route the iframe and the workbench through one shortcut handler. DOM constructors differ by document. */
+	function shortcut(event: KeyboardEvent) {
+		if (document.querySelector('dialog[open], [data-form-editor]')) { return; }
+		if (event.isComposing || event.altKey || !(event.ctrlKey || event.metaKey)) { return; }
+		const key = event.key.toLowerCase();
+		if (key !== 's' && key !== 'z' && key !== 'y') { return; }
+		if (key !== 's' && (event.target as Element | null)?.closest?.('input,textarea,select,[contenteditable=true]')) { return; }
+		event.preventDefault();
+		event.stopPropagation();
+		if (!template && !busy) {
+			send(key === 's' ? 'save' : key === 'z' && !event.shiftKey ? 'undo' : 'redo');
 		}
+	}
+
+	useLayoutEffect(() => {
 		window.addEventListener('keydown', shortcut, true);
 		return () => window.removeEventListener('keydown', shortcut, true);
 	});
@@ -349,7 +351,7 @@ function Studio() {
 			</>} />}
 			{currentTab === 'flow' && <Workflows {...editor} onAccess={() => go('access')} />}
 			{currentTab === 'rules' && <Services {...editor} />}
-			{currentTab === 'pages' && <PageWorkspace {...editor} base={state.app} layouts={layouts?.version === state.version ? layouts : undefined}
+			{currentTab === 'pages' && <PageWorkspace {...editor} shortcut={shortcut} base={state.app} layouts={layouts?.version === state.version ? layouts : undefined}
 				template={template} showTemplate={showTemplate} route={route} navigate={navigate} preview={isPreview} exitPreview={() => setPreview(false)} />}
 			{currentTab === 'publish' && <Delivery app={app} send={send} history={history} deployment={deployment} report={report} />}
 			{currentTab === 'access' && <AccessPanel {...editor} />}

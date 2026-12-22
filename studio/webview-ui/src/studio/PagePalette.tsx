@@ -1,0 +1,135 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+import { useState, type Ref } from 'react';
+import { applyPageOperations, findNode, findParentNodeId, type DesignerNode, type PageSchema } from '../../../src/pageModel';
+import { cardDetail, cardField, collectionBlock, collectionViews, siteBlock } from '../../../src/site';
+import { Input } from '../components/ui/input';
+import { copyNode } from '../components/web-designer/hooks/use-clipboard';
+import { ActionButton, Icon, type Editor } from './controls';
+import { CardDialog, cardFields } from './DataCards';
+import { ModelDialog } from './Model';
+import { tableFor } from './RecordFields';
+import { findCard, type PageDrag } from './pageMove';
+
+type View = keyof typeof collectionViews;
+type Target = { parentId: string; index: number };
+
+const blocks = [
+	['feature', '封面图文', 'preview'], ['gallery', '作品图集', 'layout'],
+	['heading', '标题', 'text-size'], ['paragraph', '正文', 'list-flat'],
+	['image', '图片', 'file-media'], ['button', '页面链接', 'link'], ['group', '容器', 'layers']
+] as const;
+const viewIcons = { cards: 'dashboard', metric: 'graph', board: 'layout', shop: 'package' };
+
+/** Derive the insertion point and editing scope once for the palette, inspector and selection path. */
+export function pageEditing({ app, update }: Pick<Editor, 'app' | 'update'>, page: PageSchema,
+	selectedId: string | undefined, select: (id?: string) => void) {
+	const site = app.site!;
+	const root = page.components[0];
+	const selected = selectedId ? findNode(selectedId, page.components) : undefined;
+	const node = selected && selected !== root ? selected : undefined;
+	const parent = node ? findNode(findParentNodeId(page.components, node.id)!, page.components)! : root;
+	const index = node ? parent.children!.indexOf(node) : -1;
+	const container = node?.isContainer && (!node.props?.['data-collection'] || node.props['data-view'] === 'cards') ? node : parent;
+	const card = findCard(page, container.id);
+	const table = card && tableFor(app, String(card.props!['data-collection']));
+	const point = { parentId: container.id, index: node && container !== node ? index + 1 : container.children?.length ?? 0 };
+
+	function commit(next: PageSchema, source = app) {
+		update({ ...source, site: { ...site, pages: site.pages.map(item => item.meta.id === next.meta.id ? next : item) } });
+	}
+
+	/** Allocate a fresh subtree only at commit time, after any source selection. */
+	function insert(template: DesignerNode, target = point, source = app) {
+		const child = copyNode(template);
+		commit(applyPageOperations(page, [{ type: 'insert', ...target, node: child }]), source);
+		select(child.id);
+	}
+	return { app, update, page, site, root, node, parent, index, container, card, table, point, select, commit, insert };
+}
+
+export type PageEditing = ReturnType<typeof pageEditing>;
+
+/** A bound field or detail action belongs to the list where its drag began. */
+interface Material {
+	id: string;
+	label: string;
+	icon: string;
+	cardId?: string;
+	collection?: boolean;
+	disabled?: boolean;
+	insert: (target: Target) => void;
+}
+
+/** Search and drag share the same materials as click insertion. No draft node is created on dragstart. */
+export function PagePalette({ editing, drag, search }: {
+	editing: PageEditing; drag: PageDrag; search: Ref<HTMLInputElement>;
+}) {
+	const { app, page, site, container, node, point, root, card, table, insert } = editing;
+	const [query, setQuery] = useState('');
+	const [pending, setPending] = useState<Target>();
+	const destination = site.pages.find(item => item.meta.id !== page.meta.id) ?? page;
+	const groups: { name: string; items: Material[] }[] = [];
+	if (card && table) {
+		groups.push({ name: table.name + ' · 当前记录', items: [
+			...cardFields(table).map((field): Material => ({
+				id: 'field-' + field.id, label: field.label, icon: 'table', cardId: card.id,
+				insert: target => insert(cardField(field), target)
+			})),
+			{ id: 'detail', label: '详情按钮', icon: 'link', cardId: card.id, insert: target => insert(cardDetail(), target) }
+		] });
+	} else {
+		const catalog = app.tables.find(item => item.catalog);
+		groups.push({ name: '连接数据', items: app.tables.length
+			? (Object.keys(collectionViews) as View[]).map((view): Material => ({
+				id: view, label: collectionViews[view], icon: viewIcons[view], collection: true,
+				disabled: view === 'shop' && !catalog,
+				insert: target => view === 'cards' ? setPending(target) : insert(collectionBlock(view, view === 'shop' ? catalog! : app.tables[0]), target)
+			}))
+			: [{ id: 'create', label: '新建表并插入数据卡片', icon: 'database', collection: true, insert: setPending }]
+		});
+	}
+	groups.push({ name: '基础组件', items: blocks.map(([kind, label, icon]) => ({
+		id: kind, label, icon, insert: target => insert(siteBlock(kind, destination.meta.id), target)
+	})) });
+	const term = query.trim().toLowerCase();
+	const results = groups.map(({ name, items }) => ({
+		name, items: items.filter(item => (name + item.label).toLowerCase().includes(term))
+	})).filter(group => group.items.length);
+	const hint = node && node !== container ? '插到「' + node.title + '」之后'
+		: container === root ? '插入到页面' : container === card ? '插入到每张卡片' : '插入到「' + container.title + '」';
+	return <div className="page-palette">
+		<label className="palette-search"><Icon name="search" />
+			<Input ref={search} type="search" aria-label="搜索组件和字段" placeholder={card ? '搜索组件和字段' : '搜索组件'} value={query}
+				onChange={event => setQuery(event.target.value)} onKeyDown={event => {
+					if (event.key === 'Escape' && query) { event.stopPropagation(); setQuery(''); }
+				}} />
+		</label>
+		<small>{hint}，或拖到指定位置</small>
+		<div className="palette-results">
+			{results.map(group => <section key={group.name}>
+				<h3>{group.name}</h3>
+				<div className="palette-grid">{group.items.map(item => <ActionButton key={item.id} icon={item.icon}
+					data-material={item.id} draggable={!item.disabled} disabled={item.disabled}
+					title={item.disabled ? '请先在数据模型中设置商品表' : item.label}
+					onDragStart={event => drag.start(event.dataTransfer, {
+						kind: 'insert', id: item.id, cardId: item.cardId, collection: item.collection,
+						insert: (parentId, index) => item.insert({ parentId, index })
+					})} onDragEnd={() => drag.end()} onClick={() => item.insert(point)}>
+					<span>{item.label}</span>
+				</ActionButton>)}</div>
+			</section>)}
+			{!results.length && <small role="status">没有匹配项，请更换关键词</small>}
+		</div>
+		{pending && (app.tables.length ? <CardDialog app={app} close={() => setPending(undefined)} save={source => {
+			insert(collectionBlock('cards', source.table, undefined, source.fields), pending);
+			setPending(undefined);
+		}} /> : <ModelDialog app={app} action={{ kind: 'create' }} close={() => setPending(undefined)} commit={(next, id) => {
+			insert(collectionBlock('cards', tableFor(next, id!)), pending, next);
+			setPending(undefined);
+		}} />)}
+	</div>;
+}

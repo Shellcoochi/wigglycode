@@ -59,3 +59,25 @@ export function setupEditor(t, bridge, bundle, stylesheet) {
 	});
 	return { window, find, button, edit, click, choose };
 }
+
+/** Model the browser drag store across documents. The payload is readable only during drop. */
+export function drag(source, target) {
+	const payload = new Map();
+	const transfer = { types: [], setData(type, id) { payload.set(type, id); this.types.push(type); } };
+	const emit = (element, type) => {
+		const event = new element.ownerDocument.defaultView.MouseEvent(type, { bubbles: true, cancelable: true, clientX: 460, clientY: 180 });
+		Object.defineProperty(event, 'dataTransfer', { value: transfer });
+		element.dispatchEvent(event);
+	};
+	emit(source, 'dragstart');
+	emit(target, 'dragover');
+	return {
+		transfer,
+		cancel: () => emit(source, 'dragend'),
+		drop() {
+			transfer.getData = type => payload.get(type);
+			emit(target, 'drop');
+			emit(source, 'dragend');
+		}
+	};
+}

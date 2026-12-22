@@ -5,13 +5,13 @@
 
 import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent } from 'react';
 import { findNode, type DesignerNode, type PageSchema } from '../../../src/pageModel';
-import { getPlacement } from '../components/web-designer/designer/drop';
 import type { DropResult } from '../components/web-designer/types';
 import { Icon } from './controls';
-import { canMoveNode, pageNodeMime } from './pageMove';
+import { projectDrop, type PageDrag, type PageSource } from './pageMove';
 
 interface LayerProps {
 	page: PageSchema;
+	drag: PageDrag;
 	selected?: string;
 	pick: (id: string | undefined) => void;
 	move: (id: string, parentId: string, index: number) => void;
@@ -27,14 +27,18 @@ function targetAt(event: DragEvent<HTMLButtonElement>, node: DesignerNode): Drop
 }
 
 /** Keep one tree of design nodes even when the canvas shows several records for each child. */
-export function PageLayers({ page, selected, pick, move }: LayerProps) {
-	const dragging = useRef<string | undefined>(undefined);
+export function PageLayers({ page, drag, selected, pick, move }: LayerProps) {
 	const [target, mark] = useState<DropResult>();
 	const [folded, fold] = useState<Set<string>>(() => new Set());
 	const [issue, explain] = useState('');
 	const list = useRef<HTMLDivElement>(null);
 	const root = page.components[0];
 	useEffect(() => { explain(''); }, [selected]);
+	useEffect(() => {
+		const clear = () => { mark(undefined); explain(''); };
+		drag.addEventListener('end', clear);
+		return () => drag.removeEventListener('end', clear);
+	}, [drag]);
 	useEffect(() => {
 		if (!selected || !folded.size) { return; }
 		const next = new Set(folded);
@@ -69,16 +73,16 @@ export function PageLayers({ page, selected, pick, move }: LayerProps) {
 		if (event.key === 'ArrowRight' && index > 0 && siblings[index - 1].isContainer) {
 			destination = { id: siblings[index - 1].id, position: 'inside' };
 		}
-		if (destination) { place(node.id, destination); }
+		if (destination) { place({ kind: 'move', id: node.id }, destination); }
 	}
 
-	function place(id: string, destination: DropResult) {
-		const { parentId, index } = getPlacement(page.components, destination, id);
-		if (!canMoveNode(page, id, parentId)) {
-			explain('无法移到这里。记录字段和详情按钮需要留在原列表内，容器不能放入自身。');
-			return;
-		}
-		explain('');
+	function place(source: PageSource, destination: DropResult) {
+		const result = projectDrop(page, source, destination);
+		explain(result?.issue ?? '');
+		if (!result || result.issue) { return; }
+		const { parentId, index } = result;
+		if (source.kind === 'insert') { source.insert(parentId, index); return; }
+		const id = source.id;
 		move(id, parentId, index);
 		// A cross-container drop remounts the button. Return keyboard focus to the same design node.
 		requestAnimationFrame(() => list.current?.querySelector<HTMLButtonElement>(`[data-page-node="${CSS.escape(id)}"]`)?.focus({ preventScroll: true }));
@@ -97,29 +101,26 @@ export function PageLayers({ page, selected, pick, move }: LayerProps) {
 						aria-pressed={selected === node.id} onClick={() => pick(node.id)}
 						onKeyDown={event => reorder(event, node, parent, index)}
 						onDragStart={event => {
-							dragging.current = node.id;
 							explain('');
-							event.dataTransfer.effectAllowed = 'move';
-							event.dataTransfer.setData(pageNodeMime, node.id);
+							drag.start(event.dataTransfer, { kind: 'move', id: node.id });
 						}}
 						onDragOver={event => {
-							if (!dragging.current) { return; }
+							if (!drag.source || !drag.accepts(event.dataTransfer, false)) { return; }
 							event.preventDefault();
 							const drop = targetAt(event, node);
-							const { parentId } = getPlacement(page.components, drop, dragging.current);
-							const valid = canMoveNode(page, dragging.current, parentId);
-							event.dataTransfer.dropEffect = valid ? 'move' : 'none';
+							const result = projectDrop(page, drag.source, drop);
+							const valid = result && !result.issue;
+							event.dataTransfer.dropEffect = valid ? (drag.source.kind === 'move' ? 'move' : 'copy') : 'none';
 							mark(valid ? drop : undefined);
-							explain(valid ? '' : '不能放入自身或移出记录范围');
+							explain(result?.issue ?? '');
 						}}
-						onDragLeave={() => mark(undefined)}
-						onDragEnd={() => { dragging.current = undefined; mark(undefined); explain(''); }}
+						onDragLeave={() => { mark(undefined); explain(''); }}
+						onDragEnd={() => drag.end()}
 						onDrop={event => {
-							if (!dragging.current) { return; }
+							if (!drag.source || !drag.accepts(event.dataTransfer, true)) { return; }
 							event.preventDefault();
-							place(dragging.current, targetAt(event, node));
-							dragging.current = undefined;
-							mark(undefined);
+							place(drag.source, targetAt(event, node));
+							drag.end();
 						}}>
 						<Icon name={icon} /><span>{node.title || node.componentName}</span>
 					</button>
@@ -131,7 +132,7 @@ export function PageLayers({ page, selected, pick, move }: LayerProps) {
 
 	return <div className="layer-tree" ref={list}>
 		<h3>页面结构</h3>
-		{root.children?.length ? children(root) : <small>从右侧插入第一个组件</small>}
+		{root.children?.length ? children(root) : <small>从下方选择组件，或拖入画布</small>}
 		{issue && <small role="status">{issue}</small>}
 	</div>;
 }

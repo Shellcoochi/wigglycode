@@ -18,7 +18,7 @@
 .studio .material-icon.layers { mask-image: url("lucide-static/icons/layers.svg"); }
 
 /* Design controls live outside the application document. Keep chrome quiet around the canvas. */
-.studio.workbench { --rail: clamp(170px, 15vw, 215px); --props: clamp(262px, 21vw, 312px); }
+.studio.workbench { --rail: clamp(206px, 16vw, 246px); --props: clamp(262px, 21vw, 312px); }
 .studio.workbench .top {
 	display: flex;
 	gap: 16px;
@@ -48,7 +48,25 @@
 .page-workspace[data-collapsed=true] { grid-template-columns: minmax(0,1fr) var(--props); }
 .page-workspace[data-expanded=true] { grid-template-columns: minmax(0,1fr); }
 .page-rail, .page-inspector { min-height: 0; overflow: auto; }
-.page-rail { display: flex; flex-direction: column; border-right: 1px solid var(--line); padding: 0 10px; }
+.page-sidebar { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--line); }
+.page-rail { display: flex; flex-direction: column; flex: 1; padding: 0 10px; }
+/* Keep the insertion point and component search visible when a page has a long layer tree. */
+.page-palette { display: flex; flex-direction: column; gap: 8px; padding: 12px 10px 0; border-top: 1px solid var(--line); max-height: 48%; }
+.page-palette small { display: block; color: var(--quiet); font-size: 11px; overflow-wrap: anywhere; }
+.page-palette > small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex-shrink: 0; }
+.studio .palette-search { display: flex; align-items: center; position: relative; }
+.palette-search .search { position: absolute; left: 9px; color: var(--quiet); pointer-events: none; }
+.studio .palette-search input { padding-inline: 30px 8px; font-size: 12px; height: 33px; }
+.palette-results { overflow: auto; padding-bottom: 12px; }
+.studio .palette-results h3 { font-size: 12px; margin: 4px 0 8px; overflow-wrap: anywhere; }
+.palette-results section + section { margin-top: 14px; }
+.palette-grid { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 6px; }
+.studio .palette-grid button { padding-inline: 7px; gap: 5px; font-size: 12px; justify-content: start; min-height: 34px; }
+.studio .palette-grid [draggable=true] { cursor: grab; }
+.studio .palette-grid button:active { cursor: grabbing; }
+.palette-grid button > span { overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
+.palette-grid button:only-child { grid-column: 1/-1; }
+.palette-grid .material-icon { color: var(--link); flex-shrink: 0; }
 .page-inspector { border-left: 1px solid var(--line); }
 .studio .rail-heading { min-height: 47px; padding-left: 7px; }
 .studio :is(.rail-heading, .record-inspector) h2 { font-size: 13px; }
@@ -164,6 +182,10 @@
 	.studio.workbench nav { order: 3; width: 100%; justify-content: space-evenly; }
 	.studio.workbench nav button { height: 32px; }
 	.studio.workbench .page-workspace:not([data-expanded=true]) { grid-template-columns: minmax(0, 1fr) var(--props); grid-template-rows: auto minmax(0, 1fr); }
+	.page-sidebar { display: contents; }
+	.page-workspace:has(.page-palette) .canvas-area { grid-column: 1; grid-row: 2; }
+	.page-palette { grid-column: 2; grid-row: 2; max-height: 39%; border-left: 1px solid var(--line); }
+	.page-workspace:has(.page-palette) .page-inspector { grid-column: 2; grid-row: 2; margin-top: 0; height: 61%; align-self: end; border-top: 1px solid var(--line); }
 	.studio.workbench .page-rail { grid-column: 1/-1; flex-direction: row; align-items: center; border-bottom: 1px solid var(--line); }
 	.studio.workbench .page-rail :is(.page-links, .rail-bottom) { display: flex; flex-shrink: 0; border: none; padding: 0; margin: 0; }
 	.studio.workbench .page-rail button { white-space: nowrap; }
@@ -177,4 +199,7 @@
 	.studio.workbench .page-workspace[data-collapsed=true]:not([data-expanded=true]) { grid-template-rows: minmax(315px,1fr) minmax(190px, 40%); }
 	.studio.workbench .work-actions { flex-wrap: wrap; }
 	.page-inspector { border-top: 1px solid var(--line); border-left: none; }
+	.page-workspace:has(.page-palette) .page-inspector { grid-row: 3; grid-column: 1; margin-left: 45%; height: 100%; }
+	.page-palette { grid-row: 3; grid-column: 1; max-height: 100%; width: 45%; }
+	.palette-grid { grid-template-columns: 1fr; }
 }
