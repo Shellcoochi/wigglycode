@@ -205,7 +205,7 @@ export interface IChatAccessibilityService {
 	readonly _serviceBrand: undefined;
 	acceptRequest(uri: URI, skipRequestSignal?: boolean): void;
 	disposeRequest(requestId: URI): void;
-	acceptResponse(widget: ChatWidget, container: HTMLElement, response: IChatResponseViewModel | string | undefined, requestId: URI | undefined, isVoiceInput?: boolean): void;
+	acceptResponse(widget: ChatWidget, container: HTMLElement, response: IChatResponseViewModel | string | undefined, requestId: URI | undefined): void;
 	acceptElicitation(message: IChatElicitationRequest): void;
 }
 
@@ -265,7 +265,7 @@ export interface IChatWidgetViewOptions {
 	rendererOptions?: IChatListItemRendererOptions;
 	menus?: {
 		/**
-		 * The menu that is inside the input editor, use for send, dictation
+		 * The menu that is inside the input editor, use for sending messages
 		 */
 		executeToolbar?: MenuId;
 		/**
@@ -338,7 +338,6 @@ export type IChatWidgetViewContext = IChatViewViewContext | IChatResourceViewCon
 
 export interface IChatAcceptInputOptions {
 	noCommandDetection?: boolean;
-	isVoiceInput?: boolean;
 	enableImplicitContext?: boolean; // defaults to true
 	// Whether to store the input to history. This defaults to 'true' if the input
 	// box's current content is being accepted, or 'false' if a specific input

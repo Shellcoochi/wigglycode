@@ -118,7 +118,7 @@
 	flex-direction: column;
 
 	/* wrapper that holds sessions + chat controls */
-	> .voice-agent-controls-wrapper {
+	> .chat-controls-wrapper {
 		display: flex;
 		flex-direction: column;
 		flex: 1;
@@ -201,7 +201,7 @@
 /* Sessions control: side by side */
 .chat-viewpane.has-sessions-control.sessions-control-orientation-sidebyside {
 
-	&.chat-view-position-left > .voice-agent-controls-wrapper {
+	&.chat-view-position-left > .chat-controls-wrapper {
 		flex-direction: row;
 
 		.agent-sessions-container {
@@ -209,7 +209,7 @@
 		}
 	}
 
-	&.chat-view-position-right > .voice-agent-controls-wrapper {
+	&.chat-view-position-right > .chat-controls-wrapper {
 		flex-direction: row-reverse;
 
 		.agent-sessions-container {

@@ -4,20 +4,20 @@
  *--------------------------------------------------------------------------------------------*/
 
 import assert from 'assert';
-import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../../base/test/common/utils.js';
-import { combineVoiceInput } from '../../../browser/voiceClient/voiceInputUtils.js';
+import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/test/common/utils.js';
+import { combineChatInput } from '../../browser/chatInputUtils.js';
 
-suite('combineVoiceInput', () => {
+suite('combineChatInput', () => {
 	ensureNoDisposablesAreLeakedInTestSuite();
 
 	test('keeps typed input and appends the transcript', () => {
 		assert.deepStrictEqual(
 			[
-				combineVoiceInput('', 'hello world'),
-				combineVoiceInput('please', 'run the tests'),
-				combineVoiceInput('please ', 'run the tests'),
-				combineVoiceInput('please\n', 'run the tests'),
-				combineVoiceInput('draft', ''),
+				combineChatInput('', 'hello world'),
+				combineChatInput('please', 'run the tests'),
+				combineChatInput('please ', 'run the tests'),
+				combineChatInput('please\n', 'run the tests'),
+				combineChatInput('draft', ''),
 			],
 			[
 				'hello world',

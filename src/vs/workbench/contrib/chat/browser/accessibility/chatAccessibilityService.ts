@@ -16,7 +16,6 @@ import { IConfigurationService } from '../../../../../platform/configuration/com
 import { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
 import { FocusMode } from '../../../../../platform/native/common/native.js';
 import { IHostService } from '../../../../services/host/browser/host.js';
-import { AccessibilityVoiceSettingId } from '../../../accessibility/browser/accessibilityConfiguration.js';
 import { ElicitationState, IChatElicitationRequest, IChatService } from '../../common/chatService/chatService.js';
 import { IChatResponseViewModel } from '../../common/model/chatViewModel.js';
 import { ChatConfiguration, ChatNotificationMode } from '../../common/constants.js';
@@ -65,7 +64,7 @@ export class ChatAccessibilityService extends Disposable implements IChatAccessi
 		this._pendingSignalMap.deleteAndDispose(requestId);
 	}
 
-	acceptResponse(widget: ChatWidget, container: HTMLElement, response: IChatResponseViewModel | string | undefined, requestId: URI, isVoiceInput?: boolean): void {
+	acceptResponse(widget: ChatWidget, container: HTMLElement, response: IChatResponseViewModel | string | undefined, requestId: URI): void {
 		this._pendingSignalMap.deleteAndDispose(requestId);
 		const isPanelChat = typeof response !== 'string';
 		const responseContent = typeof response === 'string' ? response : response?.response.toString();
@@ -76,9 +75,7 @@ export class ChatAccessibilityService extends Disposable implements IChatAccessi
 		const plainTextResponse = renderAsPlaintext(new MarkdownString(responseContent));
 		const errorDetails = isPanelChat && response.errorDetails ? ` ${response.errorDetails.message}` : '';
 		this._showOSNotification(widget, container, plainTextResponse + errorDetails);
-		if (!isVoiceInput || this._configurationService.getValue(AccessibilityVoiceSettingId.AutoSynthesize) !== 'on') {
-			status(plainTextResponse + errorDetails);
-		}
+		status(plainTextResponse + errorDetails);
 	}
 	acceptElicitation(elicitation: IChatElicitationRequest): void {
 		if (elicitation.state.get() !== ElicitationState.Pending) {

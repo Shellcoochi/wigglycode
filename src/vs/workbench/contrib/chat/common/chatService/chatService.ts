@@ -1969,7 +1969,6 @@ export interface IChatSessionContext {
 	readonly initialSessionOptions?: ReadonlyChatSessionOptionsMap;
 }
 
-export const KEYWORD_ACTIVIATION_SETTING_ID = 'accessibility.voice.keywordActivation';
 
 export interface IChatSessionStartOptions {
 	canUseTools?: boolean;

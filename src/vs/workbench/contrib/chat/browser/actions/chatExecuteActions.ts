@@ -43,15 +43,10 @@ import { ctxHasEditorModification, ctxHasRequestInProgress, ctxIsGlobalEditingSe
 import { ACTION_ID_NEW_CHAT, CHAT_CATEGORY, clearChatSessionPreservingType, handleCurrentEditingSession, handleModeSwitch } from './chatActions.js';
 import { CreateRemoteAgentJobAction } from './chatContinueInAction.js';
 
-export interface IVoiceChatExecuteActionContext {
-	readonly disableTimeout?: boolean;
-}
-
 export interface IChatExecuteActionContext {
 	widget?: IChatWidget;
 	inputValue?: string;
 	acceptInputOptions?: IChatAcceptInputOptions;
-	voice?: IVoiceChatExecuteActionContext;
 }
 
 abstract class SubmitAction extends Action2 {

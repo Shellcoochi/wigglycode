@@ -6,8 +6,6 @@
 import './media/chatInput.css';
 import './media/chatInputMobile.css';
 import * as dom from '../../../../base/browser/dom.js';
-import { StandardKeyboardEvent } from '../../../../base/browser/keyboardEvent.js';
-import { Gesture, EventType as TouchEventType } from '../../../../base/browser/touch.js';
 import { Codicon } from '../../../../base/common/codicons.js';
 import { Emitter } from '../../../../base/common/event.js';
 import { KeyCode, KeyMod } from '../../../../base/common/keyCodes.js';
@@ -25,12 +23,11 @@ import { SuggestController } from '../../../../editor/contrib/suggest/browser/su
 import { SnippetController2 } from '../../../../editor/contrib/snippet/browser/snippetController2.js';
 import { PlaceholderTextContribution } from '../../../../editor/contrib/placeholderText/browser/placeholderTextContribution.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
-import { ContextKeyExpr, IContextKeyService, RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
+import { IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
 import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { ServiceCollection } from '../../../../platform/instantiation/common/serviceCollection.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { IKeybindingService } from '../../../../platform/keybinding/common/keybinding.js';
-import { KeybindingsRegistry, KeybindingWeight } from '../../../../platform/keybinding/common/keybindingsRegistry.js';
 import { AccessibilityVerbositySettingId } from '../../../../workbench/contrib/accessibility/browser/accessibilityConfiguration.js';
 import { AccessibilityCommandId } from '../../../../workbench/contrib/accessibility/common/accessibilityCommands.js';
 import { ILogService } from '../../../../platform/log/common/log.js';
@@ -45,7 +42,6 @@ import * as aria from '../../../../base/browser/ui/aria/aria.js';
 import { ContextMenuController } from '../../../../editor/contrib/contextmenu/browser/contextmenu.js';
 import { getSimpleEditorOptions } from '../../../../workbench/contrib/codeEditor/browser/simpleEditorOptions.js';
 import { NewChatContextAttachments } from './newChatContextAttachments.js';
-import { NewChatVoiceController } from './newChatVoice.js';
 import { SessionTypePicker } from './sessionTypePicker.js';
 import { IActiveSession } from '../../../services/sessions/common/sessionsManagement.js';
 import { MobileSessionTypePicker } from './mobile/mobileSessionTypePicker.js';
@@ -60,7 +56,6 @@ import { INotificationService } from '../../../../platform/notification/common/n
 import { IThemeService } from '../../../../platform/theme/common/themeService.js';
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
-import { addMicButtonContextMenuListener, getDictationContextMenuActions } from '../../../../workbench/contrib/chat/browser/speechToText/micButtonMenuActions.js';
 import { SlashCommandHandler } from './slashCommands.js';
 import { VariableCompletionHandler } from './variableCompletions.js';
 import { SessionReferenceCompletionHandler } from './sessionReferenceCompletions.js';
@@ -83,16 +78,7 @@ import { AGENT_SESSIONS_SCOPED_INPUT_HISTORY_SETTING } from './sessionsChatHisto
 import { IChatStatusItemService } from '../../../../workbench/contrib/chat/browser/chatStatus/chatStatusItemService.js';
 import { handleTerminalCommandPaste, isTerminalCommandInput } from '../../../../workbench/contrib/chat/browser/chatTerminalCommandPaste.js';
 import { getChatSessionType } from '../../../../workbench/contrib/chat/common/model/chatUri.js';
-import { ChatSpeechToTextState, IChatSpeechToTextService } from '../../../../workbench/contrib/chat/browser/speechToText/chatSpeechToTextService.js';
-import { ChatVoiceInputModeAction, VoiceInputModeActionViewItem } from '../../../../workbench/contrib/chat/browser/voiceInputMode/voiceInputModeActionViewItem.js';
-import { IVoiceInputModeService } from '../../../../workbench/contrib/chat/browser/voiceInputMode/voiceInputMode.js';
-import { toAction } from '../../../../base/common/actions.js';
-import { runDictationShortcut } from '../../../../workbench/contrib/chat/browser/actions/chatSpeechToTextActions.js';
-import { notifyDictationSubmitted } from '../../../../workbench/contrib/chat/browser/speechToText/dictationSession.js';
-import { combineVoiceInput } from '../../../../workbench/contrib/chat/browser/voiceClient/voiceInputUtils.js';
-import { ChatContextKeys } from '../../../../workbench/contrib/chat/common/actions/chatContextKeys.js';
-import { DictationDownloadRing, getDictationPreparingLabel } from '../../../../workbench/contrib/chat/browser/speechToText/dictationDownloadRing.js';
-import { IVoiceSessionController } from '../../../../workbench/contrib/chat/browser/voiceClient/voiceSessionController.js';
+import { combineChatInput } from './chatInputUtils.js';
 
 
 const OPEN_OTEL_SETTINGS_COMMAND = 'github.copilot.chat.otel.openSettings';
@@ -103,36 +89,6 @@ const STORAGE_KEY_DRAFT_STATE = 'sessions.draftState';
 const MIN_EDITOR_HEIGHT = 50;
 const MAX_EDITOR_HEIGHT = 200;
 const NEW_CHAT_INPUT_FONT_FAMILY = 'system-ui, -apple-system, sans-serif';
-
-/** True while focus is in an Agents window composer that supports dictation. */
-const SessionsChatInputHasDictationFocus = new RawContextKey<boolean>('sessionsChatInputHasDictationFocus', false, localize('sessionsChatInputHasDictationFocus', "True when focus is in an Agents window chat composer that supports dictation."));
-
-const TOGGLE_DICTATION_COMMAND_ID = 'sessions.action.chat.toggleDictation';
-
-/** Composer the dictation shortcut targets (the composer isn't an `IChatWidget`). */
-let activeDictationComposer: NewChatInputWidget | undefined;
-
-KeybindingsRegistry.registerCommandAndKeybindingRule({
-	id: TOGGLE_DICTATION_COMMAND_ID,
-	weight: KeybindingWeight.WorkbenchContrib + 1,
-	when: ContextKeyExpr.and(
-		SessionsChatInputHasDictationFocus,
-		ContextKeyExpr.has(ChatContextKeys.speechToTextConfigured.key),
-	),
-	primary: KeyMod.CtrlCmd | KeyCode.KeyI,
-	handler: () => activeDictationComposer?.toggleDictation(),
-});
-
-// Preserve the command id so push-to-talk hold mode can track this chord.
-KeybindingsRegistry.registerKeybindingRule({
-	id: 'agentsVoice.startVoiceInChat',
-	weight: KeybindingWeight.WorkbenchContrib + 1,
-	when: ContextKeyExpr.and(
-		SessionsChatInputHasDictationFocus,
-		ContextKeyExpr.equals('config.agents.voice.enabled', true),
-	),
-	primary: KeyMod.CtrlCmd | KeyMod.Shift | KeyCode.Space,
-});
 
 interface IDraftState {
 	inputText: string;
@@ -345,13 +301,7 @@ export class NewChatInputWidget extends Disposable implements IHistoryNavigation
 			placeholder?: string;
 			renderSessionTypePickerInControls?: boolean;
 			supportsBackground?: boolean;
-			/**
-			 * Keep this composer a valid voice target even while a created session
-			 * is active. Used by the in-session "new chat" composer so dictation
-			 * creates a parallel chat instead of routing to the parent session's
-			 * chat widget. The welcome composer leaves this unset.
-			 */
-			voiceRoutesWhileSessionActive?: boolean;
+
 		},
 		@IInstantiationService private readonly instantiationService: IInstantiationService,
 		@IModelService private readonly modelService: IModelService,
@@ -364,12 +314,7 @@ export class NewChatInputWidget extends Disposable implements IHistoryNavigation
 		@IKeybindingService private readonly keybindingService: IKeybindingService,
 		@IWorkbenchLayoutService private readonly layoutService: IWorkbenchLayoutService,
 		@IChatSessionsService private readonly chatSessionsService: IChatSessionsService,
-		@IChatSpeechToTextService private readonly chatSpeechToTextService: IChatSpeechToTextService,
 		@IChatSubmitRequestHandlerService private readonly chatSubmitRequestHandlerService: IChatSubmitRequestHandlerService,
-		@IContextMenuService private readonly contextMenuService: IContextMenuService,
-		@ICommandService private readonly commandService: ICommandService,
-		@IVoiceSessionController private readonly voiceSessionController: IVoiceSessionController,
-		@IVoiceInputModeService private readonly voiceInputModeService: IVoiceInputModeService,
 	) {
 		super();
 		this._sessionModelSelectionModel = this._register(this.instantiationService.createInstance(SessionModelSelectionModel, this.options.session));
@@ -614,24 +559,8 @@ export class NewChatInputWidget extends Disposable implements IHistoryNavigation
 			}
 		}));
 
-		const dictationFocusKey = SessionsChatInputHasDictationFocus.bindTo(inputScopedContextKeyService);
-		this._register(this._editor.onDidFocusEditorWidget(() => {
-			dictationFocusKey.set(true);
-			activeDictationComposer = this;
-			this._onDidFocus.fire();
-		}));
-		this._register(this._editor.onDidBlurEditorWidget(() => {
-			dictationFocusKey.set(false);
-			if (activeDictationComposer === this) {
-				activeDictationComposer = undefined;
-			}
-			this._onDidBlur.fire();
-		}));
-		this._register(toDisposable(() => {
-			if (activeDictationComposer === this) {
-				activeDictationComposer = undefined;
-			}
-		}));
+		this._register(this._editor.onDidFocusEditorWidget(() => this._onDidFocus.fire()));
+		this._register(this._editor.onDidBlurEditorWidget(() => this._onDidBlur.fire()));
 
 		this._register(this._editor.onKeyDown(e => {
 			if (e.keyCode === KeyCode.Enter && !e.shiftKey && !e.ctrlKey && !e.altKey) {
@@ -757,42 +686,6 @@ export class NewChatInputWidget extends Disposable implements IHistoryNavigation
 
 		dom.append(toolbar, dom.$('.sessions-chat-toolbar-spacer'));
 
-		// Dictation mic button. Shares the STT service, mic
-		// device, and gating (backend support + `dictation.enabled`)
-		// with the main chat input; inserts the transcript into this composer's
-		// editor. Placed before the voice controls so dictation leads the
-		// mic-related group.
-		try {
-			this._createSpeechToTextButton(toolbar);
-		} catch (error) {
-			this.logService.error('Failed to create new-session dictation control:', error);
-		}
-
-		// Voice controls (mic/stop/settings/disconnect). The hand-built toolbar
-		// can't use the shared `MenuId.ChatExecute`, so a dedicated menu is used.
-		// Keep the session picker usable when optional voice initialization fails.
-		// The controller also handles voice target routing + input glow, which the
-		// segmented pill relies on, so it is created regardless of the pill; its
-		// toolbar items hide (via `when`) when the pill is active.
-		const voiceContainer = dom.append(toolbar, dom.$('.sessions-chat-voice-toolbar'));
-		try {
-			this._register(this.instantiationService.createInstance(NewChatVoiceController, {
-				toolbarContainer: voiceContainer,
-				inputContainer: container,
-				composer: this,
-			}));
-		} catch (error) {
-			this.logService.error('Failed to create new-session voice controls:', error);
-		}
-
-		// Segmented voice/dictation pill (experimental). When enabled it replaces the
-		// standalone dictation button and voice controls above with a single control.
-		try {
-			this._createVoiceInputModePill(toolbar, container);
-		} catch (error) {
-			this.logService.error('Failed to create new-session voice input mode pill:', error);
-		}
-
 		this._loadingSpinner = dom.append(toolbar, dom.$('.sessions-chat-loading-spinner'));
 		const loadingIcon = dom.append(this._loadingSpinner, renderIcon(ThemeIcon.modify(Codicon.loading, 'spin')));
 		loadingIcon.setAttribute('aria-hidden', 'true');
@@ -810,170 +703,6 @@ export class NewChatInputWidget extends Disposable implements IHistoryNavigation
 		sendButton.icon = Codicon.newLine;
 		// Hold Alt while clicking Send to start the session in the background.
 		this._register(sendButton.onDidClick(e => this._send(!!this.options.supportsBackground && !!(e as MouseEvent | KeyboardEvent | undefined)?.altKey)));
-	}
-
-	private _createVoiceInputModePill(toolbar: HTMLElement, inputContainer: HTMLElement): void {
-		const pillContainer = dom.append(toolbar, dom.$('.sessions-chat-voice-input-mode'));
-
-		const action = toAction({
-			id: ChatVoiceInputModeAction.ID,
-			label: localize('voiceInputMode', "Voice Input Mode"),
-			run: () => { /* interaction handled by the view item */ },
-		});
-		const pill = this._register(this._scopedInstantiationService.createInstance(VoiceInputModeActionViewItem, action, {
-			// Dictation must target this composer's editor, not the last focused
-			// chat widget (this composer isn't an `IChatWidget`).
-			toggleDictation: () => { void this.toggleDictation(); },
-		}));
-		pill.render(pillContainer);
-
-		// The pill only earns its place when it would host at least two cells:
-		//   - both dictation and Voice Mode are available, or
-		//   - only Voice Mode is available in manual (non-hands-free) mode AND a
-		//     session is active, so listen + voice-connection cells both render.
-		// Otherwise the standalone dictation + voice controls show instead.
-		this._register(autorun(reader => {
-			const dict = this.voiceInputModeService.dictationAvailable.read(reader);
-			const voice = this.voiceInputModeService.voiceAvailable.read(reader);
-			const handsFree = this.voiceInputModeService.handsFree.read(reader);
-			// The voice-only branch's "session active" must match the main-window
-			// `AGENTS_VOICE_CONNECTED` context key, which tracks `isConnected` only.
-			// Counting `isConnecting` here would show the pill while the scoped
-			// standalone toolbar still shows its Connecting item (duplicate controls).
-			const connected = this.voiceSessionController.isConnected.read(reader);
-			const pillActive = (dict && voice) || (voice && !dict && !handsFree && connected);
-			pillContainer.classList.toggle('hidden', !pillActive);
-			// Mirror the pill's active state onto the input container so voice glow
-			// styling (driven by the voice controller) stays consistent.
-			inputContainer.classList.toggle('voice-input-mode-pill', pillActive);
-		}));
-	}
-
-	private _createSpeechToTextButton(container: HTMLElement): void {
-		const sttService = this.chatSpeechToTextService;
-
-		const button = dom.append(container, dom.$('.sessions-chat-stt-button'));
-		button.tabIndex = 0;
-		button.role = 'button';
-		const micLabel = localize('sessionsStt.dictate', "Dictate (Speech to Text)");
-		const stopLabel = localize('sessionsStt.stop', "Stop Dictation");
-		this._register(this.hoverService.setupDelayedHover(button, {
-			content: micLabel,
-			position: { hoverPosition: HoverPosition.BELOW },
-			appearance: { showPointer: true }
-		}));
-
-		const downloadRing = this._register(new MutableDisposable<DictationDownloadRing>());
-		const renderState = () => {
-			const preparing = sttService.isPreparingModel;
-			// Only the active Recording state should read as "recording" (filled
-			// mic). Once the user stops, the service enters Transcribing while it
-			// waits for the final transcript (up to a few seconds on the cloud
-			// backend); during that the mic must already read as idle, matching
-			// the chat toolbar which flips as soon as recording stops.
-			const recording = sttService.state === ChatSpeechToTextState.Recording;
-			const active = sttService.state !== ChatSpeechToTextState.Idle;
-			dom.clearNode(button);
-			downloadRing.clear();
-			if (preparing) {
-				// First-use only. The on-device backend downloads a model, so
-				// render a download icon wrapped by a progress ring; the cloud
-				// backend just connects, so render a plain spinner instead.
-				if (sttService.currentBackend === 'mai') {
-					dom.append(button, renderIcon(ThemeIcon.modify(Codicon.loading, 'spin')));
-				} else {
-					dom.append(button, renderIcon(Codicon.micDownload));
-					downloadRing.value = new DictationDownloadRing(button, sttService);
-				}
-			} else {
-				dom.append(button, renderIcon(recording ? Codicon.micFilled : Codicon.mic));
-			}
-			button.classList.toggle('recording', recording && !preparing);
-			button.classList.toggle('preparing', preparing);
-			button.ariaLabel = preparing
-				? getDictationPreparingLabel(sttService)
-				: (active ? stopLabel : micLabel);
-		};
-		renderState();
-		this._register(sttService.onDidChangeState(renderState));
-		this._register(sttService.onDidChangePreparingModel(renderState));
-
-		const updateVisibility = () => {
-			// Mirror the `MenuId.ChatExecute` dictation gate: hide while
-			// unconfigured, and while Voice Mode is connected so the dictation and
-			// voice mic affordances never compete on this composer. Also hide when
-			// the segmented voice/dictation pill applies (both modes available, so
-			// the pill hosts its own dictation cell), which supersedes this button.
-			const voiceActive = this.voiceSessionController.isConnected.get() || this.voiceSessionController.isConnecting.get();
-			const dict = this.voiceInputModeService.dictationAvailable.get();
-			const voice = this.voiceInputModeService.voiceAvailable.get();
-			const handsFree = this.voiceInputModeService.handsFree.get();
-			// Match the pill autorun / `AGENTS_VOICE_CONNECTED`: the voice-only branch
-			// keys off `isConnected` only, not the connecting phase.
-			const sessionActive = this.voiceSessionController.isConnected.get();
-			const pillActive = (dict && voice) || (voice && !dict && !handsFree && sessionActive);
-			button.classList.toggle('hidden', !sttService.isConfigured || voiceActive || pillActive);
-		};
-		updateVisibility();
-		this._register(autorun(reader => {
-			this.voiceSessionController.isConnected.read(reader);
-			this.voiceSessionController.isConnecting.read(reader);
-			this.voiceInputModeService.dictationAvailable.read(reader);
-			this.voiceInputModeService.voiceAvailable.read(reader);
-			this.voiceInputModeService.handsFree.read(reader);
-			updateVisibility();
-		}));
-		this._register(this.configurationService.onDidChangeConfiguration(e => {
-			// Both the enable kill-switch and the model selection can change
-			// availability (e.g. an unsupported on-device platform becomes
-			// configured when switching to the cloud backend).
-			if (e.affectsConfiguration('dictation.enabled') || e.affectsConfiguration('dictation.model')) {
-				updateVisibility();
-			}
-		}));
-
-		const toggle = () => this.toggleDictation();
-		// A styled div doesn't get Enter/Space activation or touch tap for free;
-		// wire them explicitly so the button is keyboard- and touch-accessible.
-		this._register(Gesture.addTarget(button));
-		[dom.EventType.CLICK, TouchEventType.Tap].forEach(eventType => {
-			this._register(dom.addDisposableListener(button, eventType, e => {
-				dom.EventHelper.stop(e);
-				void toggle();
-			}));
-		});
-		this._register(dom.addDisposableListener(button, dom.EventType.KEY_DOWN, e => {
-			const event = new StandardKeyboardEvent(e);
-			if (event.equals(KeyCode.Enter) || event.equals(KeyCode.Space)) {
-				dom.EventHelper.stop(event, true);
-				void toggle();
-			}
-		}));
-
-		// Right-click shows dictation-specific entries ("Configure Keybinding",
-		// "Select Microphone", "Disable Dictation") mirroring the chat-input mic
-		// button, since this custom button isn't a `MenuEntryActionViewItem`.
-		this._register(addMicButtonContextMenuListener(
-			button,
-			() => getDictationContextMenuActions(this.commandService, this.configurationService, this.keybindingService, TOGGLE_DICTATION_COMMAND_ID),
-			this.contextMenuService,
-		));
-	}
-
-	/**
-	 * Toggle dictation into this composer's editor. Shared by the mic button and
-	 * the Cmd/Ctrl+I chord ({@link TOGGLE_DICTATION_COMMAND_ID}); the shared
-	 * Dictate action can't target this composer since it isn't an `IChatWidget`.
-	 */
-	async toggleDictation(): Promise<void> {
-		if (!this._editor) {
-			return;
-		}
-		await runDictationShortcut({
-			speechService: this.chatSpeechToTextService,
-			keybindingService: this.keybindingService,
-			logService: this.logService,
-		}, TOGGLE_DICTATION_COMMAND_ID, this._editor);
 	}
 
 	// --- Input History (IHistoryNavigationWidget) ---
@@ -1052,10 +781,6 @@ export class NewChatInputWidget extends Disposable implements IHistoryNavigation
 		if (!this._canSendRequest.get()) {
 			return;
 		}
-
-		// Measure any pending dictation accuracy against the text being sent,
-		// before the editor is cleared below.
-		notifyDictationSubmitted(this._editor);
 
 		const session = this.options.session.get();
 		if (session && await this.chatSubmitRequestHandlerService.tryHandle({
@@ -1153,11 +878,6 @@ export class NewChatInputWidget extends Disposable implements IHistoryNavigation
 		this._editor?.focus();
 	}
 
-	/** See {@link INewChatVoiceComposer.routesWhileSessionActive}. */
-	get routesWhileSessionActive(): boolean {
-		return this.options.voiceRoutesWhileSessionActive === true;
-	}
-
 	prefillInput(text: string): void {
 		const editor = this._editor;
 		const model = editor?.getModel();
@@ -1178,7 +898,7 @@ export class NewChatInputWidget extends Disposable implements IHistoryNavigation
 		}
 		const model = this._editor?.getModel();
 		if (model) {
-			const combined = combineVoiceInput(model.getValue(), text);
+			const combined = combineChatInput(model.getValue(), text);
 			model.setValue(combined);
 			this._send();
 		}
