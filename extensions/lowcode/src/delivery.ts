@@ -18,12 +18,12 @@ import { identifier, parseValue } from './pageModel';
 
 const execute = promisify(execFile);
 const host = '127.0.0.1';
-const port = z.number().int().min(1).max(65535);
-const status = z.object({ url: z.string(), port, version: z.string().min(1) });
+export const deploymentPort = z.number().int().min(1, '请输入 1 至 65535 之间的端口').max(65535, '请输入 1 至 65535 之间的端口');
+const status = z.object({ url: z.string(), port: deploymentPort, version: z.string().min(1) });
 const instance = status.extend({ pid: z.number().int().positive() });
 const migration = z.object({ sql: z.array(z.string()), blocked: z.array(z.string()) });
 const deployment = z.object({
-	projectId: identifier, port, active: z.string().uuid().optional(), previous: z.string().uuid().optional()
+	projectId: identifier, port: deploymentPort, active: z.string().uuid().optional(), previous: z.string().uuid().optional()
 }).strict();
 const manifest = '.wiggly-deploy.json';
 const control = '.wiggly-service.json';
@@ -117,7 +117,7 @@ async function checkHealth(running: Running): Promise<void> {
 
 async function readState(target: Target): Promise<State | undefined> {
 	const { directory } = target;
-	if (!isAbsolute(directory) || !port.safeParse(target.port).success) {
+	if (!isAbsolute(directory) || !deploymentPort.safeParse(target.port).success) {
 		throw new Error('请指定本机部署目录的绝对路径和 1 至 65535 的服务端口');
 	}
 	if (!(await inspect(directory))) {
@@ -304,6 +304,7 @@ function environment(dataDir: string, listenPort = 0): NodeJS.ProcessEnv {
 /** Local preview belongs to the editor. Deployed releases own their process, logs and data. */
 export class Delivery {
 	private preview?: ChildProcess;
+	private previewSession?: { source: string; dataDir: string; running: Running };
 
 	constructor(private readonly nodePath: string, private readonly log: (line: string) => void) { }
 
@@ -322,7 +323,13 @@ export class Delivery {
 		return parseValue(migration, JSON.parse(output));
 	}
 
-	async run(source: string, dataDir: string): Promise<Running> {
+	/** Only the studio's fresh build has a trusted content version. Reuse its managed child after a live probe. */
+	async run(source: string, dataDir: string, version?: string): Promise<Running> {
+		const session = this.previewSession;
+		if (session && this.preview && session.source === source && session.dataDir === dataDir && session.running.version === version) {
+			await checkHealth(session.running);
+			return { ...session.running, reused: true };
+		}
 		this.log('正在检查 Node.js 和开发数据库…');
 		const changes = await this.plan(source, dataDir);
 		if (changes.blocked.length) {
@@ -330,7 +337,9 @@ export class Delivery {
 		}
 		await this.stop();
 		this.log('正在启动开发服务…');
-		return await this.start(source, dataDir, 0);
+		const running = await this.start(source, dataDir, 0);
+		this.previewSession = { source, dataDir, running };
+		return running;
 	}
 
 	async stop(): Promise<void> {
@@ -370,6 +379,7 @@ export class Delivery {
 			child.once('exit', () => {
 				if (this.preview === child) {
 					this.preview = undefined;
+					this.previewSession = undefined;
 				}
 			});
 			child.stdout?.on('data', line => this.log(line.toString().trim()));

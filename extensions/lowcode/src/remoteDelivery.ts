@@ -9,7 +9,7 @@ import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { z } from 'zod';
-import type { Running } from './delivery';
+import { deploymentPort, type Running } from './delivery';
 import { deploymentStatusSchema, type DeploymentStatus, type ExpectedRelease } from './deploymentStatus';
 import { identifier, parseValue } from './pageModel';
 
@@ -18,6 +18,9 @@ export interface RemoteTarget {
 	port: number;
 	projectId: string;
 }
+
+/** The settings dialog and the transport must reject the same non-alias SSH destinations. */
+export const sshAlias = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/, '请输入 SSH 配置中的主机别名');
 
 type Command =
 	| { action: 'inspect' }
@@ -35,12 +38,8 @@ const files = [
 /** Require an explicit host alias. Do not accept a free-form destination, SSH options or a password. */
 async function checkTarget(target: RemoteTarget): Promise<void> {
 	parseValue(identifier, target.projectId);
-	if (!Number.isInteger(target.port) || target.port < 1 || target.port > 65535) {
-		throw new Error('请输入 1 至 65535 之间的端口');
-	}
-	if (!/^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/.test(target.alias)) {
-		throw new Error('请输入 SSH 配置中的主机别名');
-	}
+	parseValue(deploymentPort, target.port);
+	parseValue(sshAlias, target.alias);
 	const config = await readFile(join(homedir(), '.ssh', 'config'), 'utf8');
 	const declared = config.split(/\r?\n/).some(line => {
 		const names = /^\s*Host(?:\s+|\s*=\s*)([^#]+)/i.exec(line)?.[1];
@@ -117,11 +116,11 @@ async function transmit(alias: string, input: string, log: (line: string) => voi
 
 /** Release and restore an application on a preconfigured single-host Docker Compose installation. */
 export class RemoteDelivery {
-	constructor(private readonly extensionPath: string, private readonly log: (line: string) => void) { }
+	constructor(private readonly assets: string, private readonly log: (line: string) => void) { }
 
 	private async invoke(target: RemoteTarget, command: Command): Promise<unknown> {
 		await checkTarget(target);
-		const runtime = join(this.extensionPath, 'runtime');
+		const runtime = join(this.assets, 'runtime');
 		const { alias, projectId, port } = target;
 		const files = 'source' in command ? await bundle(command.source, runtime, projectId) : undefined;
 		const expected = 'expected' in command ? command.expected : undefined;

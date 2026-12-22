@@ -46,11 +46,11 @@ export async function buildEnvironment(node: string) {
 	return env;
 }
 
-/** Build only extension-owned templates. Syntax checks never import user-written modules. */
-export async function buildSource(extension: string, node: string, directory: string, projectId: string, design: Design, custom?: string): Promise<Source> {
+/** Build only the application's bundled templates. Syntax checks never import user-written modules. */
+export async function buildSource(assets: string, node: string, directory: string, projectId: string, design: Design, custom?: string): Promise<Source> {
 	const { app, forms } = portable(design);
 	if (!pageCount(app)) { throw new Error('请先添加页面'); }
-	const read = (file: string) => readFile(join(extension, file), 'utf8');
+	const read = (file: string) => readFile(join(assets, file), 'utf8');
 	const files: Record<string, string> = {
 		'application.json': json(app),
 		'openapi.json': json(openApi(app)),
@@ -125,25 +125,30 @@ async function readHook(root: string) {
 	return await describe(hook) ? readFile(hook, 'utf8') : undefined;
 }
 
+/** A proposal and its confirmation must refer to exactly the same user code. */
+async function checkHook(root: string, expected: string | undefined) {
+	if (await readHook(root) !== expected) { throw new Error('校验模块已更改，请重新构建'); }
+}
+
 /** Export, preflight and deployment consume the same immutable build, separate from the user's editable tree. */
-export async function withBuiltSource<T>(extension: string, node: string, root: string, projectId: string, design: Design,
+export async function withBuiltSource<T>(assets: string, node: string, root: string, projectId: string, design: Design,
 	use: (source: Source, checkHook: () => Promise<void>) => Promise<T>): Promise<T> {
 	const hook = await readHook(root);
 	const stage = await mkdtemp(join(tmpdir(), 'wiggly-build-'));
 	try {
-		const source = await buildSource(extension, node, stage, projectId, design, hook);
-		return await use(source, async () => {
-			if (await readHook(root) !== hook) { throw new Error('校验模块已更改，请重新构建'); }
-		});
+		const source = await buildSource(assets, node, stage, projectId, design, hook);
+		return await use(source, () => checkHook(root, hook));
 	} finally {
 		await rm(stage, { recursive: true, force: true });
 	}
 }
 
-export async function exportSource(extension: string, node: string, root: string, projectId: string, design: Design) {
-	return withBuiltSource(extension, node, root, projectId, design, async source => ({
-		version: source.version, archive: await sourceArchive(source)
-	}));
+export async function exportSource(assets: string, node: string, root: string, projectId: string, design: Design) {
+	return withBuiltSource(assets, node, root, projectId, design, async (source, checkHook) => {
+		const archive = await sourceArchive(source);
+		await checkHook();
+		return { version: source.version, archive };
+	});
 }
 
 /** Do not remove untracked files such as local databases, .env or newly created source files. */
@@ -172,14 +177,16 @@ export interface Difference {
 }
 
 /** Stage in a sibling directory so failed builds and declined overwrites keep the last good output. */
-export async function generate(extension: string, node: string, root: string, projectId: string, design: Design, confirm: (diff: Difference) => Promise<boolean>): Promise<Source> {
+export async function generate(assets: string, node: string, root: string, projectId: string, design: Design,
+	confirm: (diff: Difference) => Promise<boolean>, check?: () => void): Promise<Source> {
 	const base = join(root, '.wiggly');
 	const directory = join(base, 'generated');
 	await describe(base);
 	await mkdir(base, { recursive: true });
 	const stage = await mkdtemp(join(base, 'build-'));
 	try {
-		const source = await buildSource(extension, node, stage, projectId, design, await readHook(root));
+		const hook = await readHook(root);
+		const source = await buildSource(assets, node, stage, projectId, design, hook);
 		const hashes = Object.fromEntries(Object.entries(source.files).map(([name, text]) => [name, hash(text)]));
 		await writeFile(join(stage, manifest), json(hashes));
 		const exists = await describe(directory);
@@ -192,6 +199,9 @@ export async function generate(extension: string, node: string, root: string, pr
 				if (fingerprint !== (await inspect(directory)).fingerprint) { throw new Error('确认期间文件已变更，请重新生成'); }
 			}
 		}
+		// A native confirmation dialog may stay open while another editor modifies the project.
+		await checkHook(root, hook);
+		check?.();
 		const previous = join(base, 'previous-' + randomUUID());
 		if (exists) { await rename(directory, previous); }
 		try {

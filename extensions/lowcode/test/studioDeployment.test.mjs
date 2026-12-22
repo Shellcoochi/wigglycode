@@ -5,30 +5,17 @@
 
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdtempDisposableSync, readFileSync } from 'node:fs';
-import { createRequire, registerHooks } from 'node:module';
+import { existsSync, mkdirSync, mkdtempDisposableSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { customerApp } from '../out/application.js';
-
-// Exercise the actual Studio command dispatcher with editor buffers and delivery adapters in memory.
-const hooks = registerHooks({
-	resolve(name, context, next) {
-		return name === 'vscode'
-			? { url: new URL('./projectImport.vscode.mjs', import.meta.url).href, format: 'module', shortCircuit: true }
-			: next(name, context);
-	}
-});
-const require = createRequire(import.meta.url);
-const { Studio } = require('../out/studio.js');
-const { writeStarter } = require('../out/start.js');
-const { storefront } = require('../out/starters.js');
-const { portalTemplate } = require('../out/site.js');
-const { emptyApp } = require('../out/application.js');
-const { LowCodeProjectProvider } = require('../out/lowCodeProjectProvider.js');
-const { workspace, window, CancellationError } = require('vscode');
-hooks.deregister();
+import { customerApp, emptyApp } from '../out/application.js';
+import { snapshot } from '../out/applicationProject.js';
+import { Delivery } from '../out/delivery.js';
+import { Publish } from '../out/publish.js';
+import { portalTemplate } from '../out/site.js';
+import { writeStarter } from '../out/start.js';
+import { storefront } from '../out/starters.js';
 
 test('首次创建写入网站与表单，重复选择同一目录不会覆盖已有工程', async t => {
 	for (const app of [{ ...emptyApp(), site: portalTemplate() }, storefront()]) {
@@ -47,70 +34,87 @@ test('首次创建写入网站与表单，重复选择同一目录不会覆盖�
 	}
 });
 
-function fixture(t) {
-	const root = mkdtempDisposableSync(join(tmpdir(), 'studio-deploy-'));
-	t.after(() => root.remove());
-	const app = customerApp();
-	const project = { id: randomUUID(), version: '1.0.0', name: '客户', pages: [] };
-	const manifest = { version: 1, getText: () => JSON.stringify(project) };
-	const document = { uri: { path: 'application.json' }, version: 2, getText: () => JSON.stringify(app) };
-	const target = { directory: join(root.path, 'release'), port: 3060, projectId: project.id };
-	const store = new Map([['wigglycode.target', target]]);
-	const extensionPath = join(import.meta.dirname, '..');
-	const context = { extensionPath, extensionUri: { path: extensionPath }, workspaceState: store };
-	Object.assign(workspace, {
-		isTrusted: true, textDocuments: [], onDidChangeTextDocument() {}, openTextDocument: () => manifest,
-		applyEdit: () => assert.fail('部署操作不能保存设计')
-	});
-	window.showWarningMessage = () => assert.fail('不应请求确认');
+/** Real project files and generated sources, with no network listeners, desktop UI or SSH connections. */
+async function fixture(t) {
+	const temp = mkdtempDisposableSync(join(tmpdir(), 'studio-deploy-'));
+	t.after(() => temp.remove());
+	const root = join(temp.path, '项目');
+	mkdirSync(root);
+	await writeStarter(root, customerApp());
+	const project = await snapshot(root);
+	const destination = { directory: join(temp.path, 'release'), port: 3060 };
+	const target = { ...destination, projectId: project.projectId };
 	const messages = [];
-	const panel = {
-		onDidChangeViewState() {}, onDidDispose() {},
-		webview: { asWebviewUri: uri => uri.path, onDidReceiveMessage() {}, postMessage: message => messages.push(message) }
-	};
-	const projects = { folder: { uri: { fsPath: root.path } }, load: LowCodeProjectProvider.prototype.load };
 	const runtime = {};
-	const studio = new Studio(context, { projects }, runtime, { appendLine() {} }, document, panel);
-	const stylesheet = /name="application-stylesheet" content="data:text\/css;base64,([^"]+)"/.exec(panel.webview.html);
-	assert.deepEqual(Buffer.from(stylesheet[1], 'base64'), readFileSync(join(extensionPath, 'webview-dist/app.css')));
-	studio.remote = {};
-	const send = (command, payload) => studio.receive(command, payload);
-	const latest = command => messages.findLast(item => item.command === command).payload;
-	return { store, project, manifest, target, runtime, remote: studio.remote, send, latest, document, payload: { app, version: document.version } };
+	const options = {
+		root, assets: join(import.meta.dirname, '..'), userData: join(temp.path, 'settings'),
+		projectId: project.projectId, runtime,
+		log: assert.fail, confirm: assert.fail, exportFile: assert.fail,
+		status: (kind, message, extra) => messages.push({ kind, message, ...extra }),
+		deployment: view => { options.latestView = view; },
+		configureTarget: async () => destination
+	};
+	const studio = new Publish(options);
+	await studio.restore();
+	assert.equal(options.latestView, null);
+	const build = command => studio.build(command, project.prepare(project.app), project.check);
+	return { root, studio, options, runtime, target, build, latest: () => messages.at(-1) };
 }
 
-test('重开工作台只恢复本工程的目标，手动刷新才查询 SSH，远端地址不作为本机入口', async t => {
-	const { store, target, remote, send, latest, project } = fixture(t);
-	const destination = { alias: 'demo', projectId: target.projectId, port: target.port };
-	store.set('wigglycode.target', destination);
-	await send('ready');
-	assert.equal(latest('deployment').remote, true);
-	assert.equal(latest('deployment').status, undefined);
-	remote.inspectDeployment = async request => {
-		assert.deepEqual(request, destination);
-		return { state: 'running', active: { version: 'v1' } };
+test('只有同目录同工程可恢复部署目标，手动刷新才查询 SSH，远端地址不作为本机入口', async t => {
+	const { studio, options, target, latest } = await fixture(t);
+	const destination = { alias: 'demo', port: target.port };
+	options.configureTarget = async current => {
+		assert.deepEqual(current, { directory: options.root + '-deploy', port: 3000 });
+		return destination;
 	};
-	await send('inspectDeployment');
-	assert.equal(latest('deployment').status.state, 'running');
-	assert.equal(latest('status').url, undefined);
-	project.id = randomUUID();
-	await send('ready');
-	assert.equal(latest('deployment'), null);
-	await assert.rejects(send('stopDeployment'), /配置部署目标/);
+	await studio.manage('configureTarget');
+	const restored = new Publish(options);
+	const inspect = t.mock.method(restored.remote, 'inspectDeployment', async request => {
+		assert.deepEqual(request, { ...destination, projectId: target.projectId });
+		return { state: 'running', active: { version: 'v1' } };
+	});
+	await restored.restore();
+	assert.equal(options.latestView.remote, true);
+	assert.equal(options.latestView.status, undefined);
+	assert.equal(inspect.mock.callCount(), 0);
+	await restored.manage('inspectDeployment');
+	assert.equal(options.latestView.status.state, 'running');
+	assert.equal(latest().url, undefined);
+	for (const change of [{ root: options.root + '-copy' }, { projectId: randomUUID() }]) {
+		const other = new Publish({ ...options, ...change });
+		await other.restore();
+		assert.equal(options.latestView, null);
+		await assert.rejects(other.manage('stopDeployment'), /配置部署目标/);
+	}
 });
 
-test('未保存的工程标识和旧版临时标识不能绑定部署目录', async t => {
-	const { send, manifest, payload } = fixture(t);
-	manifest.isDirty = true;
-	await assert.rejects(send('preflight', payload), /先保存工程清单/);
-	manifest.isDirty = false;
-	manifest.getText = () => JSON.stringify({ version: '0.0.1', name: '旧工程', pages: [] });
-	await assert.rejects(send('configureTarget'), /先保存工程清单/);
-	await assert.rejects(send('deploy', payload), /先保存工程清单/);
+test('拒绝工程内目录、错误端口和伪造的目标标识，保留上次有效部署位置', async t => {
+	const { studio, root, options, target } = await fixture(t);
+	await studio.manage('configureTarget');
+	for (const invalid of [
+		{ directory: root }, { directory: join(root, 'release') }, { directory: '../部署目录' },
+		{ alias: '-F' }, { alias: 'server', port: 65536 }, { alias: 'server', port: 0 },
+		{ alias: 'server', projectId: randomUUID() }, { alias: 'server', directory: target.directory }
+	]) {
+		options.configureTarget = async () => ({ port: 3000, ...invalid });
+		await assert.rejects(studio.manage('configureTarget'));
+	}
+	await new Publish(options).restore();
+	assert.equal(options.latestView.location, target.directory);
+	assert.equal(options.latestView.port, target.port);
+});
+
+test('首次发布禁止经上层符号链接在工程中创建部署目录', async t => {
+	const { studio, root, options, target } = await fixture(t);
+	symlinkSync(root, target.directory, 'junction');
+	options.configureTarget = async () => ({ port: target.port, directory: join(target.directory, 'release') });
+	await assert.rejects(studio.manage('configureTarget'), /工程目录之外/);
+	assert.equal(existsSync(join(root, 'release')), false);
 });
 
 test('部署预检呈现迁移阻断，确认发布前复核文档，确认后沿用同一份已检查的文件', async t => {
-	const { target, runtime, send, latest, document, payload } = fixture(t);
+	const { root, target, runtime, build, latest, options } = await fixture(t);
 	const active = { id: randomUUID(), version: 'v1', data: '原数据库' };
 	const previous = { id: randomUUID(), version: 'v1', data: '历史库' };
 	runtime.inspectDeployment = async () => ({ state: 'running', active, previous });
@@ -121,24 +125,26 @@ test('部署预检呈现迁移阻断，确认发布前复核文档，确认后�
 		stage = directory;
 		return { sql: ['ALTER TABLE customers ADD COLUMN source TEXT'], blocked };
 	};
-	await send('preflight', payload);
-	const report = latest('status');
+	await build('preflight');
+	const report = latest();
 	assert.equal(report.operation, 'preflight');
 	assert.equal(report.kind, 'error');
 	assert.match(report.details, /原数据库[\s\S]+不能自动删除字段/);
 	assert.equal(existsSync(stage), false);
-	await send('deploy', payload);
-	assert.equal(latest('status').kind, 'error');
+	await build('deploy');
+	assert.equal(latest().kind, 'error');
 	blocked = [];
-	window.showWarningMessage = (_, { detail }, button) => {
+	const file = join(root, '.lowcode', 'application.json');
+	const before = readFileSync(file, 'utf8');
+	options.confirm = async (_, button, detail) => {
+		assert.equal(button, '发布');
 		assert.match(detail, /ALTER TABLE/);
-		document.version++;
-		return button;
+		writeFileSync(file, before + '\n');
 	};
-	await assert.rejects(send('deploy', payload), /设计已变更/);
+	await assert.rejects(build('deploy'), /设计已变更/);
 	assert.equal(existsSync(stage), false);
-	payload.version = document.version;
-	window.showWarningMessage = (_, options, button) => button;
+	writeFileSync(file, before);
+	options.confirm = async () => {};
 	runtime.deploy = async (directory, requested, expected) => {
 		assert.equal(directory, stage);
 		assert.equal(readFileSync(join(directory, 'version.txt'), 'utf8').trim(), report.version);
@@ -146,23 +152,23 @@ test('部署预检呈现迁移阻断，确认发布前复核文档，确认后�
 		assert.deepEqual(expected, { active: active.id, previous: previous.id });
 		return { version: report.version, url: 'http://127.0.0.1:3060', port: 3060 };
 	};
-	await send('deploy', payload);
-	assert.equal(latest('status').version, report.version);
+	await build('deploy');
+	assert.equal(latest().version, report.version);
 	assert.equal(existsSync(stage), false);
 });
 
 test('回滚确认区分同一版本的两个快照，取消不执行，失败后重新读取服务状态', async t => {
-	const { send, latest, runtime, target, project } = fixture(t);
-	project.pages.push('form_invalid');
+	const { studio, options, runtime, target } = await fixture(t);
+	await studio.manage('configureTarget');
 	const active = { id: randomUUID(), version: 'v1', data: '当前库' };
 	const previous = { id: randomUUID(), version: 'v1', data: '之前的库' };
 	let state = 'running';
 	runtime.inspectDeployment = async () => ({ state, active, previous });
-	window.showWarningMessage = () => undefined;
-	await assert.rejects(send('rollback'), CancellationError);
-	window.showWarningMessage = (_, { detail }, button) => {
+	options.confirm = async () => { throw new Error('已取消'); };
+	await assert.rejects(studio.manage('rollback'), /已取消/);
+	options.confirm = async (_, button, detail) => {
+		assert.equal(button, '回滚');
 		assert.match(detail, /当前库[\s\S]+之前的库/);
-		return button;
 	};
 	runtime.rollback = async (requested, expected) => {
 		assert.deepEqual(requested, target);
@@ -170,7 +176,84 @@ test('回滚确认区分同一版本的两个快照，取消不执行，失败�
 		state = 'stopped';
 		throw new Error('模拟恢复失败');
 	};
-	await assert.rejects(send('rollback'), /模拟恢复失败/);
-	assert.equal(latest('deployment').status.state, 'stopped');
-	assert.equal(latest('deployment').url, undefined);
+	await assert.rejects(studio.manage('rollback'), /模拟恢复失败/);
+	assert.equal(options.latestView.status.state, 'stopped');
+	assert.equal(options.latestView.url, undefined);
+});
+
+test('开发库预检和 ZIP 导出不覆盖源码，重新生成时保留未授权改动并拦截校验模块变化', async t => {
+	const { build, root, options, latest, runtime, studio } = await fixture(t);
+	const generated = join(root, '.wiggly', 'generated');
+	const data = join(root, '.wiggly', 'data');
+	runtime.plan = async (path, directory) => {
+		assert.notEqual(path, generated);
+		assert.equal(directory, data);
+		return { sql: ['CREATE TABLE customers'], blocked: [] };
+	};
+	await build('plan');
+	assert.match(latest().details, /CREATE TABLE/);
+	options.exportFile = async (extension, archive, check) => {
+		check();
+		assert.equal(extension, 'zip');
+		assert.equal(archive.toString('ascii', 0, 2), 'PK');
+		return join(root, '应用.zip');
+	};
+	await build('exportSource');
+	assert.equal(existsSync(generated), false);
+	const version = latest().version;
+	await build('generate');
+	assert.equal(latest().version, version);
+	const changed = join(generated, 'public', 'index.html');
+	writeFileSync(changed, '本地改动');
+	options.confirm = async (_, button, detail) => {
+		assert.equal(button, '覆盖这些文件');
+		assert.equal(detail, 'public/index.html');
+		throw new Error('已取消');
+	};
+	await assert.rejects(build('generate'), /已取消/);
+	assert.equal(readFileSync(changed, 'utf8'), '本地改动');
+	options.confirm = async () => {
+		mkdirSync(join(root, 'custom'));
+		writeFileSync(join(root, 'custom', 'validate.mjs'), 'export function validate() {}');
+	};
+	await assert.rejects(build('run'), /校验模块已更改/);
+	assert.equal(readFileSync(changed, 'utf8'), '本地改动');
+	options.confirm = async () => {};
+	runtime.run = async (source, directory, buildVersion) => {
+		assert.equal(source, generated);
+		assert.equal(directory, data);
+		assert.notEqual(buildVersion, version);
+		return { port: 4200, url: 'http://127.0.0.1:4200', version: buildVersion, reused: true };
+	};
+	await build('run');
+	assert.match(latest().message, /复用/);
+	runtime.stop = t.mock.fn();
+	await studio.manage('stop');
+	assert.equal(runtime.stop.mock.callCount(), 1);
+});
+
+test('相同工程、开发库与构建版本复用健康实例，切换版本才重启', async t => {
+	const runtime = new Delivery('node', () => {});
+	const status = { port: 4100, version: 'one', url: 'http://127.0.0.1:4100' };
+	const plan = t.mock.method(runtime, 'plan', async () => ({ blocked: [], sql: [] }));
+	const stop = t.mock.method(runtime, 'stop', async () => { runtime.preview = undefined; });
+	const start = t.mock.method(runtime, 'start', async () => {
+		runtime.preview = {};
+		return { ...status };
+	});
+	const probe = t.mock.method(globalThis, 'fetch', async url => {
+		assert.equal(url, status.url + '/health');
+		return Response.json({ ok: true, version: status.version });
+	});
+	const run = () => runtime.run('generated', 'data', status.version);
+	assert.deepEqual(await run(), status);
+	assert.deepEqual(await run(), { ...status, reused: true });
+	assert.equal(probe.mock.callCount(), 1);
+	assert.equal(plan.mock.callCount(), 1);
+	assert.equal(start.mock.callCount(), 1);
+	assert.equal(stop.mock.callCount(), 1);
+	status.version = 'two';
+	assert.deepEqual(await run(), status);
+	assert.equal(start.mock.callCount(), 2);
+	assert.equal(stop.mock.callCount(), 2);
 });
