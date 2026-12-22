@@ -140,6 +140,22 @@ test('保存布局只允许修改当前页面组件；保留本地连接、行�
 	assert.deepEqual((await capture()).pages, after.pages);
 });
 
+test('表单布局不能移除已绑定的输入框或提交按钮，失败后可直接修正再保存', async t => {
+	const { capture } = await project(t, customerApp());
+	const state = await capture();
+	for (const id of ['submit', 'field_' + state.app.pages[0].fields[0]]) {
+		const layout = structuredClone(state.pages[0]);
+		const root = layout.components[0];
+		root.children = root.children.filter(node => node.id !== id);
+		await assert.rejects(state.savePage(layout), /提交按钮和输入绑定/);
+		state.check();
+	}
+	const repaired = structuredClone(state.pages[0]);
+	repaired.components[0].title = '可编辑布局';
+	await state.savePage(repaired);
+	assert.equal((await capture()).pages[0].components[0].title, '可编辑布局');
+});
+
 test('拒绝越界或大小写冲突的清单、标识不符的页面、链接文件和链接目录', async t => {
 	const { capture, file, read, write } = await project(t);
 	await importPages(await capture(), [page('home')]);

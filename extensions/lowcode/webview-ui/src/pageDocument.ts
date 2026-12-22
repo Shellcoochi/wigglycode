@@ -5,137 +5,55 @@
 
 import { applyPageOperations, type PageOperation, type PageSchema } from '../../src/pageModel';
 
-/** These commands operate on the text document and must observe all preceding canvas edits. */
-export type DocumentCommand = 'save' | 'undo' | 'redo';
-
-/** Transient host proposal. Its version refers to the unmodified text document. */
 export interface PageProposal {
+	base: PageSchema;
 	page: PageSchema;
-	version: number;
 	count: number;
 }
 
-export type DocumentMessage =
-	| { command: 'proposal'; payload: PageProposal }
-	| { command: 'dismissProposal' }
-	| { command: 'document'; payload: { page: PageSchema; version: number } }
-	| { command: 'invalid'; payload: { message: string } }
-	| { command: 'accepted'; payload: { version: number } }
-	| { command: DocumentCommand };
-
-type WebviewMessage =
-	| { command: 'applyProposal' | 'cancelProposal' }
-	| { command: 'edit'; payload: { page: PageSchema; version: number } }
-	| { command: DocumentCommand };
-
 /**
- * One instance per custom editor. The text document owns history and versions.
- * Update the visible tree immediately, but only send a new snapshot after the
- * host has acknowledged the previous write and supplied its resulting version.
+ * Every gesture creates one immutable revision. The saved form can be recovered by undo,
+ * even after several local edits. The filesystem sees only explicit saves.
  */
 export class PageDocument {
-	private version = 0;
-	private page: PageSchema | undefined;
-	private submitted: PageSchema | undefined;
-	private readonly commands: DocumentCommand[] = [];
-	private proposal: PageProposal | undefined;
+	private readonly history: PageSchema[];
+	private index = 0;
 
-	get reviewing(): boolean {
-		return this.proposal !== undefined;
+	constructor(initial: PageSchema, private readonly display: (page: PageSchema) => void) {
+		this.history = [initial];
 	}
 
-	constructor(
-		private readonly post: (message: WebviewMessage) => void,
-		private readonly display: (state: PageSchema | string) => void,
-		private readonly preview: (proposal: PageProposal | undefined) => void,
-	) { }
+	get current() { return this.history[this.index]; }
+	get canUndo() { return this.index > 0; }
+	get canRedo() { return this.index < this.history.length - 1; }
 
-	/** Apply a single user gesture to the latest local tree, including unacknowledged changes. */
+	undo(): void {
+		if (this.canUndo) { this.display(this.history[--this.index]); }
+	}
+
+	redo(): void {
+		if (this.canRedo) { this.display(this.history[++this.index]); }
+	}
+
+	private commit(next: PageSchema): void {
+		this.index++;
+		this.history.splice(this.index);
+		this.history.push(next);
+		this.display(next);
+	}
+
 	edit(operations: readonly PageOperation[]): void {
-		if (!this.page || this.reviewing) {
-			return;
-		}
-		this.page = applyPageOperations(this.page, operations);
-		this.display(this.page);
-		if (!this.submitted) {
-			this.submit(this.page);
-		}
+		this.commit(applyPageOperations(this.current, operations));
 	}
 
-	private submit(page: PageSchema): void {
-		this.submitted = page;
-		this.post({ command: 'edit', payload: { page, version: this.version } });
+	/** Hold AI changes outside the undo stack until the reviewed snapshot is accepted. */
+	preview(base: PageSchema, operations: readonly PageOperation[]): PageProposal {
+		if (base !== this.current) { throw new Error('表单已更改，请重新生成。'); }
+		return { base, page: applyPageOperations(base, operations), count: operations.length };
 	}
 
-	/** Only the host can apply or discard a proposal. Never write the preview into the local edit queue. */
-	respond(command: 'applyProposal' | 'cancelProposal'): void {
-		if (this.reviewing) {
-			this.post({ command });
-		}
-	}
-
-	private dismissProposal(): void {
-		if (this.reviewing) {
-			this.proposal = undefined;
-			this.preview(undefined);
-		}
-	}
-
-	/** A replacement document (undo, text edit or conflict) supersedes the entire local draft. */
-	receive(message: DocumentMessage): void {
-		switch (message.command) {
-			case 'proposal':
-				if (!this.page || this.submitted || message.payload.version !== this.version || message.payload.page.meta.id !== this.page.meta.id) {
-					this.post({ command: 'cancelProposal' });
-					return;
-				}
-				this.proposal = message.payload;
-				this.preview(this.proposal);
-				break;
-			case 'dismissProposal':
-				this.dismissProposal();
-				break;
-			case 'document':
-			case 'invalid':
-				this.dismissProposal();
-				this.commands.length = 0;
-				this.submitted = undefined;
-				if (message.command === 'document') {
-					this.version = message.payload.version;
-					this.page = message.payload.page;
-					this.display(this.page);
-				} else {
-					this.page = undefined;
-					this.display(message.payload.message);
-				}
-				break;
-			case 'accepted':
-				this.dismissProposal();
-				if (!this.submitted || !this.page || message.payload.version < this.version) {
-					return;
-				}
-				this.version = message.payload.version;
-				if (this.submitted !== this.page) {
-					this.submit(this.page);
-					return;
-				}
-				this.submitted = undefined;
-				for (const command of this.commands.splice(0)) {
-					this.post({ command });
-				}
-				break;
-			case 'undo':
-			case 'redo':
-			case 'save':
-				if (this.reviewing) {
-					return;
-				}
-				if (this.submitted) {
-					this.commands.push(message.command);
-				} else {
-					this.post({ command: message.command });
-				}
-				break;
-		}
+	apply(proposal: PageProposal): void {
+		if (proposal.base !== this.current) { throw new Error('预览已过期，请重新生成。'); }
+		this.commit(proposal.page);
 	}
 }

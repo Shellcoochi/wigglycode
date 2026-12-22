@@ -1,0 +1,44 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+[data-form-editor] {
+	position: fixed;
+	inset: 0;
+	z-index: 20;
+	display: flex;
+	flex-direction: column;
+	color: var(--foreground);
+	background: var(--background);
+	outline: none;
+}
+[data-form-editor] .material-icon.back { mask-image: url("lucide-static/icons/arrow-left.svg"); }
+[data-form-editor] .material-icon.cursor { mask-image: url("lucide-static/icons/mouse-pointer-2.svg"); }
+[data-form-editor] .material-icon.hand { mask-image: url("lucide-static/icons/hand.svg"); }
+[data-form-editor] .material-icon.minus { mask-image: url("lucide-static/icons/minus.svg"); }
+[data-form-editor] .studio.form-tools {
+	flex-direction: row;
+	flex-wrap: wrap;
+	align-items: center;
+	flex-shrink: 0;
+	height: auto;
+	padding: 7px 12px;
+	gap: 5px;
+	border-bottom: 1px solid var(--line);
+}
+[data-form-editor] .studio.form-heading { min-height: 56px; gap: 12px; }
+.form-heading > strong { max-width: 24vw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.form-heading .choice-list { margin-left: auto; }
+.form-error { padding: 8px 18px; color: var(--destructive); background: var(--muted); }
+.form-workspace { flex: 1; min-height: 0; }
+.form-palette { width: clamp(176px, 17vw, 236px); flex-shrink: 0; border-right: 1px solid var(--border); }
+.form-workspace main { background: var(--muted); }
+.form-workspace .form-tools button[aria-pressed=true] { background: var(--tint); color: var(--link); }
+.form-workspace .form-preview { height: 100%; border-radius: 0; }
+.studio.form-heading dialog:has(.form-preview) { width: min(880px, 94vw); }
+.studio.form-heading .form-preview { height: 62vh; }
+
+@media (max-width: 639px) {
+	.form-palette { height: 26%; width: 100%; border-bottom: 1px solid var(--border); }
+}

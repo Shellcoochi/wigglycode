@@ -79,7 +79,8 @@ function reorderFields(nodes: DesignerNode[], current: string[], previous: strin
 	}
 }
 
-function checkBindings(page: PageSchema, fields: string[]): void {
+/** The form editor and exported design require one input per bound field and exactly one submit action. */
+export function checkBindings(page: PageSchema, fields: string[]): void {
 	const remaining = new Set(fields);
 	let submits = 0;
 	function inspect(node: DesignerNode): void {

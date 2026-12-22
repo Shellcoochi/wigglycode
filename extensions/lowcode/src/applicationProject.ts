@@ -4,7 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { validateApplication } from './application';
-import { materialize, type Design, type Forms } from './forms';
+import { checkBindings, formId, materialize, type Design, type Forms } from './forms';
 import { parseValue, validatePage, type PageSchema } from './pageModel';
 import { manifestSchema, projectFiles, type ProjectDocument } from './projectFiles';
 import type { planImport } from './projectImport';
@@ -54,6 +54,8 @@ export async function snapshot(root: string) {
 		const next = validatePage({
 			...page, components: value.components, meta: { ...page.meta, updatedAt: value.meta.updatedAt }
 		});
+		const binding = app.pages.find(item => formId(item.tableId) === page.meta.id);
+		if (binding) { checkBindings(next, binding.fields); }
 		await commit(new Map([[pageFile(page.meta.id), next]]));
 	}
 

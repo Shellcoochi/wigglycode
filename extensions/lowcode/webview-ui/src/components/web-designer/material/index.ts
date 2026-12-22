@@ -11,7 +11,7 @@ import { Image } from './image';
 import { Switch } from './switch';
 import { TextInput } from './text-input';
 
-/** The palette and canvas run in separate Webviews, so their drag payload contains only a template ID. */
+/** Only template IDs can enter the canvas from the material palette. */
 export const nativeComponentDragMimeType = 'application/vnd.wigglycode.snippet';
 
 interface MaterialGroup {

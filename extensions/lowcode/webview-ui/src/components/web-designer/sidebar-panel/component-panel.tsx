@@ -9,7 +9,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "../../ui/tabs";
 import Collapsible from "../../ui/collapsible";
 import { cn } from "@/lib/utils";
 
-/** Use native drag events to transfer a material across the Webview boundary. */
+/** Use the same native drag payload for the palette and the canvas drop target. */
 const ComponentPanel: React.FC<{
   onInsert: (template: ComponentTemplate) => void;
 }> = ({ onInsert }) => {

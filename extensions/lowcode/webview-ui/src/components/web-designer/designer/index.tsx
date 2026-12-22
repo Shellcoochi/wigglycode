@@ -3,7 +3,7 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { useState, useCallback, useRef, useEffect, useLayoutEffect, useMemo, type DragEvent, type MouseEvent as ReactMouseEvent, type WheelEvent as ReactWheelEvent } from "react";
+import { useState, useCallback, useRef, useEffect, useMemo, type DragEvent, type MouseEvent as ReactMouseEvent, type WheelEvent as ReactWheelEvent } from "react";
 import { DndProvider, useDragDropManager } from "react-dnd";
 import { HTML5Backend } from "react-dnd-html5-backend";
 import { toast } from "sonner";
@@ -24,8 +24,10 @@ import { PositionIndicator } from "../position-indicator";
 import type { PageDocument } from "../../../pageDocument";
 import { copyNode, useClipboard } from "../hooks/use-clipboard";
 import { getDropResult, getPlacement } from "./drop";
-import { getBindingContext, SafeRenderer } from "../renderer";
+import { getBindingContext } from "../renderer";
 import PropertyPanel from "../property-panel";
+import ComponentPanel from "../sidebar-panel/component-panel";
+import { ActionButton } from "../../../studio/controls";
 
 const { snippets } = materials;
 // Keep the document at 100% scale. The sheet reflows with the editor split,
@@ -35,7 +37,9 @@ const initialPanOffset = { x: 20, y: 20 };
 interface DesignerProps {
   schema: PageSchema;
   editor: PageDocument;
-  vscode: Pick<ReturnType<typeof acquireVsCodeApi>, "postMessage">;
+  viewMode: ViewMode;
+  preview: React.ReactNode;
+  blocked: boolean;
 }
 
 /**
@@ -64,7 +68,7 @@ function ClearDropIndicatorOnDragEnd({
 }
 
 /** Keep only interaction state in React. Document edits, AI updates and undo all replace the page tree. */
-export default function Designer({ schema, editor, vscode }: DesignerProps) {
+export default function Designer({ schema, editor, viewMode, preview, blocked }: DesignerProps) {
   const items = schema.components;
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const selectedNode = useMemo(
@@ -74,7 +78,6 @@ export default function Designer({ schema, editor, vscode }: DesignerProps) {
   const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null);
   const [dropInfo, setDropInfo] = useState<DropResult | null>(null);
 
-  const [viewMode, setViewMode] = useState<ViewMode>("design");
   const [zoom, setZoom] = useState(100);
   const [viewportTool, setViewportTool] = useState<"select" | "pan">("select");
   const [spacePanActive, setSpacePanActive] = useState(false);
@@ -122,17 +125,6 @@ export default function Designer({ schema, editor, vscode }: DesignerProps) {
   const isPanToolActive = viewportTool === "pan" || spacePanActive;
   const hideSelectionAffordance = isViewportPanning || !!dropInfo;
   const hideHoverAffordance = hideSelectionAffordance || isWheelZooming;
-
-  useEffect(() => {
-    vscode.postMessage({
-      command: "viewportState",
-      payload: {
-        tool: viewportTool,
-        panActive: viewportTool === "pan",
-        zoom,
-      },
-    });
-  }, [viewportTool, vscode, zoom]);
 
   const setBoundedZoom = useCallback((nextZoom: number) => {
     setZoom(Math.min(200, Math.max(10, Math.round(nextZoom))));
@@ -367,7 +359,8 @@ export default function Designer({ schema, editor, vscode }: DesignerProps) {
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement;
-      if (editor.reviewing || viewMode !== "design" || event.isComposing || target.matches("input, textarea, select") || target.isContentEditable) {
+      if (blocked || viewMode !== "design" || event.isComposing || !target.closest("[data-form-editor]")
+        || target.closest("dialog, input, textarea, select, [role=combobox], [contenteditable=true]")) {
         return;
       }
       if (event.key === "Escape") {
@@ -375,7 +368,7 @@ export default function Designer({ schema, editor, vscode }: DesignerProps) {
         setViewportTool("select");
         setSpacePanActive(false);
       }
-      if (event.code === "Space") {
+      if (event.code === "Space" && !target.closest("button")) {
         event.preventDefault();
         setSpacePanActive(true);
       }
@@ -392,7 +385,7 @@ export default function Designer({ schema, editor, vscode }: DesignerProps) {
       if (!selectedNode || selectedNode.id === "root") {
         return;
       }
-      if (event.key === "Delete") {
+      if (event.key === "Delete" || event.key === "Backspace") {
         event.preventDefault();
         if (apply({ type: "remove", id: selectedNode.id })) {
           setSelectedId(null);
@@ -406,7 +399,7 @@ export default function Designer({ schema, editor, vscode }: DesignerProps) {
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [apply, editor, entry, placeNode, selectedNode, setEntry, viewMode]);
+  }, [apply, blocked, entry, placeNode, selectedNode, setEntry, viewMode]);
 
   useEffect(() => {
     const handleKeyUp = (e: KeyboardEvent) => {
@@ -528,104 +521,20 @@ export default function Designer({ schema, editor, vscode }: DesignerProps) {
     };
   }, []);
 
-  useLayoutEffect(() => {
-    const handleMessage = (event: MessageEvent<{ command?: string; payload?: { snippetId?: string } }>) => {
-      if (editor.reviewing) return;
-      switch (event.data?.command) {
-        case "designMode":
-          setViewMode("design");
-          break;
-        case "previewMode":
-          setViewMode("preview");
-          break;
-        case "codeMode":
-          setViewMode("code");
-          break;
-        case "selectTool":
-          setViewMode("design");
-          setViewportTool("select");
-          setSpacePanActive(false);
-          setHoveredNodeId(null);
-          break;
-        case "panTool":
-          setViewMode("design");
-          setViewportTool((current) => current === "pan" ? "select" : "pan");
-          setSpacePanActive(false);
-          setHoveredNodeId(null);
-          break;
-        case "zoomOut":
-          setViewMode("design");
-          {
-            const rect = canvasRef.current?.getBoundingClientRect();
-            zoomViewportAtPoint(zoom - 10, {
-              clientX: rect ? rect.left + rect.width / 2 : window.innerWidth / 2,
-              clientY: rect ? rect.top + rect.height / 2 : window.innerHeight / 2,
-            });
-          }
-          break;
-        case "zoomIn":
-          setViewMode("design");
-          {
-            const rect = canvasRef.current?.getBoundingClientRect();
-            zoomViewportAtPoint(zoom + 10, {
-              clientX: rect ? rect.left + rect.width / 2 : window.innerWidth / 2,
-              clientY: rect ? rect.top + rect.height / 2 : window.innerHeight / 2,
-            });
-          }
-          break;
-        case "resetViewport":
-          setViewMode("design");
-          resetViewport();
-          break;
-        case "share":
-          void handleShare();
-          break;
-        case "insertComponent":
-          if (event.data.payload?.snippetId) {
-            setViewMode("design");
-            insertSnippet(event.data.payload.snippetId);
-          }
-          break;
-      }
-    };
-
-    window.addEventListener("message", handleMessage);
-    return () => window.removeEventListener("message", handleMessage);
-  }, [editor, handleShare, insertSnippet, resetViewport, zoom, zoomViewportAtPoint]);
-
-  // ============================================
-  // 预览模式 UI
-  // ============================================
-
-  if (viewMode === "preview") {
-    return (
-      <div className="h-screen flex flex-col bg-background text-foreground overflow-hidden">
-        <div className="flex-1 overflow-auto p-4 sm:p-8 bg-muted/20">
-          <div className="mx-auto bg-card rounded-lg shadow-xl p-4 sm:p-6 min-h-full max-w-6xl">
-            <SafeRenderer
-              schema={items}
-              preview={true}
-              variables={bindingContext.variables}
-              dataSources={bindingContext.dataSources}
-              onError={(error, node) => {
-                console.error(`[Preview] Error in ${node.componentName}:`, error);
-                toast.error(`预览错误: ${node.componentName}`);
-              }}
-            />
-          </div>
-        </div>
-      </div>
-    );
+  function zoomFromCenter(delta: number) {
+    const rect = canvasRef.current!.getBoundingClientRect();
+    zoomViewportAtPoint(zoom + delta, { clientX: rect.left + rect.width / 2, clientY: rect.top + rect.height / 2 });
   }
 
-  // ============================================
-  // 代码模式 UI
-  // ============================================
+  if (viewMode === "preview") {
+    return preview;
+  }
 
   if (viewMode === "code") {
     return (
-      <div className="h-screen flex flex-col bg-background text-foreground overflow-hidden">
+      <div className="h-full flex flex-col bg-background text-foreground overflow-hidden">
         <div className="flex-1 overflow-auto p-4 sm:p-8 bg-muted/20">
+          <div className="studio form-tools"><ActionButton icon="export" onClick={handleShare}>复制表单结构</ActionButton></div>
           <pre className="bg-card text-sm font-mono p-6 rounded-lg border max-w-6xl mx-auto">
             <code>{JSON.stringify(schema, null, 2)}</code>
           </pre>
@@ -637,12 +546,25 @@ export default function Designer({ schema, editor, vscode }: DesignerProps) {
   return (
     <DndProvider backend={HTML5Backend}>
       <ClearDropIndicatorOnDragEnd setDropInfo={setDropInfo} />
-      <div className="h-screen flex flex-col bg-background text-foreground overflow-hidden">
+      <div className="h-full flex flex-col bg-background text-foreground overflow-hidden">
         <div className="flex-1 flex flex-col sm:flex-row overflow-hidden">
+          <section aria-label="组件库" className="form-palette">
+            <ComponentPanel onInsert={template => insertSnippet(template.id)} />
+          </section>
           <main className="min-h-0 min-w-0 flex-1 relative bg-background flex flex-col overflow-hidden">
-            <header className="flex shrink-0 items-center justify-between gap-3 border-b border-border px-4 py-2">
-              <h1 className="truncate font-medium" title={schema.meta.name}>{schema.meta.name}</h1>
-              <span className="text-xs text-muted-foreground tabular-nums">{zoom}%</span>
+            <header className="studio form-tools">
+              <ActionButton variant="ghost" icon="cursor" aria-pressed={!isPanToolActive}
+                onClick={() => setViewportTool("select")}>选择</ActionButton>
+              <ActionButton variant="ghost" icon="hand" aria-pressed={isPanToolActive}
+                onClick={() => setViewportTool("pan")}>平移</ActionButton>
+              <ActionButton variant="ghost" icon="trash" title="删除选中组件" disabled={!selectedNode || selectedId === "root"}
+                onClick={() => {
+                  if (selectedNode && apply({ type: "remove", id: selectedNode.id })) { setSelectedId(null); }
+                }} />
+              <span className="grow" />
+              <ActionButton variant="ghost" title="缩小" icon="minus" disabled={zoom <= 10} onClick={() => zoomFromCenter(-10)} />
+              <button type="button" title="重置视图" className="tabular-nums" onClick={resetViewport}>{zoom}%</button>
+              <ActionButton variant="ghost" title="放大" icon="add" disabled={zoom >= 200} onClick={() => zoomFromCenter(10)} />
             </header>
             <div
               ref={canvasRef}
@@ -658,7 +580,7 @@ export default function Designer({ schema, editor, vscode }: DesignerProps) {
               )}
               style={{
                 backgroundImage:
-                  "radial-gradient(var(--vscode-editorWhitespace-foreground) 1px, transparent 1px)",
+                  "radial-gradient(var(--studio-widget-border) 1px, transparent 1px)",
                 backgroundSize: "24px 24px",
               }}
             >
