@@ -229,7 +229,7 @@ export class AccountPolicyService extends AbstractPolicyService implements IPoli
 		}
 
 		const configuredProvider = this.defaultAccountService.getDefaultAccountAuthenticationProvider();
-		if (account.authenticationProvider.id !== configuredProvider.id) {
+		if (account.authenticationProvider.id !== configuredProvider?.id) {
 			return { state: AccountPolicyGateState.Restricted, reason: AccountPolicyGateUnsatisfiedReason.WrongProvider, approvedOrganizations: approvedOrgs };
 		}
 

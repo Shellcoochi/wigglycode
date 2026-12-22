@@ -3,6 +3,7 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import { assertReturnsDefined } from '../../../../../base/common/types.js';
 import './media/chatSetup.css';
 import { $ } from '../../../../../base/browser/dom.js';
 import { IButton } from '../../../../../base/browser/ui/button/button.js';
@@ -132,7 +133,7 @@ export class ChatSetup {
 			setupStrategy = await this.showDialog(options);
 		}
 
-		if (setupStrategy === ChatSetupStrategy.DefaultSetup && this.defaultAccountService.getDefaultAccountAuthenticationProvider().enterprise) {
+		if (setupStrategy === ChatSetupStrategy.DefaultSetup && assertReturnsDefined(this.defaultAccountService.getDefaultAccountAuthenticationProvider()).enterprise) {
 			setupStrategy = ChatSetupStrategy.SetupWithEnterpriseProvider; // users with a configured provider go through provider setup
 		}
 
@@ -272,7 +273,7 @@ export class ChatSetup {
 			const googleProviderButton: ContinueWithButton = [localize('continueWith', "Continue with {0}", defaultChat.provider.google.name), ChatSetupStrategy.SetupWithGoogleProvider, styleButton('continue-button', 'google')];
 			const appleProviderButton: ContinueWithButton = [localize('continueWith', "Continue with {0}", defaultChat.provider.apple.name), ChatSetupStrategy.SetupWithAppleProvider, styleButton('continue-button', 'apple')];
 
-			if (!this.defaultAccountService.getDefaultAccountAuthenticationProvider().enterprise) {
+			if (!assertReturnsDefined(this.defaultAccountService.getDefaultAccountAuthenticationProvider()).enterprise) {
 				buttons = coalesce([
 					defaultProviderButton,
 					googleProviderButton,

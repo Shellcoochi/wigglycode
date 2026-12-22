@@ -239,7 +239,7 @@ export class ExtensionEnablementService extends Disposable implements IWorkbench
 		}
 
 		const defaultAccountAuthProvider = this.defaultAccountService.getDefaultAccountAuthenticationProvider();
-		if (manifest.contributes!.authentication!.some(a => a.id === defaultAccountAuthProvider.id)) {
+		if (manifest.contributes!.authentication!.some(a => a.id === defaultAccountAuthProvider?.id)) {
 			return true;
 		}
 

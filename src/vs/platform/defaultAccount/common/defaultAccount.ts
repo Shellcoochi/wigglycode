@@ -71,7 +71,7 @@ export interface IDefaultAccountService {
 	/** The raw JSON response from the managed-settings endpoint, for diagnostics. */
 	readonly managedSettingsRawResponse: unknown;
 	getDefaultAccount(): Promise<IDefaultAccount | null>;
-	getDefaultAccountAuthenticationProvider(): IDefaultAccountAuthenticationProvider;
+	getDefaultAccountAuthenticationProvider(): IDefaultAccountAuthenticationProvider | undefined;
 	setDefaultAccountProvider(provider: IDefaultAccountProvider): void;
 	refresh(options?: { forceRefresh?: boolean }): Promise<IDefaultAccount | null>;
 	signIn(options?: { additionalScopes?: readonly string[];[key: string]: unknown }): Promise<IDefaultAccount | null>;

@@ -1203,7 +1203,8 @@ export class ChatEntitlementRequests extends Disposable {
 				return accountSessions;
 			}
 		}
-		return [...(await this.authenticationService.getSessions(this.defaultAccountService.getDefaultAccountAuthenticationProvider().id))];
+		const provider = this.defaultAccountService.getDefaultAccountAuthenticationProvider();
+		return provider ? [...(await this.authenticationService.getSessions(provider.id))] : [];
 	}
 
 	private async onUnknownSignUpError(detail: string, logMessage: string): Promise<boolean> {

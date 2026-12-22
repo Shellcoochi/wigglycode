@@ -95,7 +95,7 @@ export class AgentHostTerminalContribution extends Disposable implements IWorkbe
 					const provider = this._defaultAccountService.getDefaultAccountAuthenticationProvider();
 					// `resolveGitHubUrl('')` yields the GitHub Enterprise base (e.g.
 					// `https://acme.ghe.com/`) when signed in via a GHE provider.
-					return provider.enterprise ? this._defaultAccountService.resolveGitHubUrl('').replace(/\/+$/, '') : '';
+					return provider?.enterprise ? this._defaultAccountService.resolveGitHubUrl('').replace(/\/+$/, '') : '';
 				},
 				registerTriggers: (store, push) => {
 					store.add(this._defaultAccountService.onDidChangeDefaultAccount(() => push()));
