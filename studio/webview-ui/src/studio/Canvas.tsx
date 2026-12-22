@@ -61,6 +61,20 @@ export function Canvas({ app, forms, viewport, pageId, selectPage, selectedId, s
 		const style = doc.createElement('style');
 		style.textContent = css + `
 			[data-editable] .site-content [data-renderer-id] { cursor: pointer; }
+			[data-editable] .site-content [data-renderer-id="root"]:empty::after {
+				content: "从组件库拖入内容，或点击组件添加到页面";
+				display: grid;
+				place-items: center;
+				flex: 1;
+				min-height: 160px;
+				padding: 24px;
+				text-align: center;
+				font-size: 14px;
+				color: #52667d;
+				border: 1px dashed #aabaca;
+				border-radius: 10px;
+				pointer-events: none;
+			}
 			[data-editable] .site-content [draggable=true] { cursor: grab; user-select: none; }
 			[data-editable] .site-content [data-repeated] { outline: 1px dashed #457ed9; outline-offset: -1px; }
 			[data-editable] .site-content [data-hover] { outline: 1px solid #457ed9; outline-offset: -1px; }

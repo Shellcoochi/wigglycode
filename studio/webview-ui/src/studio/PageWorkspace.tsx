@@ -279,20 +279,22 @@ export function PageWorkspace({ app, update, send, base, layouts, template, show
 			{editing && <SelectionPath editing={editing} />}
 		</div> : <div className="work-start">
 			<div className="row start-brand">
-				<strong>WigglyCode</strong><div className="grow" />
+				<strong>WigglyCode</strong><small>可视化开发平台</small><div className="grow" />
 				{host.home && new URLSearchParams(location.search).get('back') === '1' && <ActionButton icon="close" variant="ghost" onClick={() => host.postMessage({ command: 'closeHome' })}>返回设计</ActionButton>}
+				{host.desktop && !host.home && <ActionButton icon="home" onClick={() => send('showHome')}>应用与模板</ActionButton>}
 				{host.home ? <ActionButton icon="folder-opened" onClick={() => host.postMessage({ command: 'openProject' })}>打开应用</ActionButton>
 					: <ActionButton icon="folder-opened" onClick={() => send('importDesign')}>导入设计包</ActionButton>}
 			</div>
-			<h1>今天想搭建什么？</h1>
-			<p>先预览一个可操作的应用，或从空白开始。</p>
+			<h1>开始搭建应用</h1>
+			<p>从空白页面自由排版，或先定义数据表，自动生成列表和表单。</p>
 			<div className="row start-actions">
-				<ActionButton icon="add" variant="default" onClick={() => host.home ? update(emptyApp()) : show('add')}>
+				<ActionButton icon="add" variant="default" onClick={() => host.home ? add(blankSitePage('首页')) : show('add')}>
 					{host.home ? '新建空白应用' : '添加页面'}
 				</ActionButton>
-				{host.desktop && !host.home && <ActionButton icon="home" onClick={() => send('showHome')}>应用与模板</ActionButton>}
+				<ActionButton icon="table" onClick={() => show('data')}>从数据表开始</ActionButton>
 				{host.desktop && !host.home && <ActionButton icon="sparkle" onClick={() => send('ai')}>用 AI 创建</ActionButton>}
 			</div>
+			<h2 className="examples-heading">探索示例应用</h2>
 			<div className="start-options">
 				<button onClick={portal}><Icon name="globe" /><h2>门户网站</h2><small>首页、作品、关于</small></button>
 				<button onClick={() => openTemplate(customerApp())}><Icon name="table" /><h2>客户管理</h2><small>业务表单和关联数据</small></button>

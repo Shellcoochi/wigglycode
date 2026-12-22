@@ -6,14 +6,14 @@
 import { JSDOM, VirtualConsole } from 'jsdom';
 
 /** Simulate only missing browser primitives and the desktop bridge. Run the actual editor and its iframe. */
-export function setupEditor(t, bridge, bundle, stylesheet) {
+export function setupEditor(t, bridge, bundle, stylesheet, url) {
 	const resources = '<meta name="application-stylesheet" content="data:text/css;base64,' + stylesheet.toString('base64') + '">';
 	const virtualConsole = new VirtualConsole();
 	// jsdom does not yet implement CSS layers. Check the embedded bytes instead of stylesheet layout.
 	virtualConsole.on('jsdomError', error => {
 		if (error.type !== 'css parsing') { throw error; }
 	});
-	const { window } = new JSDOM(resources + '<div id="root"></div>', { runScripts: 'outside-only', pretendToBeVisual: true, virtualConsole });
+	const { window } = new JSDOM(resources + '<div id="root"></div>', { url, runScripts: 'outside-only', pretendToBeVisual: true, virtualConsole });
 	window.TextDecoder = TextDecoder;
 	window.Element.prototype.scrollIntoView = () => {};
 	const frame = window.HTMLIFrameElement.prototype;

@@ -265,3 +265,27 @@ test('把卡片标题设为详情入口，设计中可继续选择，预览按�
 	await hit(title + ' .site-text-detail');
 	assert.match(canvas().querySelector('dialog[open] dl').textContent, /标题示例 2/);
 });
+
+test('桌面首页可直接创建自由页面或从表开始，两个入口都不依赖模板', async t => {
+	let created;
+	const { click, edit, find, window } = setupEditor(t, {
+		listen(receive) {
+			receive({ command: 'document', payload: { app: emptyApp(), version: 1 } });
+			return () => {};
+		},
+		postMessage(message) {
+			if (message.command === 'createProject') { created = message.payload.app; }
+		}
+	}, bundle, stylesheet, 'file:///studio.html?view=home');
+	await window.renderStudio();
+	await click('新建空白应用');
+	assert.equal(created.site.pages[0].components[0].children.length, 0);
+	assert.equal(created.tables.length, 0);
+	await click('从数据表开始');
+	await edit(find('dialog input[placeholder="例如 客户"]'), '活动');
+	await edit(find('dialog input[placeholder="例如 客户编号"]'), '主题');
+	await click('创建数据表');
+	assert.equal(created.tables[0].name, '活动');
+	assert.equal(created.pages[0].tableId, created.tables[0].id);
+	assert.equal(created.site, undefined);
+});

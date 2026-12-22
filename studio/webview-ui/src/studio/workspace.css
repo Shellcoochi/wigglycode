@@ -175,7 +175,9 @@
 .work-start { width: min(880px, 90%); margin: auto; padding-block: 32px; }
 .start-brand { margin-bottom: clamp(32px, 7vh, 70px); }
 .start-brand strong { font-size: 20px; color: var(--primary); letter-spacing: -.6px; }
-.start-actions { margin-bottom: 28px; }
+.start-brand small { color: var(--quiet); }
+.start-actions { margin-bottom: 38px; }
+.studio .examples-heading { font-size: 14px; margin-bottom: 12px; }
 .work-start p { margin: 8px 0 24px; color: var(--quiet); }
 .start-options { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 16px; }
 .start-options button { text-align: left; border: 1px solid var(--line); border-radius: 8px; padding: 22px; }
