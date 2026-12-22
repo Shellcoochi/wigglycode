@@ -1,0 +1,12 @@
+src/**
+test/**
+webview-ui/**
+out/**
+node_modules/**
+tsconfig*.json
+**/*.tsbuildinfo
+**/*.map
+esbuild*.mts
+package-lock.json
+.gitignore
+TECHNOLOGY.md

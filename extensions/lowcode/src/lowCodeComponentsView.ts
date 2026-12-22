@@ -7,7 +7,7 @@ import * as vscode from 'vscode';
 
 /** Both views use the same build output. Credentials and network requests stay in the extension host. */
 export function loadWebview(webview: vscode.Webview, extension: vscode.Uri, entry: 'index' | 'components-view'): void {
-	const media = vscode.Uri.joinPath(extension, 'media');
+	const media = vscode.Uri.joinPath(extension, 'webview-dist');
 	webview.options = { enableScripts: true, localResourceRoots: [media] };
 	const script = webview.asWebviewUri(vscode.Uri.joinPath(media, entry + '.js'));
 	const style = webview.asWebviewUri(vscode.Uri.joinPath(media, entry + '.css'));

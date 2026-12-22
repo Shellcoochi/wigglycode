@@ -389,7 +389,7 @@
   },
   "scripts": {
     "compile": "gulp compile-extension:lowcode && npm run build-webview",
-    "watch": "npm run build-webview && gulp watch-extension:lowcode",
+    "watch": "npm-run-all2 -lp watch-webview watch-ext",
     "vscode:prepublish": "npm run build-ext && npm run build-webview",
     "build-ext": "node --experimental-strip-types ../../node_modules/gulp/bin/gulp.js --gulpfile ../../build/gulpfile.extensions.ts compile-extension:lowcode",
     "build-webview": "node ./esbuild.webview.mts",
@@ -400,7 +400,9 @@
     "watch-bundle-web": "node ./esbuild.browser.mts --watch",
     "watch-typecheck-web": "node ../../node_modules/@typescript/native/lib/tsc.js --project ./tsconfig.json --noEmit --watch",
     "typecheck-webview": "node ../../node_modules/@typescript/native/lib/tsc.js --project ./webview-ui/tsconfig.json",
-    "test": "node --test test/*.test.mjs"
+    "test": "node --test test/*.test.mjs",
+    "watch-ext": "gulp watch-extension:lowcode",
+    "watch-webview": "node ./esbuild.webview.mts --watch"
   },
   "dependencies": {
     "@radix-ui/react-collapsible": "^1.1.12",

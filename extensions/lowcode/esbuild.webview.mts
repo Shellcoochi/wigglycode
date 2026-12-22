@@ -10,7 +10,7 @@ import tailwindcss from '@tailwindcss/postcss';
 import { run } from '../esbuild-webview-common.mts';
 
 const srcDir = path.join(import.meta.dirname, 'webview-ui', 'src');
-const outDir = path.join(import.meta.dirname, 'media');
+const outDir = path.join(import.meta.dirname, 'webview-dist');
 
 const tailwindPlugin: Plugin = {
 	name: 'lowcode-tailwind',
