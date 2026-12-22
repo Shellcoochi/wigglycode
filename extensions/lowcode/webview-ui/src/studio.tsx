@@ -6,11 +6,13 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { customerApp, validateApplication, type Application } from '../../src/application';
+import type { DeploymentView } from '../../src/deploymentStatus';
 import { Input } from './components/ui/input';
 import { InstructionDialog, ProposalPreview, type AIState, type Proposal } from './studio/AI';
 import { Pages, Services } from './studio/Bindings';
+import { Deployment } from './studio/Deployment';
 import { Model } from './studio/Model';
-import { ActionButton, Dialog, Icon, type Action, type Editor } from './studio/controls';
+import { ActionButton, Dialog, Icon, type Action, type Editor, type Status } from './studio/controls';
 import './styles.css';
 import './studio/studio.css';
 import './studio/ai.css';
@@ -25,16 +27,9 @@ interface Draft {
 	base: Application;
 }
 
-interface Status {
-	kind: 'busy' | 'ok' | 'error';
-	message: string;
-	details?: string;
-	url?: string;
-	version?: string;
-}
-
 type HostMessage = { command: 'document'; payload: DocumentState & { accepted?: boolean; draft?: Draft } }
 	| { command: 'status'; payload: Status }
+	| { command: 'deployment'; payload: DeploymentView | null }
 	| { command: 'proposal'; payload: Proposal };
 
 const vscode = acquireVsCodeApi();
@@ -43,35 +38,31 @@ const tabs = [
 	{ label: '页面与绑定', icon: 'layout' }, { label: '运行与发布', icon: 'rocket' }
 ];
 
-function Delivery({ send, app, history }: Pick<Editor, 'send' | 'app'> & { history: Status[] }) {
+function Delivery({ send, app, history, deployment, report }: Pick<Editor, 'send' | 'app'> & {
+	history: Status[];
+	deployment: DeploymentView | null;
+	report?: Status;
+}) {
 	const empty = !app.tables.length;
 	return <section className="content stack">
 		<h2>运行与发布</h2>
+		<section className="box stack local-development" aria-label="本地开发">
+			<div className="row">
+				<h3><Icon name="play" />本地开发</h3>
+				<small>开发库位于工程内的 <code>.wiggly/data</code>，与部署数据分开。</small>
+			</div>
+			<div className="row">
+				<ActionButton icon="play" disabled={empty} onClick={() => send('run')}>运行应用</ActionButton>
+				<ActionButton icon="debug-stop" onClick={() => send('stop')}>停止开发服务</ActionButton>
+				<ActionButton icon="database" disabled={empty} onClick={() => send('plan')}>迁移预检</ActionButton>
+				<ActionButton icon="code" disabled={empty} onClick={() => send('generate')}>生成源码</ActionButton>
+			</div>
+		</section>
+		<Deployment view={deployment} report={report} send={send} empty={empty} />
 		<div className="binding-grid">
 			<div className="box stack">
-				<h3><Icon name="play" />本地开发</h3>
-				<p>生成前后端和数据库脚本，在本机启动应用。</p>
-				<div className="row">
-					<ActionButton icon="play" variant="default" disabled={empty} onClick={() => send('run')}>运行应用</ActionButton>
-					<ActionButton icon="debug-stop" onClick={() => send('stop')}>停止</ActionButton>
-					<ActionButton icon="database" disabled={empty} onClick={() => send('plan')}>迁移预检</ActionButton>
-					<ActionButton icon="code" disabled={empty} onClick={() => send('generate')}>生成源码</ActionButton>
-				</div>
-			</div>
-			<div className="box stack">
-				<h3><Icon name="rocket" />部署环境</h3>
-				<p>在「配置目标」中选择本机目录，或使用已配置 Docker Compose 的 Linux 主机。</p>
-				<div className="row">
-					<ActionButton icon="cloud-upload" variant="default" disabled={empty} onClick={() => send('deploy')}>一键部署</ActionButton>
-					<ActionButton icon="settings-gear" onClick={() => send('configureTarget')}>配置目标</ActionButton>
-					<ActionButton icon="check" disabled={empty} onClick={() => send('preflight')}>部署预检</ActionButton>
-					<ActionButton icon="history" onClick={() => send('rollback')}>回滚版本</ActionButton>
-					<ActionButton icon="debug-stop" onClick={() => send('stopDeployment')}>停止部署服务</ActionButton>
-				</div>
-			</div>
-			<div className="box stack">
 				<h3><Icon name="folder-opened" />工程文件</h3>
-				<p>设计包保留全部页面和顺序，不含连接配置。独立源码按当前设计和已保存的校验模块构建，不包含生成目录里的手动改动。</p>
+				<p>设计包保留全部页面和顺序，不含连接配置。独立源码和部署包按当前设计和已保存的校验模块构建，不包含生成目录里的手动改动。</p>
 				<div className="row">
 					<ActionButton icon="export" onClick={() => send('exportDesign')}>导出设计</ActionButton>
 					<ActionButton icon="export" disabled={empty} onClick={() => send('exportSource')}>导出独立源码</ActionButton>
@@ -116,6 +107,8 @@ function Studio() {
 	const [selected, select] = useState('');
 	const [name, rename] = useState<string>();
 	const [history, log] = useState<Status[]>([]);
+	const [deployment, setDeployment] = useState<DeploymentView | null>(null);
+	const [report, setReport] = useState<Status>();
 	const [details, showDetails] = useState(false);
 	const [ai, setAI] = useState<AIState>();
 	const [instruction, setInstruction] = useState('');
@@ -129,6 +122,7 @@ function Studio() {
 	// remain in memory and AI proposals never enter the recovery data.
 	useLayoutEffect(() => {
 		latest.current = state;
+		setReport(undefined);
 		if (!state) { return; }
 		const app = state.index ? state.history[state.index] : null;
 		if (app === (persisted.current?.app ?? null) && (!app || persisted.current?.base === state.app)) {
@@ -170,11 +164,18 @@ function Studio() {
 					}
 					break;
 				}
+				case 'deployment':
+					setDeployment(data.payload);
+					setReport(undefined);
+					break;
 				case 'status':
 					log(items => [data.payload, ...items].slice(0, 50));
 					if (data.payload.kind === 'busy') {
 						setAI(current => current && { ...current, message: data.payload.message });
 					} else {
+						if (data.payload.operation === 'preflight') {
+							setReport(data.payload);
+						}
 						setAI(current => {
 							if (!current || current.phase === 'cancelling') { return undefined; }
 							if (data.payload.kind === 'error') {
@@ -206,6 +207,9 @@ function Studio() {
 	}, []);
 
 	function send(command: Action, data?: Record<string, string>) {
+		if (command === 'preflight' || command === 'configureTarget' || command === 'deploy' || command === 'rollback') {
+			setReport(undefined);
+		}
 		if (command === 'ai') {
 			setAI({ phase: 'editing' });
 			return;
@@ -291,7 +295,7 @@ function Studio() {
 			</div>}
 			{currentTab === 1 && <Services {...editor} />}
 			{currentTab === 2 && <Pages {...editor} table={table} select={select} />}
-			{currentTab === 3 && <Delivery app={app} send={send} history={history} />}
+			{currentTab === 3 && <Delivery app={app} send={send} history={history} deployment={deployment} report={report} />}
 		</main>
 		<footer className="row status" role="status">
 			{status ? <>

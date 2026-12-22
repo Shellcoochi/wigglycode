@@ -476,6 +476,7 @@
     "watch-typecheck-web": "node ../../node_modules/@typescript/native/lib/tsc.js --project ./tsconfig.json --noEmit --watch",
     "typecheck-webview": "node ../../node_modules/@typescript/native/lib/tsc.js --project ./webview-ui/tsconfig.json",
     "test": "node --test test/*.test.mjs",
+    "test:deployment:offline": "node --test --test-concurrency=1 test/deploymentStatus.test.mjs test/remoteStatus.test.mjs test/releaseUpgrade.test.mjs test/studioDeployment.test.mjs test/deploymentView.test.mjs",
     "watch-ext": "gulp watch-extension:lowcode",
     "watch-webview": "node ./esbuild.webview.mts --watch"
   },

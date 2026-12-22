@@ -1,0 +1,32 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+.studio .deployment .refresh { mask-image: url("@vscode/codicons/src/icons/refresh.svg"); }
+
+.studio .stack.local-development, .studio .stack.deployment { gap: 12px; }
+.studio .local-development small { overflow-wrap: anywhere; }
+.studio .service-state { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--quiet); }
+.studio .service-state::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.studio .service-state[data-state="running"] { color: var(--vscode-testing-iconPassed, var(--link)); }
+.studio .service-state[data-state="unhealthy"] { color: var(--vscode-errorForeground); }
+.studio .destination { color: var(--quiet); }
+.studio .destination code, .studio .release-info code { color: var(--foreground); user-select: text; overflow-wrap: anywhere; }
+.studio .destination code { max-width: 100%; }
+.studio .destination > span:last-of-type { white-space: nowrap; }
+.studio .release-info {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 325px), 1fr));
+	gap: 16px 24px;
+	border-block: 1px solid var(--line);
+	padding-block: 12px;
+}
+.studio .release-info h3 { flex-wrap: wrap; gap: 4px 10px; }
+.studio .release-info dl { display: grid; gap: 4px; margin-top: 6px; }
+.studio .release-info dl > div { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 12px; font-size: 12px; }
+.studio .release-info dt { color: var(--quiet); }
+.studio .deployment-report { border-top: 1px solid var(--line); padding-top: 12px; }
+.studio .deployment-report summary code { margin-left: 8px; }
+.studio .deployment-report p { margin-top: 8px; }
+.studio .deployment-report pre { max-height: 16rem; overflow: auto; background: var(--surface); border-radius: 4px; padding: 8px 12px; }

@@ -8,8 +8,18 @@ import type { Application, Table } from '../../../src/application';
 import { Button } from '../components/ui/button';
 
 export type Action = 'save' | 'run' | 'stop' | 'plan' | 'generate' | 'exportSource' | 'exportDesign'
-	| 'preflight' | 'deploy' | 'rollback' | 'configureTarget' | 'openCode' | 'checkCode' | 'debugCode' | 'configureAI' | 'ai' | 'importDesign'
-	| 'undo' | 'redo' | 'openSource' | 'cancel' | 'editPage' | 'openUrl' | 'stopDeployment';
+	| 'preflight' | 'deploy' | 'rollback' | 'configureTarget' | 'inspectDeployment' | 'resumeDeployment' | 'stopDeployment'
+	| 'openCode' | 'checkCode' | 'debugCode' | 'configureAI' | 'ai' | 'importDesign'
+	| 'undo' | 'redo' | 'openSource' | 'cancel' | 'editPage' | 'openUrl';
+
+export interface Status {
+	kind: 'busy' | 'ok' | 'error';
+	message: string;
+	operation?: 'preflight';
+	details?: string;
+	url?: string;
+	version?: string;
+}
 
 export interface Editor {
 	app: Application;
