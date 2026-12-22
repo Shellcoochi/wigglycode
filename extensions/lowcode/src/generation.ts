@@ -65,12 +65,13 @@ export async function buildSource(extension: string, node: string, directory: st
 			name: 'wiggly-application', private: true, type: 'module', engines: { node: '>=24' },
 			scripts: {
 				build: 'node build.mjs',
+				'check:validation': 'node check-validation.mjs',
 				plan: 'node --env-file-if-exists=.env server.mjs --plan',
 				start: 'node --env-file-if-exists=.env server.mjs'
 			}
 		})
 	};
-	for (const name of ['README.md', 'Dockerfile', 'compose.yaml', 'build.mjs', 'server.mjs', 'database.mjs']) {
+	for (const name of ['README.md', 'Dockerfile', 'compose.yaml', 'build.mjs', 'server.mjs', 'database.mjs', 'check-validation.mjs']) {
 		files[name] = await read('runtime/' + name);
 	}
 	const sources: Record<string, string> = JSON.parse(await read('webview-dist/client-sources.json'));

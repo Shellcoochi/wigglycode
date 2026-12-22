@@ -229,6 +229,22 @@ function candidate(table, previous, changes) {
 	return Object.freeze(record);
 }
 
+/** Both the offline debugger and the write transaction require an immediate, synchronous decision. */
+export function runValidation(validate, change) {
+	if (typeof validate !== 'function') {
+		throw new TypeError('校验模块应导出 validate 函数');
+	}
+	const message = validate(change);
+	if (message !== undefined && typeof message !== 'string') {
+		// A rejected promise must not terminate the process after the transaction has already rolled back.
+		if (message instanceof Promise) {
+			message.catch(error => console.error('异步校验异常', error));
+		}
+		throw new TypeError('validate 必须同步返回错误字符串或 undefined');
+	}
+	return message;
+}
+
 export function write(database, application, table, operation, id, changes, validate) {
 	return transaction(database, () => {
 		const previous = operation === 'create' ? undefined : Object.freeze(detail(database, table, id));
@@ -236,11 +252,8 @@ export function write(database, application, table, operation, id, changes, vali
 		checkReferences(database, application, table, record, previous);
 
 		// Custom validation receives the original text, allowing a domain-specific blank-value message.
-		const message = validate({ tableId: table.id, operation, record, previous });
+		const message = runValidation(validate, { tableId: table.id, operation, record, previous });
 		if (message !== undefined) {
-			if (typeof message !== 'string') {
-				throw new Error('validate 必须同步返回错误字符串或 undefined');
-			}
 			throw new RequestError(422, message);
 		}
 		for (const field of table.fields) {

@@ -17,6 +17,22 @@ npm start
 - `npm run plan` 查看本次 SQL 及被阻止的变化。默认数据文件为 `data/app.sqlite`。正式升级前先停服备份，保留原源码，并在副本上检查新版。可选列可自动添加，改名、删列及约束变化需要手动迁移。`schema.sql` 仅用于初始化空库。
 - 手工回退先停止新服务，另存当前数据库，再将升级前的数据库与旧版代码配对启动。新版本写入的记录保留在另存的副本中，需按业务规则合并。
 
+## 离线检查自定义校验
+
+在源码包以外创建一个 JSON 文件，按自己应用的表和字段填写传给 `validate` 的完整记录。以下是跟进记录的新增样例。
+
+```json
+{
+  "tableId": "followups",
+  "operation": "create",
+  "record": { "customerId": 1, "content": "   ", "owner": null }
+}
+```
+
+运行 `npm run check:validation -- /path/to/case.json`。更新和停用分别用 `update`、`disable`，同时提供 `previous` 原记录和包含所有字段的 `record`。检查脚本直接调用 `custom/validate.mjs`，不启动 HTTP 服务，也不查询数据库或检查外键。校验模块是本地代码，请先确认其可信。
+
+退出码 0 代表通过，1 代表业务拒绝，2 代表代码异常，3 代表样例读取或格式错误。需要断点时可用 `node --inspect-brk check-validation.mjs /path/to/case.json`。
+
 ## 容器
 
 在支持 Docker Compose 的主机执行 `docker compose up -d --build --wait`。端口由 `PORT` 控制，容器内数据放在独立的命名卷。通过 `docker compose logs -f app` 查看日志，使用 `docker compose down` 停止并保留数据卷。
