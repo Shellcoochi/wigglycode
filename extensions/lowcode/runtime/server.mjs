@@ -1,0 +1,172 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+import { existsSync, mkdirSync, readFileSync, unlinkSync, unwatchFile, watchFile, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { detail, list, migrate, migrationPlan, RequestError, schemaSql, write } from './database.mjs';
+
+const root = import.meta.dirname;
+const application = JSON.parse(readFileSync(join(root, 'application.json'), 'utf8'));
+const directory = process.env.DATA_DIR ?? join(root, 'data');
+const filename = join(directory, 'app.sqlite');
+const assets = new Map([
+	['/index.html', 'text/html'], ['/app.js', 'text/javascript'], ['/app.css', 'text/css'], ['/forms.json', 'application/json']
+]);
+
+function send(response, status, data) {
+	response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' }).end(JSON.stringify(data));
+}
+
+async function readRecord(request) {
+	if (request.headers['content-type']?.split(';')[0].trim() !== 'application/json') {
+		throw new RequestError(415, '请提交 JSON 数据');
+	}
+	const chunks = [];
+	let size = 0;
+	for await (const chunk of request) {
+		size += chunk.length;
+		if (size > 1024 * 1024) {
+			throw new RequestError(413, '请求内容超过 1 MiB');
+		}
+		chunks.push(chunk);
+	}
+	let value;
+	try {
+		value = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+	} catch {
+		throw new RequestError(400, 'JSON 格式错误');
+	}
+	if (!value || typeof value !== 'object' || Array.isArray(value)) {
+		throw new RequestError(400, '请提交一条记录');
+	}
+	return value;
+}
+
+async function route(request, response, database, validate, version) {
+	const { pathname, searchParams } = new URL(request.url, 'http://localhost');
+	const method = request.method;
+	if (method === 'GET' && pathname === '/health') {
+		return send(response, 200, { ok: true, version });
+	}
+	if (method === 'GET' && pathname === '/api/schema') {
+		return send(response, 200, application);
+	}
+	// Never map arbitrary paths into the application root: it also contains data and user code.
+	const asset = pathname === '/' ? '/index.html' : pathname;
+	if (method === 'GET' && assets.has(asset)) {
+		const data = readFileSync(join(root, 'public', asset));
+		response.writeHead(200, { 'Content-Type': assets.get(asset) + '; charset=utf-8' }).end(data);
+		return;
+	}
+	const match = /^\/api\/([^/]+)(?:\/([1-9]\d*)(\/disable)?)?$/.exec(pathname);
+	const table = match && application.tables.find(table => table.id === match[1]);
+	if (!table) {
+		throw new RequestError(404, '接口不存在');
+	}
+	const id = match[2] && Number(match[2]);
+	if (id !== undefined && !Number.isSafeInteger(id)) {
+		throw new RequestError(400, '记录标识无效');
+	}
+	if (method === 'GET' && !match[3]) {
+		return send(response, 200, id ? detail(database, table, id) : list(database, table, searchParams));
+	}
+	const origin = request.headers.origin;
+	if (origin && origin !== 'http://' + request.headers.host && origin !== 'https://' + request.headers.host) {
+		throw new RequestError(403, '不允许跨站写入');
+	}
+	if (method === 'POST' && !id) {
+		return send(response, 201, write(database, application, table, 'create', id, await readRecord(request), validate));
+	}
+	if (method === 'PATCH' && id && !match[3]) {
+		return send(response, 200, write(database, application, table, 'update', id, await readRecord(request), validate));
+	}
+	if (method === 'POST' && match[3] && table.activeFieldId) {
+		return send(response, 200, write(database, application, table, 'disable', id, { [table.activeFieldId]: false }, validate));
+	}
+	throw new RequestError(405, '此接口不支持该操作');
+}
+
+function serve(database, validate) {
+	const host = process.env.HOST ?? '127.0.0.1';
+	const port = Number(process.env.PORT ?? 3000);
+	const version = process.env.VERSION ?? readFileSync(join(root, 'version.txt'), 'utf8').trim();
+	const control = process.env.WIGGLY_CONTROL_FILE;
+	const server = createServer(async (request, response) => {
+		response.setHeader('Cache-Control', 'no-store');
+		response.setHeader('X-Content-Type-Options', 'nosniff');
+		try {
+			await route(request, response, database, validate, version);
+		} catch (error) {
+			if (error instanceof RequestError) {
+				send(response, error.status, { error: error.message });
+			} else {
+				console.error(error);
+				send(response, 500, { error: '服务执行失败，请检查服务日志' });
+			}
+		}
+	});
+	function shutdown() {
+		if (!server.listening) {
+			return;
+		}
+		server.close(() => {
+			database.close();
+			// Deleting the control file acknowledges that it is now safe to back up app.sqlite.
+			if (control) {
+				unwatchFile(control);
+				unlinkSync(control);
+			}
+		});
+	}
+	server.listen(port, host, () => {
+		const port = server.address().port;
+		const url = 'http://' + (host.includes(':') ? '[' + host + ']' : host) + ':' + port;
+		const status = JSON.stringify({ url, port, version });
+		if (control) {
+			writeFileSync(control, status, { flag: 'wx', mode: 0o600 });
+			watchFile(control, { persistent: false, interval: 100 }, current => {
+				if (current.nlink && readFileSync(control, 'utf8') === 'stop') {
+					shutdown();
+				}
+			});
+		}
+		process.once('SIGTERM', shutdown);
+		process.once('SIGINT', shutdown);
+		console.log(status);
+	});
+}
+
+/** Planning never creates a data directory or evaluates a project's handwritten code. */
+switch (process.argv[2]) {
+	case '--schema':
+		process.stdout.write(schemaSql(application));
+		break;
+	case '--plan': {
+		using database = existsSync(filename) ? new DatabaseSync(filename, { readOnly: true }) : undefined;
+		console.log(JSON.stringify(migrationPlan(database, application)));
+		break;
+	}
+	case '--migrate': {
+		mkdirSync(directory, { recursive: true, mode: 0o700 });
+		using database = new DatabaseSync(filename, { timeout: 5000 });
+		migrate(database, application);
+		break;
+	}
+	case undefined: {
+		const { validate } = await import('./custom/validate.mjs');
+		if (typeof validate !== 'function') {
+			throw new Error('custom/validate.mjs 应导出 validate 函数');
+		}
+		mkdirSync(directory, { recursive: true, mode: 0o700 });
+		const database = new DatabaseSync(filename, { timeout: 5000 });
+		migrate(database, application);
+		serve(database, validate);
+		break;
+	}
+	default:
+		throw new Error('可用命令为 --schema、--plan 或 --migrate');
+}
