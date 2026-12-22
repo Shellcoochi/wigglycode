@@ -1,0 +1,130 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { customerApp, renameField, tablePageId, validateApplication, visitPage } from '../out/application.js';
+import { exportDesign, materialize, parseDesignArchive } from '../out/forms.js';
+import { findNode } from '../out/pageModel.js';
+import { bindCollection, collectionBlock } from '../out/site.js';
+import { contentStudio, expenseApproval, salesBoard, storefront } from '../out/starters.js';
+
+/** Check the actual artifacts handed to another workspace, including generated input bindings. */
+function roundTrip(app) {
+	const design = materialize(app);
+	const archive = exportDesign(design, []);
+	const { design: restored } = parseDesignArchive(JSON.parse(JSON.stringify(archive)));
+	assert.deepEqual(restored, design);
+	return restored;
+}
+
+function collections(page) {
+	const views = [];
+	visitPage(page.components[0], node => {
+		const table = node.props?.['data-collection'];
+		if (table) { views.push([table, node.props['data-view'], node.props['data-group']]); }
+	});
+	return views;
+}
+
+test('内容模板的匿名角色只读，文章卡片显示摘要，编辑表单保留多行正文', () => {
+	const { app, forms } = roundTrip(contentStudio());
+	const [home] = app.site.pages;
+	const { roles, organizations, publicRoleId } = app.access;
+	const guest = roles.find(role => role.id === publicRoleId);
+	const editor = roles.find(role => role.name === '编辑');
+	assert.deepEqual(guest.grants, [
+		{ pageId: home.meta.id, actions: ['view'] },
+		{ pageId: tablePageId('articles'), actions: ['view'] }
+	]);
+	assert.deepEqual(organizations[0].roleIds, [editor.id]);
+	assert.deepEqual(editor.grants.find(grant => grant.pageId === tablePageId('articles')).actions, ['view', 'create', 'update']);
+	assert.deepEqual(collections(home), [['articles', 'cards', undefined]]);
+	assert.equal(app.pages[0].display, '{{title}}');
+	assert.ok(app.pages[0].columns.includes('summary'));
+	assert.ok(!app.pages[0].columns.includes('body'));
+	assert.equal(findNode('input_body', forms.articles.components).props.multiline, true);
+	assert.equal(findNode('input_title', forms.articles.components).props.multiline, undefined);
+	guest.grants[1].actions.push('update');
+	assert.throws(() => validateApplication(app), /公开角色/);
+});
+
+test('销售看板的订单阶段与客户引用在设计包中保持一致，观察员不能写入', () => {
+	const { app, forms } = roundTrip(salesBoard());
+	assert.deepEqual(collections(app.site.pages[0]), [
+		['customers', 'metric', undefined],
+		['orders', 'metric', undefined],
+		['orders', 'board', 'stage']
+	]);
+	const page = app.pages.find(item => item.tableId === 'orders');
+	assert.ok(page.columns.includes('customerId') && page.filters.includes('stage'));
+	assert.equal(findNode('input_customerId', forms.orders.components).props['data-field'], 'customerId');
+	const rule = app.rules.find(item => item.tableId === 'orders');
+	assert.ok(rule.enabled && rule.referenceId === 'customerId' && rule.activeFieldId === 'active');
+	assert.equal(app.access.publicRoleId, undefined);
+	const [viewer, seller] = app.access.roles;
+	assert.deepEqual(app.access.organizations[0].roleIds, [viewer.id, seller.id]);
+	assert.ok(viewer.grants.every(grant => grant.actions.length === 1 && grant.actions[0] === 'view'));
+	assert.deepEqual(viewer.grants.map(grant => grant.pageId), [app.site.pages[0].meta.id, tablePageId('customers'), tablePageId('orders')]);
+	assert.ok(seller.grants.find(grant => grant.pageId === tablePageId('customers')).actions.includes('disable'));
+	assert.ok(seller.grants.find(grant => grant.pageId === tablePageId('orders')).actions.includes('create'));
+});
+
+test('报销模板支持退回、重提和通过，状态仅用于展示与筛选', () => {
+	const { app, forms } = roundTrip(expenseApproval());
+	const [page] = app.pages;
+	const [applicant, reviewer] = app.access.roles;
+	assert.equal(app.access.publicRoleId, undefined);
+	assert.deepEqual(app.access.organizations[0].roleIds, [applicant.id, reviewer.id]);
+	assert.deepEqual(applicant.grants[0].actions, ['view', 'create', 'update']);
+	assert.deepEqual(reviewer.grants[0].actions, ['view']);
+	const { workflow } = app.tables[0];
+	assert.ok(page.columns.includes(workflow.fieldId) && page.filters.includes(workflow.fieldId));
+	assert.ok(!page.fields.includes(workflow.fieldId));
+	assert.equal(findNode('input_status', forms.expenses.components), undefined);
+	const moves = (state, role) => workflow.transitions
+		.filter(item => item.from === state && item.roleId === role.id).map(item => [item.id, item.to]);
+	assert.equal(workflow.initial, '草稿');
+	assert.deepEqual(moves('草稿', applicant), [['submit', '待审批']]);
+	assert.deepEqual(moves('待审批', reviewer), [['approve', '已通过'], ['return', '草稿']]);
+	assert.deepEqual(moves('待审批', applicant), []);
+	assert.deepEqual(moves('草稿', reviewer), []);
+	assert.ok(!workflow.transitions.some(item => item.from === '已通过'));
+});
+
+test('小店模板把匿名浏览、会员下单和店员管理分开授权', () => {
+	const { app, forms } = roundTrip(storefront());
+	const [home] = app.site.pages;
+	const [products] = app.tables;
+	assert.deepEqual(products.catalog, { nameField: 'name', priceField: 'price', stockField: 'stock' });
+	assert.deepEqual(collections(home), [['products', 'shop', undefined]]);
+	assert.equal(findNode('input_description', forms.products.components).props.multiline, true);
+	assert.ok(app.pages[0].columns.includes('category') && app.pages[0].columns.includes('description'));
+	const [guest, member, staff] = app.access.roles;
+	assert.equal(app.access.publicRoleId, guest.id);
+	assert.deepEqual(app.access.organizations.map(org => org.roleIds), [[member.id], [staff.id]]);
+	for (const role of [guest, member, staff]) {
+		assert.deepEqual(role.grants.find(grant => grant.pageId === home.meta.id).actions, ['view']);
+	}
+	const rights = role => role.grants.find(grant => grant.pageId === tablePageId(products.id)).actions;
+	assert.deepEqual(rights(guest), ['view']);
+	assert.deepEqual(rights(member), ['view', 'order']);
+	assert.deepEqual(rights(staff), ['view', 'create', 'update', 'disable', 'manageOrders']);
+	const renamed = renameField(app, products.id, 'stock', 'available');
+	assert.equal(renamed.tables[0].catalog.stockField, 'available');
+});
+
+test('商品橱窗不能绑定普通表，仍有橱窗或订单授权时不能取消商品配置', () => {
+	const app = storefront();
+	const [ordinary] = customerApp().tables;
+	const [home] = app.site.pages;
+	const [products] = app.tables;
+	assert.throws(() => collectionBlock('shop', ordinary), /商品表/);
+	assert.throws(() => bindCollection(home, 'collection-shop-products', 'shop', ordinary), /商品表/);
+	delete products.catalog;
+	assert.throws(() => validateApplication(app), /数据区块/);
+	app.site.pages[0] = bindCollection(home, 'collection-shop-products', 'cards', products);
+	assert.throws(() => validateApplication(app), /商品表/);
+});
