@@ -44,6 +44,32 @@ suite('vscode API - workspace', () => {
 		assert.throws(() => (vscode.workspace as Mutable<typeof vscode.workspace>).textDocuments = null as unknown as vscode.TextDocument[]);
 	});
 
+	test('language clients can query and observe an empty notebook workspace', () => {
+		const { workspace, window } = vscode;
+		assert.deepStrictEqual({
+			documents: [...workspace.notebookDocuments],
+			visibleEditors: [...window.visibleNotebookEditors],
+			activeEditor: window.activeNotebookEditor
+		}, { documents: [], visibleEditors: [], activeEditor: undefined });
+
+		// The language client passes a shared disposal array when registering notebook synchronization.
+		const events = [
+			workspace.onDidOpenNotebookDocument, workspace.onDidChangeNotebookDocument,
+			workspace.onWillSaveNotebookDocument, workspace.onDidSaveNotebookDocument, workspace.onDidCloseNotebookDocument,
+			window.onDidChangeActiveNotebookEditor, window.onDidChangeVisibleNotebookEditors,
+			window.onDidChangeNotebookEditorSelection, window.onDidChangeNotebookEditorVisibleRanges
+		];
+		const disposables: vscode.Disposable[] = [];
+		let notified = false;
+		try {
+			const subscriptions = events.map(event => event(() => { notified = true; }, undefined, disposables));
+			assert.deepStrictEqual(disposables, subscriptions);
+			assert.strictEqual(notified, false);
+		} finally {
+			disposeAll(disposables);
+		}
+	});
+
 	test('rootPath', () => {
 		assert.ok(pathEquals(vscode.workspace.rootPath!, join(__dirname, '../../testWorkspace')));
 
