@@ -6,6 +6,7 @@
 import * as DOM from '../../../../base/browser/dom.js';
 import { CodeWindow } from '../../../../base/browser/window.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
+import { containsDragType } from '../../../../platform/dnd/browser/dnd.js';
 import { IWebview } from './webview.js';
 
 /**
@@ -47,7 +48,9 @@ export class WebviewWindowDragMonitor extends Disposable {
 		}));
 
 		this._register(DOM.addDisposableListener(targetWindow, DOM.EventType.DRAG_OVER, (event) => {
-			if (event.shiftKey) {
+			// A palette drag crosses the workbench sash between two Webviews. Keep the canvas
+			// hit-testable for this transfer without changing editor tab or file drop handling.
+			if (event.shiftKey || containsDragType(event, 'application/vnd.wigglycode.snippet')) {
 				onDragEnd();
 			} else {
 				onDragStart();
