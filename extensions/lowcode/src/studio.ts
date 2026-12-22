@@ -16,6 +16,7 @@ import { parseDesign, portable, type Design } from './forms';
 import { buildEnvironment, customFile, generate, sourceArchive, type Difference } from './generation';
 import { loadWebview } from './lowCodeComponentsView';
 import { RemoteDelivery, type RemoteTarget } from './remoteDelivery';
+import { runSample } from './validationRunner';
 
 type Destination = Target | RemoteTarget;
 
@@ -29,6 +30,7 @@ interface Payload {
 	base: Application;
 	version: number;
 	instruction: string;
+	input: string;
 	proposalId: string;
 	run: boolean;
 	tableId?: string;
@@ -225,6 +227,19 @@ export class Studio {
 			case 'stop':
 				await this.runtime.stop();
 				return this.status('ok', '开发服务已停止');
+			case 'checkCode':
+			case 'debugCode': {
+				const path = join(this.root.fsPath, customFile);
+				if (!existsSync(path)) { throw new Error('请先点击「编辑模块」创建并保存校验模块'); }
+				if (vscode.workspace.textDocuments.some(doc => doc.isDirty && doc.uri.fsPath === path)) {
+					throw new Error('请先保存校验模块，再用样例测试');
+				}
+				const debug = command === 'debugCode';
+				this.status('busy', debug ? '正在调试校验模块…' : '正在运行校验样例…');
+				const result = await runSample(this.context.extensionPath, this.root.fsPath, payload.input,
+					debug ? (program, args) => this.debugSample(program, args) : undefined);
+				return this.status(result.kind, result.message, { details: result.details });
+			}
 			case 'openCode': {
 				const uri = vscode.Uri.joinPath(this.root, customFile);
 				const edit = new vscode.WorkspaceEdit();
@@ -326,6 +341,24 @@ export class Studio {
 				return this.running('部署成功', await this.runtime.deploy(source.directory, target));
 			}
 			default: throw new Error('不支持的操作');
+		}
+	}
+
+	/** Match only this invocation. Stopping another Node session must not release our sample file. */
+	private async debugSample(program: string, args: string[]) {
+		const finished = Promise.withResolvers<void>();
+		const listener = vscode.debug.onDidTerminateDebugSession(session => {
+			if (session.configuration.args?.[0] === args[0]) { finished.resolve(); }
+		});
+		try {
+			const started = await vscode.debug.startDebugging(this.services.projects.folder, {
+				type: 'node', request: 'launch', name: '调试自定义校验', program, args,
+				cwd: this.root.fsPath, console: 'internalConsole', skipFiles: ['<node_internals>/**']
+			});
+			if (!started) { throw new Error('无法启动调试，请检查 JavaScript 调试器是否已启用'); }
+			await finished.promise;
+		} finally {
+			listener.dispose();
 		}
 	}
 

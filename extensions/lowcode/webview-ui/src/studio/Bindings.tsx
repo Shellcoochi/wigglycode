@@ -9,6 +9,7 @@ import { Input } from '../components/ui/input';
 import { Switch } from '../components/ui/switch';
 import { ActionButton, Dialog, Icon, TablePicker, nextId, type Editor, type Selection } from './controls';
 import { caption, fieldFor, FieldInput, pageFor, tableFor, valueOf, type Choices, type Row } from './RecordFields';
+import { Validation } from './Validation';
 
 function relations(app: Application) {
 	return app.tables.flatMap(table => table.fields.flatMap(field => {
@@ -81,14 +82,7 @@ export function Services({ app, update, send }: Editor) {
 				<div className="reject">条件不满足 → 拒绝并返回「{rule.message}」</div>
 			</section>;
 		})}
-		<h2>自定义校验</h2>
-		<div className="box stack">
-			<div className="row"><code>custom/validate.mjs</code><span className="grow" />
-				<ActionButton icon="code" onClick={() => send('openCode')}>编辑模块</ActionButton>
-			</div>
-			<p>服务端写入前调用 validate，接收表标识、操作、当前记录和原记录。返回错误文案阻止写入，返回 undefined 放行。重新生成时保留此文件。</p>
-			<small>在「运行与发布」中，可将服务部署到本机目录或已配置 Docker Compose 的 Linux 主机。</small>
-		</div>
+		<Validation app={app} send={send} sample={sample} />
 		{edit && <RuleEditor app={app} update={update} selected={edit === 'new' ? undefined : edit} close={() => setEdit(undefined)} />}
 		{remove && <Dialog title="删除规则" confirm="删除" danger close={() => setRemove(undefined)} onConfirm={() => {
 			update({ ...app, rules: app.rules.filter(rule => rule !== remove) });

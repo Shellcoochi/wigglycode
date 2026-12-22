@@ -8,7 +8,7 @@ import type { Application, Table } from '../../../src/application';
 import { Button } from '../components/ui/button';
 
 export type Action = 'save' | 'run' | 'stop' | 'plan' | 'generate' | 'exportSource' | 'exportDesign'
-	| 'preflight' | 'deploy' | 'rollback' | 'configureTarget' | 'openCode' | 'configureAI' | 'ai' | 'importDesign'
+	| 'preflight' | 'deploy' | 'rollback' | 'configureTarget' | 'openCode' | 'checkCode' | 'debugCode' | 'configureAI' | 'ai' | 'importDesign'
 	| 'undo' | 'redo' | 'openSource' | 'cancel' | 'editPage' | 'openUrl' | 'stopDeployment';
 
 export interface Editor {
