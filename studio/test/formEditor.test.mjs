@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { buildSync } from 'esbuild';
-import { JSDOM, VirtualConsole } from 'jsdom';
+import { setupEditor } from './editorFixture.mjs';
 import { readFileSync } from 'node:fs';
 
 // Exercise the actual React controls. Only the operating-system bridge and unavailable DOM APIs are simulated.
@@ -36,53 +36,7 @@ const bundle = buildSync({
 	alias: { '@': join(root, 'webview-ui/src') }
 });
 
-function setup(t, bridge) {
-	const resources = '<meta name="application-stylesheet" content="data:text/css;base64,' + stylesheet.toString('base64') + '">';
-	const virtualConsole = new VirtualConsole();
-	// jsdom does not yet implement CSS layers. Check the embedded bytes instead of stylesheet layout.
-	virtualConsole.on('jsdomError', error => {
-		if (error.type !== 'css parsing') { throw error; }
-	});
-	const { window } = new JSDOM(resources + '<div id="root"></div>', { runScripts: 'outside-only', pretendToBeVisual: true, virtualConsole });
-	window.TextDecoder = TextDecoder;
-	const frame = window.HTMLIFrameElement.prototype;
-	const { get } = Object.getOwnPropertyDescriptor(frame, 'contentDocument');
-	Object.defineProperty(frame, 'contentDocument', { get() {
-		const document = get.call(this);
-		if (document) {
-			const view = document.defaultView;
-			view.scrollTo = () => {};
-			view.HTMLDialogElement.prototype.showModal = window.HTMLDialogElement.prototype.showModal;
-			view.HTMLDialogElement.prototype.close = window.HTMLDialogElement.prototype.close;
-		}
-		return document;
-	} });
-	const channels = [];
-	window.MessageChannel = class extends MessageChannel {
-		constructor() { super(); channels.push(this); }
-	};
-	t.after(() => {
-		window.close();
-		for (const { port1, port2 } of channels) { port1.close(); port2.close(); }
-	});
-	window.IS_REACT_ACT_ENVIRONMENT = true;
-	window.CSS = { escape: id => id };
-	window.structuredClone = structuredClone;
-	window.ResizeObserver = class { observe() {} disconnect() {} };
-	window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
-	window.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
-	window.HTMLDialogElement.prototype.close = function () { this.open = false; };
-	window.wiggly = bridge;
-	window.eval(bundle.outputFiles[0].text);
-	const find = query => window.document.querySelector(query);
-	const button = title => [...window.document.querySelectorAll('button')].find(button => button.textContent === title || button.title === title);
-	const edit = (element, value) => window.simulate(() => {
-		Object.getOwnPropertyDescriptor(Object.getPrototypeOf(element), 'value').set.call(element, value);
-		element.dispatchEvent(new window.Event('input', { bubbles: true }));
-	});
-	const click = title => window.simulate(() => button(title).click());
-	return { window, find, button, edit, click };
-}
+const setup = (t, bridge) => setupEditor(t, bridge, bundle, stylesheet);
 
 test('表单设计内可直接插入、撤销、重做、预览、保存，未保存退出时可取消或放弃', async t => {
 	const dirty = [];

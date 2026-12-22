@@ -11,7 +11,7 @@ import { spawnSync } from 'node:child_process';
  */
 const suites = [
 	'access', 'application', 'applicationAI', 'checkApplication', 'applicationView', 'debugSample', 'desktop', 'deploymentStatus', 'deploymentView',
-	'designArchive', 'formEditor', 'openApi', 'pageAI', 'pageDocument', 'projectImport',
+	'designArchive', 'formEditor', 'openApi', 'pageAI', 'pageDocument', 'pageMove', 'pageWorkspace', 'projectImport',
 	'releaseUpgrade', 'remoteStatus', 'shop', 'site', 'siteAI', 'sourceEditor', 'standalone',
 	'starters', 'studioDeployment', 'validation', 'validationRunner', 'workflow'
 ];

@@ -1,0 +1,133 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { buildSync } from 'esbuild';
+import { customerApp, emptyApp } from '../out/application.js';
+import { materialize } from '../out/forms.js';
+import { blankSitePage } from '../out/site.js';
+import { setupEditor } from './editorFixture.mjs';
+
+const root = join(import.meta.dirname, '..');
+const stylesheet = readFileSync(join(root, 'webview-dist/app.css'));
+const bundle = buildSync({
+	stdin: {
+		resolveDir: root, loader: 'tsx', contents: `
+			import { act } from 'react';
+			window.renderStudio = () => act(async () => { require('./webview-ui/src/studio.tsx'); });
+			window.simulate = action => act(async () => action());
+		`
+	},
+	bundle: true, write: false, jsx: 'automatic', loader: { '.css': 'empty' },
+	alias: { '@': join(root, 'webview-ui/src') }
+});
+
+/** Open a real Studio document. Observe the saved draft instead of reading private component state. */
+async function workspace(t, app) {
+	let receive;
+	let draft;
+	const editor = setupEditor(t, {
+		listen(listener) { receive = listener; return () => {}; },
+		postMessage(message) {
+			if (message.command === 'ready') {
+				receive({ command: 'document', payload: { app, version: 1 } });
+				receive({ command: 'layouts', payload: { forms: materialize(app).forms, version: 1 } });
+			}
+			if (message.command === 'draft') { draft = message.payload.app; }
+		}
+	}, bundle, stylesheet);
+	await editor.window.renderStudio();
+	const canvas = () => editor.find('iframe').contentDocument;
+	const hit = query => editor.window.simulate(() => canvas().querySelector(query).click());
+	return { ...editor, canvas, hit, draft: () => draft };
+}
+
+test('从数据表创建列表，改第三张的绑定后可撤销，第二张预览打开自己的详情', async t => {
+	const app = customerApp();
+	const { find, click, edit, choose, canvas, hit, draft } = await workspace(t, app);
+	await click('添加页面');
+	await edit(find('dialog input[placeholder]'), '跟进动态');
+	await click('数据卡片');
+	await choose(find('dialog select'), 'followups');
+	await click('创建页面');
+	assert.equal(canvas().querySelectorAll('[data-record-id]').length, 3);
+	await click('2 列');
+	assert.equal(canvas().querySelector('.site-cards').style.getPropertyValue('--card-columns'), '2');
+	await hit('[data-record-id="3"] [data-field="owner"]');
+	await choose(find('.site-inspector section select'), 'id');
+	assert.equal(canvas().querySelectorAll('[data-field="id"]').length, 3);
+	assert.equal(canvas().querySelector('[data-selected]').closest('[data-record-id]').dataset.recordId, '3');
+	assert.equal(canvas().querySelectorAll('[data-repeated]').length, 2);
+	assert.deepEqual(structuredClone(draft().pages), app.pages);
+	await click('撤销');
+	assert.equal(canvas().querySelectorAll('[data-field="owner"]').length, 3);
+	await click('重做');
+	assert.equal(canvas().querySelectorAll('[data-field="id"]').length, 3);
+	await click('预览');
+	await hit('[data-record-id="2"] [data-detail]');
+	assert.match(canvas().querySelector('dialog[open] dl').textContent, /跟进内容示例 2/);
+	await click('退出预览');
+	assert.equal(canvas().querySelector('dialog[open]'), null);
+});
+
+test('空白页就地建表和插入卡片作为一次编辑，重建取消后保留自定义内容', async t => {
+	const page = blankSitePage('活动');
+	const app = { ...emptyApp(), site: { pages: [page], accent: '#136e65', footer: '' } };
+	const { find, edit, click, draft, canvas } = await workspace(t, app);
+	await click('新建表并插入数据卡片');
+	await edit(find('dialog input[placeholder="例如 客户"]'), '日程');
+	await edit(find('dialog input[placeholder="例如 客户编号"]'), '名称');
+	await click('创建数据表');
+	assert.equal(draft().tables.length, 1);
+	assert.equal(draft().site.pages[0].components[0].children.length, 1);
+	await click('撤销');
+	assert.equal(draft(), null);
+	await click('重做');
+	await click('向卡片插入组件');
+	await click('正文');
+	await edit(find('.site-inspector textarea'), '仅限本人参加');
+	await click('返回上层');
+	await click('重新生成');
+	await click('取消');
+	assert.equal(canvas().querySelectorAll('.site-card-item').length, 3);
+	assert.match(canvas().querySelector('.site-card-item').textContent, /仅限本人参加/);
+});
+
+test('在卡片内用键盘将字段移进容器，切换文字和绑定，不能把字段移出记录', async t => {
+	const app = customerApp();
+	app.site = { pages: [blankSitePage('工作台')], accent: '#136e65', footer: '' };
+	const { window, click, canvas, choose, draft, find } = await workspace(t, app);
+	await click('数据卡片');
+	await click('插入卡片');
+	const items = () => draft().site.pages[0].components[0].children[0].children;
+	const firstId = items()[0].id;
+	const layer = () => find(`[data-page-node="${firstId}"]`);
+	const arrow = key => window.simulate(() => layer().dispatchEvent(new window.KeyboardEvent('keydown', { key, altKey: true, bubbles: true })));
+	await arrow('ArrowLeft');
+	assert.equal(items()[0].id, firstId);
+	assert.match(find('.layer-tree [role=status]').textContent, /原列表/);
+	await click('向卡片插入组件');
+	await click('容器');
+	const container = items().at(-1).id;
+	await click('返回上层');
+	await window.simulate(() => layer().click());
+	const moves = items().length - 1;
+	for (let index = 0; index < moves; index++) {
+		await arrow('ArrowDown');
+		assert.equal(items()[index + 1].id, firstId);
+	}
+	await arrow('ArrowRight');
+	assert.equal(items().find(node => node.id === container).children[0].id, firstId);
+	const binding = () => find('.site-inspector section select');
+	await choose(binding(), '');
+	assert.equal(canvas().querySelectorAll('[data-field="code"]').length, 0);
+	await choose(binding(), 'phone');
+	assert.equal(canvas().querySelectorAll(`[data-renderer-id="${container}"] [data-field="phone"]`).length, 3);
+	await click('撤销');
+	assert.equal(find('.site-inspector textarea').value, '客户编号');
+});
