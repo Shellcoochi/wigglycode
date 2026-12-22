@@ -87,7 +87,6 @@ import '../workbench/services/textresourceProperties/common/textResourceProperti
 import '../workbench/services/textfile/common/textEditorService.js';
 import '../workbench/services/language/common/languageService.js';
 import '../workbench/services/model/common/modelService.js';
-import '../workbench/services/notebook/common/notebookDocumentService.js';
 import '../workbench/services/commands/common/commandService.js';
 import '../workbench/services/themes/browser/workbenchThemeService.js';
 import '../workbench/services/label/common/labelService.js';
@@ -214,7 +213,6 @@ import '../workbench/contrib/preferences/browser/preferencesSearch.js';
 import '../workbench/contrib/performance/browser/performance.contribution.js';
 
 // Notebook
-import '../workbench/contrib/notebook/browser/notebook.contribution.js';
 
 
 // Chat
