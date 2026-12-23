@@ -3,6 +3,8 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import { createHash } from 'node:crypto';
+
 /** SQL parameters cannot stand for identifiers. Only interpolate checked design IDs, never labels or request values. */
 function identifier(id) {
 	if (typeof id !== 'string' || !/^[a-zA-Z][a-zA-Z0-9_]*$/.test(id)) {
@@ -50,6 +52,19 @@ const historySql = `CREATE TABLE "_wiggly_history" (
 	member TEXT NOT NULL, organizationId TEXT NOT NULL, organization TEXT NOT NULL, roleId TEXT NOT NULL, role TEXT NOT NULL,
 	transitionId TEXT NOT NULL, action TEXT NOT NULL, "from" TEXT NOT NULL, "to" TEXT NOT NULL
 ) STRICT`;
+const historyFieldsSql = `CREATE TABLE "_wiggly_history_fields" (
+	historyId INTEGER PRIMARY KEY REFERENCES "_wiggly_history"(id), changes TEXT NOT NULL
+) STRICT`;
+const instancesSql = `CREATE TABLE "_wiggly_instances" (
+	tableId TEXT NOT NULL, recordId INTEGER NOT NULL, revision TEXT NOT NULL, finished INTEGER NOT NULL,
+	PRIMARY KEY (tableId, recordId)
+) STRICT`;
+
+/** Pin submitted instances to the workflow definition, independent of page and theme changes. */
+function revisionOf(flow) {
+	return createHash('sha256').update(JSON.stringify(flow)).digest('hex');
+}
+
 const ordersSql = `CREATE TABLE "_wiggly_orders" (
 	id INTEGER PRIMARY KEY, tableId TEXT NOT NULL, memberId TEXT NOT NULL, member TEXT NOT NULL, requestId TEXT NOT NULL,
 	createdAt TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
@@ -110,12 +125,24 @@ export function migrationPlan(database, application) {
 		{ name: '_wiggly_members', sql: membersSql, enabled: application.access },
 		{ name: '_wiggly_ownership', sql: ownershipSql, enabled: application.access },
 		{ name: '_wiggly_history', sql: historySql, enabled: hasWorkflow },
+		{ name: '_wiggly_history_fields', sql: historyFieldsSql, enabled: hasWorkflow },
+		{ name: '_wiggly_instances', sql: instancesSql, enabled: hasWorkflow },
 		{ name: '_wiggly_orders', sql: ordersSql, enabled: hasCatalog },
 		{ name: '_wiggly_favorites', sql: favoritesSql, enabled: hasCatalog }
 	];
 	for (const system of internal) {
 		if (system.enabled && !existing.some(row => row.name === system.name)) {
 			sql.push(system.sql + ';');
+		}
+	}
+	const hasInstances = existing.some(item => item.name === '_wiggly_instances' && item.sql === instancesSql);
+	if (hasInstances) {
+		const pending = database.prepare('SELECT DISTINCT tableId, revision FROM _wiggly_instances WHERE finished = 0').all();
+		for (const instance of pending) {
+			const model = application.tables.find(table => table.id === instance.tableId);
+			if (!model?.workflow || revisionOf(model.workflow) !== instance.revision) {
+				blocked.push(instance.tableId + ' 存在办理中的旧版流程，请先按原版本办结或迁移流程实例');
+			}
 		}
 	}
 	for (const { name, sql: definition } of existing) {
@@ -148,6 +175,14 @@ export function migrationPlan(database, application) {
 		}
 		if (table.workflow) {
 			planWorkflow(database, table, columns, sql, blocked);
+			// An old terminal state cannot silently become a writable draft or acquire outgoing actions.
+			if (columns.includes(table.workflow.fieldId) && hasInstances) {
+				const active = [...new Set(table.workflow.transitions.map(step => step.from))];
+				const reopened = database.prepare(`SELECT 1 FROM _wiggly_instances i
+					JOIN ${identifier(table.id)} r ON i.recordId = r.id WHERE i.tableId = ? AND i.finished = 1
+					AND r.${identifier(table.workflow.fieldId)} IN (${active.map(() => '?').join(', ')}) LIMIT 1`).get(table.id, ...active);
+				if (reopened) { blocked.push(table.name + ' · 新流程会重新打开已办结记录，请先迁移这些记录'); }
+			}
 		}
 	}
 	return { sql, blocked };
@@ -370,6 +405,43 @@ function checkReferences(database, application, table, record, previous, changes
 	}
 }
 
+/** Resolve dependent fields under the same write lock as the destination record.
+ * Only changes to a lookup's inputs cause a refresh. Unrelated edits retain historical values. */
+function applyForm(database, application, table, previous, changes, session, submitting = false) {
+	if (!table.form?.lookups.length) { return changes; }
+	const result = { ...changes };
+	const value = id => Object.hasOwn(changes, id) ? changes[id] : previous?.[id] ?? null;
+	for (const rule of table.form.lookups) {
+		if (rule.assign.some(pair => Object.hasOwn(changes, pair.target))) {
+			throw new RequestError(403, '自动回填字段不能直接提交');
+		}
+		if (previous && !submitting && !Object.hasOwn(changes, rule.field) && !rule.checks.some(item => Object.hasOwn(changes, item.field))) { continue; }
+		const key = value(rule.field);
+		if (key === null || key === '') {
+			for (const pair of rule.assign) { result[pair.target] = null; }
+			continue;
+		}
+		const local = table.fields.find(field => field.id === rule.field);
+		if (!validType(local, key)) { throw new RequestError(400, '字段类型错误 · ' + local.label); }
+		const source = application.tables.find(item => item.id === rule.tableId);
+		const filters = new URLSearchParams([[rule.match, String(key)]]);
+		const columns = [...new Set([...rule.assign, ...rule.checks].map(pair => pair.source))];
+		const [row] = list(database, source, filters, session, columns);
+		if (!row) { throw new RequestError(422, local.label + '没有匹配的可用记录'); }
+		for (const pair of rule.assign) { result[pair.target] = row[pair.source]; }
+		for (const check of rule.checks) {
+			const input = value(check.field);
+			if (input === null) { continue; }
+			const expected = row[check.source];
+			if (expected === null || (check.operator === 'eq' ? input !== expected :
+				check.operator === 'lte' ? !(input <= expected) : !(input >= expected))) {
+				throw new RequestError(422, check.message);
+			}
+		}
+	}
+	return result;
+}
+
 /** Validate a complete candidate, including unchanged fields of a partial update. */
 function candidate(table, previous, changes) {
 	const record = Object.assign(Object.create(null), previous);
@@ -450,16 +522,19 @@ export function write(database, application, table, operation, id, changes, vali
 		throw new RequestError(403, '请通过停用操作修改启用状态');
 	}
 	const flow = table.workflow;
+	if (flow?.nodeOnly?.some(key => Object.hasOwn(changes, key))) {
+		throw new RequestError(403, '流程专属字段仅允许在指定操作中填写');
+	}
 	if (flow && Object.hasOwn(changes, flow.fieldId)) {
 		throw new RequestError(403, '流程状态只能通过流转操作修改');
 	}
 	return transaction(database, () => {
 		const previous = operation === 'create' ? undefined : previousRow(database, table, id, session);
-		if (flow && previous && previous[flow.fieldId] !== flow.initial) {
+		if (flow && previous && (previous[flow.fieldId] !== flow.initial || lockedInstance(database, table, id))) {
 			throw new RequestError(409, '仅初始状态的记录可编辑或停用');
 		}
 		const input = flow && !previous ? { ...changes, [flow.fieldId]: flow.initial } : changes;
-		const record = candidate(table, previous, input);
+		const record = candidate(table, previous, applyForm(database, application, table, previous, input, session));
 		if (table.catalog) { productAmounts(table.catalog, record); }
 		checkReferences(database, application, table, record, previous, changes, session);
 
@@ -495,40 +570,116 @@ export function write(database, application, table, operation, id, changes, vali
 	});
 }
 
-/** Read the state under the write lock. A concurrent or repeated submission sees the completed transition. */
-export function transition(database, table, id, step, session, validate) {
+/** The role determines eligible actions. Ownership can further restrict the handler of a specific record. */
+function canHandle(step, owner, session) {
+	if (step.roleId !== session.roleId) { return false; }
+	switch (step.handler) {
+		case 'owner': return owner?.memberId === session.memberId;
+		case 'organization': return owner?.organizationId === session.organizationId;
+		case 'role': case undefined: return true;
+		default: return false;
+	}
+}
+
+/** Never expose internal owner identifiers through the public action picker. */
+function recordOwner(database, table, id) {
+	return database.prepare('SELECT memberId, organizationId FROM _wiggly_ownership WHERE tableId = ? AND recordId = ?').get(table.id, id);
+}
+
+/** Completed instances and those bound to a different workflow version are immutable. */
+function lockedInstance(database, table, id) {
+	const instance = database.prepare('SELECT revision, finished FROM _wiggly_instances WHERE tableId = ? AND recordId = ?').get(table.id, id);
+	return instance && (instance.finished || instance.revision !== revisionOf(table.workflow));
+}
+
+/** Resolve action availability from the scoped row and authenticated member, not the page. */
+export function actions(database, table, id, session) {
+	const row = previousRow(database, table, id, session);
+	if (table.activeFieldId && !row[table.activeFieldId] || lockedInstance(database, table, id)) { return []; }
+	const owner = recordOwner(database, table, id);
+	return table.workflow.transitions.filter(step =>
+		step.from === row[table.workflow.fieldId] && canHandle(step, owner, session)).map(step => step.id);
+}
+
+/** Check table grants as well as node rights. A handler never acquires general PATCH access. */
+function checkStep(table, step, changes, session) {
+	const grant = tableGrant(session, table.id);
+	for (const key of Object.keys(changes)) {
+		if (!step.fields?.includes(key) || key === table.activeFieldId || key === table.workflow.fieldId ||
+			(grant.readFields && !grant.readFields.includes(key)) || (grant.writeFields && !grant.writeFields.includes(key))) {
+			throw new RequestError(403, '当前操作不允许填写该字段');
+		}
+	}
+}
+
+/** Validate fields, run the application hook, persist the next state and log the decision atomically. */
+export function transition(database, application, table, id, step, session, validate, changes = {}) {
 	return transaction(database, () => {
 		const previous = previousRow(database, table, id, session);
-		const { fieldId } = table.workflow;
+		const flow = table.workflow;
+		if (!canHandle(step, recordOwner(database, table, id), session)) {
+			throw new RequestError(403, '当前成员不是这条记录的处理人');
+		}
 		if (table.activeFieldId && !previous[table.activeFieldId]) {
 			throw new RequestError(409, '已停用的记录不能流转');
 		}
-		if (previous[fieldId] !== step.from) {
+		const revision = revisionOf(flow);
+		if (lockedInstance(database, table, id) || previous[flow.fieldId] !== step.from) {
 			throw new RequestError(409, '当前状态不能执行该操作，请刷新后重试');
 		}
-		const record = candidate(table, previous, { [fieldId]: step.to });
+		checkStep(table, step, changes, session);
+		const input = applyForm(database, application, table, previous, changes, session, step.from === flow.initial);
+		const record = candidate(table, previous, { ...input, [flow.fieldId]: step.to });
+		for (const field of table.fields) {
+			if ((field.required || step.required?.includes(field.id)) &&
+				(record[field.id] === null || (field.type === 'text' && !record[field.id].trim()))) {
+				throw new RequestError(400, '请填写' + field.label);
+			}
+		}
+		checkReferences(database, application, table, record, previous, changes, session);
 		const { member, organizationId, roleId } = session;
 		validateChange(validate, {
 			tableId: table.id, operation: 'transition', previous, record,
 			transition: Object.freeze({ ...step }), member: Object.freeze({ ...member })
 		});
-		const sql = 'UPDATE ' + identifier(table.id) + ' SET ' + identifier(fieldId) + ' = ? WHERE id = ?';
-		database.prepare(sql).run(step.to, id);
-		// Snapshot display names so a subsequent role rename cannot rewrite the historical decision.
-		database.prepare(`INSERT INTO _wiggly_history
+		const keys = [...Object.keys(input), flow.fieldId];
+		const sql = 'UPDATE ' + identifier(table.id) + ' SET ' + keys.map(key => identifier(key) + ' = ?').join(', ') + ' WHERE id = ?';
+		try {
+			database.prepare(sql).run(...keys.map(key => sqlValue(record[key])), id);
+		} catch (error) {
+			if (error.errcode === 2067) { throw new RequestError(409, table.name + '的唯一字段值已存在'); }
+			throw error;
+		}
+		const finished = !flow.transitions.some(item => item.from === step.to);
+		database.prepare(`INSERT INTO _wiggly_instances (tableId, recordId, revision, finished) VALUES (?, ?, ?, ?)
+			ON CONFLICT(tableId, recordId) DO UPDATE SET finished = excluded.finished`).run(table.id, id, revision, Number(finished));
+		const entry = database.prepare(`INSERT INTO _wiggly_history
 			(tableId, recordId, member, organizationId, organization, roleId, role, transitionId, action, "from", "to")
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
 			table.id, id, member.name, organizationId, member.organization, roleId, member.role, step.id, step.name, step.from, step.to
 		);
+		const changed = Object.entries(input).filter(([key, value]) => previous[key] !== value);
+		if (changed.length) {
+			database.prepare('INSERT INTO _wiggly_history_fields (historyId, changes) VALUES (?, ?)')
+				.run(entry.lastInsertRowid, JSON.stringify(Object.fromEntries(changed)));
+		}
 		return detail(database, table, id, session);
 	});
 }
 
-/** A permitted role may inspect history only for records it can read. */
+/** Reapply today's role on historical values. A historical reference must never reveal an out-of-scope ID. */
 export function history(database, table, id, session) {
 	detail(database, table, id, session, []);
-	return database.prepare(`SELECT id, createdAt, member, organization, role, action, "from", "to"
-		FROM _wiggly_history WHERE tableId = ? AND recordId = ? ORDER BY id DESC`).all(table.id, id);
+	const grant = tableGrant(session, table.id);
+	const visible = new Set(table.fields.filter(field => !field.reference && (!grant.readFields || grant.readFields.includes(field.id))).map(field => field.id));
+	const entries = database.prepare(`SELECT h.id, h.createdAt, h.member, h.organization, h.role, h.action, h."from", h."to", f.changes
+		FROM _wiggly_history h LEFT JOIN _wiggly_history_fields f ON f.historyId = h.id
+		WHERE h.tableId = ? AND h.recordId = ? ORDER BY h.id DESC`).all(table.id, id);
+	return entries.map(({ changes, ...entry }) => {
+		if (!changes) { return entry; }
+		const fields = Object.entries(JSON.parse(changes)).filter(([key]) => visible.has(key));
+		return fields.length ? { ...entry, changes: Object.fromEntries(fields) } : entry;
+	});
 }
 
 /** Read only this member's visible IDs. A disabled item disappears without exposing its data. */

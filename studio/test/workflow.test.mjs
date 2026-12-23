@@ -45,7 +45,8 @@ test('报销模板按角色提交、退回、重提与通过，状态不能直�
 	await api(action + 'approve', 401, undefined, 'POST');
 	await api(action + 'approve', 403, author, 'POST', { roleId: app.access.roles[1].id });
 	await api(action + 'approve', 409, reviewer, 'POST');
-	const submitted = await api(action + 'submit', 200, author, 'POST', { amount: 0, status: '已通过' });
+	await api(action + 'submit', 400, author, 'POST', { amount: 0, status: '已通过' });
+	const submitted = await api(action + 'submit', 200, author, 'POST');
 	assert.deepEqual(submitted, { ...created, status: '待审批' });
 	await api(action + 'submit', 409, author, 'POST');
 	await api(path, 409, author, 'PATCH', { amount: 200 });
@@ -126,7 +127,7 @@ test('自定义校验和历史写入失败时，流程状态及留痕共同回�
 	const table = app.tables[0];
 	const step = authorizeWorkflow(session, table, 'submit');
 	database.exec("CREATE TRIGGER rejectHistory BEFORE INSERT ON _wiggly_history BEGIN SELECT RAISE(ABORT, '记录失败'); END");
-	assert.throws(() => transition(database, table, 1, step, session, () => undefined), /记录失败/);
+	assert.throws(() => transition(database, app, table, 1, step, session, () => undefined), /记录失败/);
 	assert.equal((await api(path, 200, author)).status, '草稿');
 	assert.deepEqual(await api(log, 200, author), []);
 });

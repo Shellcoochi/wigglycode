@@ -126,7 +126,7 @@ export function authorizeWorkflow(session, table, transitionId) {
 
 /** Project field metadata together with lifecycle bindings so clients cannot infer hidden columns. */
 function visibleTable(table, grant, session) {
-	const { workflow, activeFieldId, catalog, ...result } = table;
+	const { workflow, activeFieldId, catalog, form, ...result } = table;
 	result.fields = table.fields.filter(field => readable(grant, field.id));
 	if (activeFieldId && readable(grant, activeFieldId)) { result.activeFieldId = activeFieldId; }
 	if (catalog && Object.values(catalog).every(id => readable(grant, id)) && (!activeFieldId || result.activeFieldId)) {
@@ -134,7 +134,8 @@ function visibleTable(table, grant, session) {
 	}
 	if (workflow && readable(grant, workflow.fieldId)) {
 		const transitions = workflow.transitions.filter(step => session.member && step.roleId === session.roleId);
-		result.workflow = { ...workflow, transitions };
+		const { nodeOnly, ...definition } = workflow;
+		result.workflow = { ...definition, transitions, ...(nodeOnly && { nodeOnly: nodeOnly.filter(id => readable(grant, id)) }) };
 	}
 	return result;
 }
@@ -183,9 +184,33 @@ function projection(application, session) {
 		const model = visibleTable(table, grant, session);
 		const fields = new Set(model.fields.map(field => field.id));
 		const writable = new Set();
-		if (grant.actions.includes('create') || grant.actions.includes('update')) {
+		const editing = grant.actions.includes('create') || grant.actions.includes('update');
+		const derived = new Set();
+		const targets = new Set(table.form?.lookups.flatMap(rule => rule.assign.map(pair => pair.target)));
+		if (table.form) {
+			// Publish only the rules used by this role. A read-only detail never needs
+			// the match key, source table name or administrative success message.
+			const allowed = grant.writeFields ?? grant.readFields;
+			const lookups = table.form.lookups.filter(rule => {
+				const inputs = [rule.field, ...rule.checks.map(check => check.field)];
+				const relevant = grant.actions.includes('create') || grant.actions.includes('update') &&
+					inputs.some(id => !allowed || allowed.includes(id)) ||
+					model.workflow?.transitions.some(step => step.from === model.workflow.initial || step.fields?.some(id => inputs.includes(id)));
+				const source = session.grants.find(item => item.pageId === 'table:' + rule.tableId && item.actions.includes('view'));
+				return relevant && source && inputs.every(id => fields.has(id)) && rule.assign.every(pair => fields.has(pair.target)) &&
+					readable(source, rule.match) && [...rule.assign, ...rule.checks].every(pair => readable(source, pair.source));
+			});
+			if (editing || lookups.length) {
+				model.form = { lookups, ...(editing && table.form.success && { success: table.form.success }) };
+			}
+			for (const rule of lookups) {
+				for (const mapping of rule.assign) { derived.add(mapping.target); }
+			}
+		}
+		if (editing) {
 			for (const id of fields) {
-				if (id !== table.activeFieldId && id !== table.workflow?.fieldId && (!grant.writeFields || grant.writeFields.includes(id))) {
+				if (id !== table.activeFieldId && id !== table.workflow?.fieldId && !table.workflow?.nodeOnly?.includes(id) &&
+					(targets.has(id) ? derived.has(id) : !grant.writeFields || grant.writeFields.includes(id))) {
 					writable.add(id);
 				}
 			}

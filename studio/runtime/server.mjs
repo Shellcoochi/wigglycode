@@ -8,7 +8,7 @@ import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { backup, DatabaseSync } from 'node:sqlite';
 import { authenticate, authorize, authorizeStore, authorizeWorkflow, issueMember, revokeMember, visibleForms, visibleSchema } from './access.mjs';
-import { count, detail, favorites, history, list, migrate, migrationPlan, orders, placeOrder, RequestError, schemaSql, setFavorite, transition, write } from './database.mjs';
+import { actions, count, detail, favorites, history, list, migrate, migrationPlan, orders, placeOrder, RequestError, schemaSql, setFavorite, transition, write } from './database.mjs';
 
 const root = import.meta.dirname;
 const directory = process.env.DATA_DIR ?? join(root, 'data');
@@ -16,13 +16,14 @@ const filename = join(directory, 'app.sqlite');
 const assetTypes = new Map([
 	['/index.html', 'text/html'], ['/app.js', 'text/javascript'], ['/app.css', 'text/css']
 ]);
-const recordPath = /^\/api\/(?<tableId>[^/]+)(?:\/(?<query>count|export)|\/(?<store>orders|favorites)|\/(?<recordId>[1-9]\d*)(?:\/(?<action>disable|history|transitions\/(?<transitionId>[a-zA-Z0-9_-]+)))?)?$/;
+const recordPath = /^\/api\/(?<tableId>[^/]+)(?:\/(?<query>count|export)|\/(?<store>orders|favorites)|\/(?<recordId>[1-9]\d*)(?:\/(?<action>disable|history|actions|transitions\/(?<transitionId>[a-zA-Z0-9_-]+)))?)?$/;
 
 function send(response, status, data) {
 	response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' }).end(JSON.stringify(data));
 }
 
-async function readRecord(request) {
+async function readRecord(request, optional = false) {
+	if (optional && !request.headers['content-type'] && !request.headers['transfer-encoding'] && !Number(request.headers['content-length'])) { return {}; }
 	if (request.headers['content-type']?.split(';')[0].trim() !== 'application/json') {
 		throw new RequestError(415, '请提交 JSON 数据');
 	}
@@ -35,6 +36,7 @@ async function readRecord(request) {
 		}
 		chunks.push(chunk);
 	}
+	if (optional && !size) { return {}; }
 	let value;
 	try {
 		value = JSON.parse(Buffer.concat(chunks).toString('utf8'));
@@ -108,6 +110,10 @@ async function route(request, response, { application, database, validate, versi
 		return send(response, 200, id ? detail(database, table, id, session, fields) : list(database, table, searchParams, session, fields));
 	}
 	if (match.query) { throw new RequestError(405, '此接口不支持该操作'); }
+	if (method === 'GET' && match.action === 'actions' && table.workflow) {
+		authorizeWorkflow(session, table);
+		return send(response, 200, actions(database, table, id, session));
+	}
 	if (method === 'GET' && match.action === 'history' && table.workflow) {
 		authorizeWorkflow(session, table);
 		return send(response, 200, history(database, table, id, session));
@@ -139,7 +145,12 @@ async function route(request, response, { application, database, validate, versi
 	}
 	if (method === 'POST' && match.transitionId && table.workflow) {
 		const step = authorizeWorkflow(session, table, match.transitionId);
-		return send(response, 200, transition(database, table, id, step, session, validate));
+		const data = await readRecord(request, true);
+		if (Object.keys(data).some(key => key !== 'fields') || ('fields' in data &&
+			(!data.fields || typeof data.fields !== 'object' || Array.isArray(data.fields)))) {
+			throw new RequestError(400, '流转操作仅接收 fields 字段对象');
+		}
+		return send(response, 200, transition(database, application, table, id, step, session, validate, data.fields));
 	}
 	throw new RequestError(405, '此接口不支持该操作');
 }
