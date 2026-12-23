@@ -433,9 +433,8 @@ export function ApplicationView({ app, forms, preview, navigation, records: supp
 
 	if (site) {
 		return <div className="site" ref={frame} style={{ '--site-accent': site.accent } as CSSProperties}>
-			{content?.meta.header !== 'hidden' && <header className="site-header" style={{
-				backgroundColor: site.header?.background, color: site.header?.foreground,
-				position: site.header?.sticky ? 'sticky' : undefined
+			{content?.meta.header !== 'hidden' && <header className="site-header" data-sticky={site.header?.sticky} style={{
+				backgroundColor: site.header?.background, color: site.header?.foreground
 			}}>
 				<div className="site-section">
 					<button className="site-brand" onClick={() => selectPage(home)}>

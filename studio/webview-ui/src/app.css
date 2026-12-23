@@ -308,6 +308,9 @@ dt { color: #67757e; }
 /* A list dragged into a section already inherits the page margins. */
 .site-section .site-section[data-collection] { padding-inline: 0; }
 .site-header { top: 0; z-index: 2; background-color: white; border-bottom: 1px solid color-mix(in srgb, var(--site-accent) 14%, white); }
+.site-header[data-sticky="true"] { position: sticky; }
+/* A multiline navigation bar and a sticky cart would overlap at the top of the viewport. */
+.site-header[data-sticky="true"] ~ .site-content .shop-cart { position: static; max-height: none; }
 .site-header > .site-section {
 	display: flex;
 	align-items: center;
@@ -361,7 +364,9 @@ dt { color: #67757e; }
 }
 .site > main { flex: 1; }
 .site-content { width: 100%; max-width: none; padding: 0; margin: 0; }
-.site-content [data-renderer-id] { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+.site-content [data-renderer-id] { min-width: 0; overflow-wrap: anywhere; }
+/* Section content stays aligned with header and footer on wide screens. */
+.site-content [data-renderer-id]:not(.site-section) { max-width: 100%; }
 .site-content button[data-renderer-id] { white-space: normal; height: auto; }
 .site-card-item { position: relative; }
 .site-content .site-image { width: 100%; }
