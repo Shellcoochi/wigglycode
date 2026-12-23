@@ -12,8 +12,8 @@ import { dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import { z } from 'zod';
-import { assertRelease, type DeploymentStatus, type ExpectedRelease } from './deploymentStatus';
-import { buildEnvironment } from './generation';
+import { assertRelease, fileDigest, historyLimit, releaseHistory, type DeploymentStatus, type ExpectedRelease, type ReleaseChange } from './deploymentStatus';
+import { buildEnvironment, businessFile, customFile, hash } from './generation';
 import { identifier, parseValue } from './pageModel';
 
 const execute = promisify(execFile);
@@ -23,12 +23,13 @@ const status = z.object({ url: z.string(), port: deploymentPort, version: z.stri
 const instance = status.extend({ pid: z.number().int().positive() });
 const migration = z.object({ sql: z.array(z.string()), blocked: z.array(z.string()) });
 const deployment = z.object({
-	projectId: identifier, port: deploymentPort, active: z.string().uuid().optional(), previous: z.string().uuid().optional()
+	projectId: identifier, port: deploymentPort, active: z.string().uuid().optional(), previous: z.string().uuid().optional(),
+	activeDigest: fileDigest.optional(), previousDigest: fileDigest.optional(), history: releaseHistory.optional()
 }).strict();
 const manifest = '.wiggly-deploy.json';
 const control = '.wiggly-service.json';
 const identityFiles = ['project-id.txt', 'version.txt'];
-const customModules = ['custom/validate.mjs', 'custom/business.mts'];
+const customModules = [customFile, businessFile];
 /** Local copies, SSH uploads and release comparisons must cover the same application files. */
 export const deploymentFiles = [
 	...identityFiles, 'application.json', 'server.mjs', 'database.mjs', 'access.mjs', 'publication.mjs', 'sync.mjs',
@@ -81,13 +82,21 @@ async function checkPackage(source: string, required = deploymentFiles): Promise
 	return parseValue(identifier, await readText(source, 'project-id.txt'));
 }
 
-/** Manual edits do not update version.txt. Compare every deployed file, excluding logs and application data. */
-async function samePackage(source: string, active: string): Promise<boolean> {
+/** Match remote.py's ordered file hashes. Exclude mutable logs and the SQLite database. */
+async function fingerprint(directory: string, expected?: string) {
+	const checksums: Record<string, string> = {};
 	for (const name of deploymentFiles) {
-		const [left, right] = await Promise.all([readFile(join(source, name)), readFile(join(active, name))]);
-		if (!left.equals(right)) { return false; }
+		checksums[name] = hash(await readFile(join(directory, name)));
 	}
-	return true;
+	const digest = hash(JSON.stringify(Object.keys(checksums).sort().map(name => [name, checksums[name]])));
+	if (expected && expected !== digest) { throw new Error('运行文件或手写模块已被修改，请核对发布副本 · ' + directory); }
+	return { digest, modules: { validation: checksums[customFile], business: checksums[businessFile] } };
+}
+
+/** Snapshot an already validated package. Keep file integrity independent from database identity. */
+async function releaseSnapshot(directory: string, id: string, expected?: string): Promise<ReleaseChange['to']> {
+	const version = parseValue(status.shape.version, await readText(directory, 'version.txt'));
+	return { id, version, ...await fingerprint(directory, expected) };
 }
 
 /** Probe the socket only when no running release owns it. */
@@ -179,6 +188,19 @@ async function saveState(target: Target, state: State): Promise<void> {
 	const pending = path + '.' + randomUUID();
 	await writeFile(pending, JSON.stringify(state, undefined, 2) + '\n', { flag: 'wx', mode: 0o600 });
 	await rename(pending, path);
+}
+
+/** Commit pointers, integrity stamps and the journal entry in one replacement of the manifest. */
+async function recordSwitch(target: Target, state: State, change: Omit<ReleaseChange, 'id' | 'time'>): Promise<void> {
+	const entry = { ...change, id: randomUUID(), time: new Date().toISOString() };
+	const next = { ...state, history: [entry, ...(state.history ?? [])].slice(0, historyLimit) };
+	if (change.result === 'success') {
+		next.active = change.to.id;
+		next.activeDigest = change.to.digest;
+		next.previous = change.from?.id;
+		next.previousDigest = change.from?.digest;
+	}
+	await saveState(target, next);
 }
 
 /** Stopping needs proof of ownership, even when deployment assets or the database are damaged. */
@@ -424,14 +446,16 @@ export class Delivery {
 	/** Read deployment metadata without reserving a port, creating files, or evaluating any application code. */
 	async inspectDeployment(target: Target): Promise<DeploymentStatus> {
 		const state = await readState(target);
-		if (!state?.active) { return { state: 'unpublished' }; }
+		const history = state?.history ? { history: state.history } : {};
+		if (!state?.active) { return { state: 'unpublished', ...history }; }
 		const active = await releaseInfo(target, state.projectId, state.active);
-		const result: DeploymentStatus = { state: 'stopped', active };
+		const result: DeploymentStatus = { state: 'stopped', active, ...history };
 		const issues: string[] = [];
 		if (state.previous) {
 			try {
 				result.previous = await releaseInfo(target, state.projectId, state.previous);
-				await releasePath(target, state.projectId, state.previous);
+				const previous = await releasePath(target, state.projectId, state.previous);
+				result.previous.modules = (await fingerprint(previous, state.previousDigest)).modules;
 			} catch (error) {
 				result.previous ??= missingRelease(target, state.previous);
 				result.previous.unavailable = true;
@@ -440,6 +464,7 @@ export class Delivery {
 		}
 		try {
 			const directory = await releasePath(target, state.projectId, state.active);
+			result.active!.modules = (await fingerprint(directory, state.activeDigest)).modules;
 			const service = await readInstance(directory, target.port);
 			if (await healthyInstance(service)) {
 				result.state = 'running';
@@ -461,6 +486,7 @@ export class Delivery {
 				throw new Error('目标尚无已发布版本');
 			}
 			const directory = await releasePath(target, state.projectId, state.active);
+			await fingerprint(directory, state.activeDigest);
 			const instance = await readInstance(directory, target.port);
 			const running = await healthyInstance(instance);
 			if (running) {
@@ -495,6 +521,7 @@ export class Delivery {
 		await mkdir(directory, { recursive: true, mode: 0o700 });
 		await access(directory, constants.W_OK);
 		const active = state?.active ? await releasePath(target, projectId, state.active) : undefined;
+		const deployed = active && state ? await fingerprint(active, state.activeDigest) : undefined;
 		const data = join(active ?? directory, 'data');
 		if (active) {
 			await access(data, constants.R_OK | constants.W_OK);
@@ -504,7 +531,7 @@ export class Delivery {
 			await checkPort(target.port);
 		}
 		this.log(`部署目标 · ${directory} · 端口 ${target.port}`);
-		return { data, active, running };
+		return { data, deployed, running };
 	}
 
 	async preflight(source: string, target: Target): Promise<Plan> {
@@ -514,8 +541,9 @@ export class Delivery {
 
 	async deploy(source: string, target: Target, expected?: ExpectedRelease): Promise<Running> {
 		return await withTarget(target, expected, async state => {
-			const { data, active, running } = await this.prepare(source, target, state);
-			if (active && running && await samePackage(source, active)) {
+			const { data, deployed, running } = await this.prepare(source, target, state);
+			const candidate = await fingerprint(source);
+			if (running && candidate.digest === deployed?.digest) {
 				this.log('部署文件未变化，沿用当前服务 · ' + running.url);
 				return { ...running, reused: true };
 			}
@@ -542,7 +570,7 @@ export class Delivery {
 			}
 			this.log('正在构建发布版本 · ' + directory);
 			await this.command(directory, join(directory, 'data'), ['build.mjs']);
-			return await this.activate(target, state, id, false);
+			return await this.activate(target, state, id, false, candidate.digest);
 		});
 	}
 
@@ -553,47 +581,66 @@ export class Delivery {
 				throw new Error('尚无可恢复的历史版本');
 			}
 			const previous = await releasePath(target, state.projectId, state.previous);
+			const snapshot = await fingerprint(previous, state.previousDigest);
 			const changes = await this.plan(previous, join(previous, 'data'));
 			if (changes.blocked.length || changes.sql.length) {
 				throw new Error('历史版本与其数据库结构不匹配，已取消恢复');
 			}
-			return await this.activate(target, state, state.previous, true);
+			return await this.activate(target, state, state.previous, true, snapshot.digest);
 		});
 	}
 
 	/** Each release owns its database. The previous snapshot stays untouched on migration failure. */
-	private async activate(target: Target, state: State, id: string, rollback: boolean): Promise<Running> {
-		const old = state.active && await releasePath(target, state.projectId, state.active);
+	private async activate(target: Target, state: State, id: string, rollback: boolean, digest: string): Promise<Running> {
+		const old = state.active ? await releasePath(target, state.projectId, state.active) : undefined;
 		const next = join(target.directory, 'releases', id);
 		const data = join(next, 'data');
-		const wasRunning = old && await stopRelease(old, target.port);
+		const from = old ? await releaseSnapshot(old, state.active!, state.activeDigest) : undefined;
+		const to = await releaseSnapshot(next, id, digest);
+		const action = rollback ? 'rollback' : 'deploy';
+		let failure: ReleaseChange['failure'] = 'stop';
+		let wasRunning = false;
 		let started = false;
 		try {
+			if (old) { wasRunning = await stopRelease(old, target.port); }
 			if (rollback) {
 				this.log('正在恢复历史应用和对应数据库 · ' + next);
 			} else {
+				failure = 'migration';
 				const args = old ? ['--upgrade-from', join(old, 'data', 'app.sqlite')] : ['--migrate'];
 				this.log('正在迁移独立部署数据库 · ' + data);
 				await this.command(next, data, ['server.mjs', ...args]);
 			}
+			failure = 'start';
 			const running = await this.start(next, data, target.port);
 			started = true;
-			await saveState(target, { ...state, previous: state.active, active: id });
+			failure = 'commit';
+			await recordSwitch(target, state, { from, to, action, result: 'success' });
 			return running;
 		} catch (error) {
 			this.log('发布失败 · ' + error.message);
+			let result: ReleaseChange['result'] = 'failed';
+			let problem = error;
 			try {
 				if (started) {
 					await stopRelease(next, target.port);
 				}
 				if (wasRunning && old) {
+					await fingerprint(old, from!.digest);
 					await this.start(old, join(old, 'data'), target.port);
+					result = 'recovered';
 					this.log('已恢复原应用和原数据库 · ' + old);
 				}
 			} catch (recovery) {
-				throw new Error(`${error.message}\n恢复失败 · ${recovery.message}`);
+				result = 'recoveryFailed';
+				problem = new Error(`${error.message}\n恢复失败 · ${recovery.message}`);
 			}
-			throw error;
+			try {
+				await recordSwitch(target, state, { from, to, action, result, failure });
+			} catch (journal) {
+				throw new Error(`${problem.message}\n恢复记录写入失败 · ${journal.message}`);
+			}
+			throw problem;
 		}
 	}
 

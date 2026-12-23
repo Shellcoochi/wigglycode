@@ -119,7 +119,7 @@ export class RemoteDelivery {
 		const { alias, projectId, port } = target;
 		const files = 'source' in command ? await bundle(command.source, runtime, projectId) : undefined;
 		const expected = 'expected' in command ? command.expected : undefined;
-		const data = Buffer.from(JSON.stringify({ action: command.action, projectId, port, expected, files })).toString('base64');
+		const data = Buffer.from(JSON.stringify({ action: command.action, projectId, port, expected, files, deploymentFiles })).toString('base64');
 		const script = await readFile(join(runtime, 'remote.py'), 'utf8');
 		this.log(`SSH · ${alias} · ~/.wiggly/${projectId} · ${port}`);
 		return await transmit(alias, script + `\nmain(json.loads(base64.b64decode('${data}')))\n`, this.log);

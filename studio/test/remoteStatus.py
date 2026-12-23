@@ -92,7 +92,47 @@ class RemoteStatus(unittest.TestCase):
         self.fail("unexpected compose operation: " + str(args))
 
     def call(self, action, **options):
-        return remote.deliver(self.root, dict(self.request, action=action, **options))
+        return remote.deliver(self.root, dict(self.request, action=action, deploymentFiles=list(self.files), **options))
+
+    def test_rollback_journal_binds_volume_and_code(self):
+        self.publish_fixture()
+        self.running = True
+        self.call("rollback", expected=self.ids)
+        first = self.call("inspect")
+        change = first["history"][0]
+        self.assertEqual(change["action"], "rollback")
+        self.assertEqual(change["result"], "success")
+        self.assertEqual(change["from"]["id"], self.ids["active"])
+        self.assertEqual(change["to"]["id"], self.ids["previous"])
+        self.assertEqual(first["active"]["modules"], change["to"]["modules"])
+        expected = dict(active=self.ids["previous"], previous=self.ids["active"], change=change["id"])
+        self.call("rollback", expected=expected)
+        with self.assertRaisesRegex(ValueError, "部署版本已变化"):
+            self.call("rollback", expected=self.ids)
+        old = self.root / self.ids["previous"] / "custom/business.mts"
+        old.write_text("changed")
+        self.assertTrue(self.call("inspect")["previous"]["unavailable"])
+        with self.assertRaisesRegex(ValueError, "手写模块"):
+            self.call("rollback")
+        self.assertTrue(self.running)
+        self.assertEqual(len(self.call("inspect")["history"]), 2)
+
+    def test_recovery_records_outcome_without_sensitive_output(self):
+        self.publish_fixture()
+        self.running = True
+        with patch.object(remote.Release, "start", side_effect=[RuntimeError("private message"), {}]):
+            with self.assertRaisesRegex(RuntimeError, "private message"):
+                self.call("rollback")
+        state = json.loads(self.manifest.read_text())
+        self.assertEqual(state["active"], self.ids["active"])
+        self.assertEqual(state["history"][0]["failure"], "start")
+        self.assertEqual(state["history"][0]["result"], "recovered")
+        self.assertNotIn("private message", self.manifest.read_text())
+        self.running = True
+        with patch.object(remote.Release, "start", side_effect=RuntimeError("private message")):
+            with self.assertRaisesRegex(RuntimeError, "原版本恢复失败"):
+                self.call("rollback")
+        self.assertEqual(self.call("inspect")["history"][0]["result"], "recoveryFailed")
 
     def test_upgrade_reads_previous_snapshot_only(self):
         previous = remote.Release(self.root, 4040, self.ids["previous"])

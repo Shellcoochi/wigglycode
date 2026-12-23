@@ -12,6 +12,7 @@ import { test } from 'node:test';
 import { customerApp, emptyApp } from '../out/application.js';
 import { snapshot } from '../out/applicationProject.js';
 import { Delivery } from '../out/delivery.js';
+import { hash } from '../out/generation.js';
 import { Publish } from '../out/publish.js';
 import { portalTemplate } from '../out/site.js';
 import { writeStarter } from '../out/start.js';
@@ -115,7 +116,8 @@ test('首次发布禁止经上层符号链接在工程中创建部署目录', as
 
 test('部署预检呈现迁移阻断，确认发布前复核文档，确认后沿用同一份已检查的文件', async t => {
 	const { root, target, runtime, build, latest, options } = await fixture(t);
-	const active = { id: randomUUID(), version: 'v1', data: '原数据库' };
+	const modules = { validation: hash(readFileSync(join(options.assets, 'runtime/validate.mjs'))), business: hash('旧扩展') };
+	const active = { id: randomUUID(), version: 'v1', data: '原数据库', modules };
 	const previous = { id: randomUUID(), version: 'v1', data: '历史库' };
 	runtime.inspectDeployment = async () => ({ state: 'running', active, previous });
 	let stage;
@@ -130,6 +132,8 @@ test('部署预检呈现迁移阻断，确认发布前复核文档，确认后�
 	assert.equal(report.operation, 'preflight');
 	assert.equal(report.kind, 'error');
 	assert.match(report.details, /原数据库[\s\S]+不能自动删除字段/);
+	assert.match(report.details, /业务函数将恢复为内置模板/);
+	assert.doesNotMatch(report.details, /校验模块将恢复|旧扩展/);
 	assert.equal(existsSync(stage), false);
 	await build('deploy');
 	assert.equal(latest().kind, 'error');
@@ -139,6 +143,7 @@ test('部署预检呈现迁移阻断，确认发布前复核文档，确认后�
 	options.confirm = async (_, button, detail) => {
 		assert.equal(button, '发布');
 		assert.match(detail, /ALTER TABLE/);
+		assert.match(detail, /业务函数将恢复为内置模板/);
 		writeFileSync(file, before + '\n');
 	};
 	await assert.rejects(build('deploy'), /设计已变更/);

@@ -47,4 +47,12 @@ test('部署面板按服务状态提供操作，隐藏损坏快照的回滚按�
 	assert.match(problem, /健康检查失败[\s\S]*历史版本不可用[\s\S]*停止部署服务/);
 	assert.doesNotMatch(problem, /回滚版本|恢复运行|<script>/);
 	assert.match(problem, /部署预检报告[\s\S]*需要手工迁移[\s\S]*无效字段/);
+	const history = [{
+		id: 'switch', time: '2026-12-23T01:23:00Z', action: 'deploy', failure: 'migration', result: 'recovered',
+		from: { ...active, modules: { validation: 'v', business: 'b' } },
+		to: { ...previous, modules: { validation: 'v', business: 'n' } }
+	}];
+	const records = render({ ...target, status: { ...current.status, history } });
+	assert.match(records, /发布与恢复记录[\s\S]*迁移数据失败[\s\S]*已自动恢复原服务[\s\S]*涉及变更 · 业务函数/);
+	assert.doesNotMatch(records, /涉及变更 · 校验模块/);
 });

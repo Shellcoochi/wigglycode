@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { Delivery } from '../out/delivery.js';
+import { hash } from '../out/generation.js';
 
 const read = file => readFileSync(file, 'utf8');
 const files = [
@@ -78,7 +79,8 @@ test('读取未发布、已停止和运行中的目标只检查元数据与已�
 	assert.deepEqual(await delivery.inspectDeployment(target), { state: 'unpublished' });
 	assert.equal(existsSync(target.directory), false);
 	publish();
-	const info = (directory, id, version) => ({ id, version, data: join(directory, 'data', 'app.sqlite'), log: join(directory, 'server.log') });
+	const modules = { validation: hash('custom/validate.mjs'), business: hash('custom/business.mts') };
+	const info = (directory, id, version) => ({ id, version, modules, data: join(directory, 'data', 'app.sqlite'), log: join(directory, 'server.log') });
 	const details = { active: info(active, expected.active, 'b100'), previous: info(previous, expected.previous, 'a100') };
 	assert.deepEqual(await delivery.inspectDeployment(target), { state: 'stopped', ...details });
 	assert.equal(health.mock.callCount(), 0);

@@ -4,6 +4,7 @@
 """One SSH invocation owns one locked change to a single Linux Compose target."""
 
 import base64
+from datetime import datetime, timezone
 import fcntl
 import hashlib
 import http.client
@@ -94,6 +95,21 @@ class Release:
             if not path.is_file() or path.read_bytes() != contents.encode("utf8"):
                 return False
         return True
+
+    def snapshot(self, names, expected=None):
+        """Use the same immutable bundle as the desktop client, excluding logs and database files."""
+        checksums = {}
+        for name in names:
+            path = self.source_path(name)
+            if not path.is_file() or path.stat().st_nlink != 1:
+                raise ValueError("缺少应用文件 · " + name)
+            checksums[name] = hashlib.sha256(path.read_bytes()).hexdigest()
+        encoded = json.dumps(sorted(checksums.items()), separators=(",", ":")).encode()
+        digest = hashlib.sha256(encoded).hexdigest()
+        if expected is not None and digest != expected:
+            raise ValueError("运行文件或手写模块已被修改，请核对发布副本 · " + str(self.directory))
+        modules = dict(validation=checksums["custom/validate.mjs"], business=checksums["custom/business.mts"])
+        return dict(id=self.directory.name, version=self.version, digest=digest, modules=modules)
 
     def details(self):
         """Retain the manifest ID for confirmation even if a release directory has gone missing."""
@@ -202,11 +218,11 @@ class Release:
             raise
 
 
-def inspect_deployment(root, port, state):
+def inspect_deployment(root, port, state, names):
     """Inspect ownership, volumes, process state and HTTP health without running a helper container."""
+    result = {"history": state["history"]} if "history" in state else {}
     if not state.get("active"):
-        return dict(state="unpublished")
-    result = {}
+        return dict(result, state="unpublished")
     issues = []
     for key, label in [("active", "当前版本"), ("previous", "上一版本")]:
         if not state.get(key):
@@ -214,6 +230,7 @@ def inspect_deployment(root, port, state):
         release = Release(root, port, state[key])
         try:
             release.check()
+            snapshot = release.snapshot(names, state.get(key + "Digest"))
             release.check_volume()
             if key == "active":
                 if release.running():
@@ -227,7 +244,7 @@ def inspect_deployment(root, port, state):
                 result["state"] = "unhealthy"
             issues.append(f"{label} · {error}")
         else:
-            result[key] = release.details()
+            result[key] = dict(release.details(), modules=snapshot["modules"])
     if issues:
         result["issue"] = "\n".join(issues)
     return result
@@ -240,34 +257,70 @@ def save(path, state):
     pending.replace(path)
 
 
-def activate(path, state, current, candidate, running, rollback):
+def record_switch(path, state, before, after, rollback, result, failure=None):
+    """A single manifest replacement records the outcome and switches both release pointers."""
+    entry = dict(id=uuid.uuid4().hex, time=datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z"),
+                 action="rollback" if rollback else "deploy", to=after, result=result)
+    if before:
+        entry["from"] = before
+    if failure:
+        entry["failure"] = failure
+    changed = dict(state, history=[entry, *state.get("history", [])][:50])
+    if result == "success":
+        changed.update(active=after["id"], activeDigest=after["digest"])
+        if before:
+            changed.update(previous=before["id"], previousDigest=before["digest"])
+    save(path, changed)
+
+
+def activate(path, state, current, candidate, running, rollback, names, digest):
     """Commit the new pointer last. Never migrate, truncate or delete a previous release's volume."""
-    if running:
-        current.stop()
+    before = current.snapshot(names, state.get("activeDigest")) if current else None
+    after = candidate.snapshot(names, digest)
+    stopped = False
     starting = False
+    phase = "stop"
     try:
+        if running:
+            current.stop()
+            stopped = True
         if not rollback:
+            phase = "migration"
             candidate.migrate(current)
+        phase = "start"
         starting = True
         result = candidate.start()
-        save(path, dict(state, active=candidate.directory.name, previous=state.get("active")))
+        phase = "commit"
+        record_switch(path, state, before, after, rollback, "success")
         return result
     except Exception as failure:
         log("版本切换失败 · " + str(failure))
+        outcome = "failed"
+        problem = failure
         try:
             if starting:
                 candidate.stop()
-            if running:
+            if stopped:
+                current.snapshot(names, before["digest"])
                 current.start()
+                outcome = "recovered"
                 log("已恢复原应用和原数据库 · " + current.version)
         except Exception as recovery:
-            raise RuntimeError(f"{failure}，原版本恢复失败 · {recovery}") from recovery
-        raise
+            outcome = "recoveryFailed"
+            problem = RuntimeError(f"{failure}，原版本恢复失败 · {recovery}")
+        try:
+            record_switch(path, state, before, after, rollback, outcome, phase)
+        except Exception as journal:
+            raise RuntimeError(f"{problem}，恢复记录写入失败 · {journal}") from journal
+        raise problem
 
 
 def check_expected(request, state):
     """Compare both release IDs: different snapshots can have identical build versions."""
-    if "expected" in request and request["expected"] != {k: state.get(k) for k in ("active", "previous")}:
+    current = {k: state.get(k) for k in ("active", "previous")}
+    if state.get("history"):
+        current["change"] = state["history"][0]["id"]
+    if "expected" in request and request["expected"] != current:
         raise ValueError("部署版本已变化，请刷新状态后重试")
 
 
@@ -288,8 +341,9 @@ def deliver(root, request):
         state = dict(projectId=root.name, port=port)
 
     check_expected(request, state)
+    names = request["deploymentFiles"]
     if action == "inspect":
-        return inspect_deployment(root, port, state)
+        return inspect_deployment(root, port, state, names)
     if action in ("resume", "stop") and not state.get("active"):
         raise ValueError("远端尚未发布")
 
@@ -303,6 +357,8 @@ def deliver(root, request):
     if action == "stop":
         current.stop()
         return dict(stopped=True)
+    if current:
+        current.snapshot(names, state.get("activeDigest"))
     running = current and current.running()
     if action == "resume" and not running:
         return current.resume()
@@ -321,8 +377,9 @@ def deliver(root, request):
             raise ValueError("尚无可恢复的历史版本")
         previous = Release(root, port, state["previous"])
         previous.check()
+        snapshot = previous.snapshot(names, state.get("previousDigest"))
         previous.check_snapshot()
-        return activate(path, state, current, previous, running, True)
+        return activate(path, state, current, previous, running, True, names, snapshot["digest"])
 
     if action == "deploy" and not path.exists():
         save(path, state)
@@ -331,6 +388,7 @@ def deliver(root, request):
     try:
         candidate.write(request["files"])
         prepared = True
+        snapshot = candidate.snapshot(names)
         log("正在构建独立版本 · " + candidate.version)
         candidate.compose("build", "app")
         plan = candidate.plan(current)
@@ -339,7 +397,7 @@ def deliver(root, request):
         if plan["blocked"]:
             raise ValueError("\n".join(plan["blocked"]))
         log("远端日志 · " + candidate.details()["log"])
-        return activate(path, state, current, candidate, running, False)
+        return activate(path, state, current, candidate, running, False, names, snapshot["digest"])
     finally:
         # Only throwaway preflight projects can be removed. They have never accepted writes.
         if action == "preflight":

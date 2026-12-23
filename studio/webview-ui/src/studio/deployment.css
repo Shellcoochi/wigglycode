@@ -30,3 +30,9 @@
 .studio .deployment-report summary code { margin-left: 8px; }
 .studio .deployment-report p { margin-top: 8px; }
 .studio .deployment-report pre { max-height: 16rem; overflow: auto; background: var(--surface); border-radius: 4px; padding: 8px 12px; }
+.studio .deployment-history ol { list-style: none; max-height: 22rem; overflow: auto; padding: 0; margin: 8px 0 0; }
+.studio .deployment-history li { border-top: 1px solid var(--line); padding: 10px 0; overflow-wrap: anywhere; }
+.studio .deployment-history .row { flex-wrap: wrap; margin-bottom: 4px; }
+.studio .deployment-history time { margin-left: auto; }
+.studio .deployment-history time, .studio .deployment-history p { font-size: 12px; color: var(--quiet); }
+.studio .deployment-history code { user-select: text; }

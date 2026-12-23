@@ -16,7 +16,7 @@ import { applyApplicationOperations, customerApp } from '../out/application.js';
 import { Delivery } from '../out/delivery.js';
 import { expectedRelease } from '../out/deploymentStatus.js';
 import { materialize } from '../out/forms.js';
-import { buildSource, customFile, exportSource, withBuiltSource } from '../out/generation.js';
+import { buildSource, businessFile, customFile, exportSource, hash, withBuiltSource } from '../out/generation.js';
 import { detail, list, write } from '../runtime/database.mjs';
 
 const extension = join(import.meta.dirname, '..');
@@ -104,10 +104,13 @@ test('升级带走 WAL 中已提交的记录，失败恢复原库，双向回滚
 		{ type: 'patchPage', tableId: 'customers', patch: { fields: [...app.pages[0].fields, 'source'], filters: ['source'] } }
 	]);
 	const updated = materialize(next, forms, app);
+	const business = read(join(active, businessFile)) + '\n// 业务扩展修改\n';
+	writeFileSync(join(temp.path, businessFile), business);
 	const exported = await exportSource(extension, process.execPath, temp.path, projectId, updated);
 	await withBuiltSource(extension, process.execPath, temp.path, projectId, updated, async candidate => {
 		assert.equal(candidate.version, exported.version);
 		assert.equal(candidate.files[customFile], hook);
+		assert.equal(candidate.files[businessFile], business);
 		assert.equal(JSON.parse(candidate.files['public/forms.json']).customers.components[0].children[0].id, nodes[0].id);
 		const plan = await delivery.preflight(candidate.directory, target);
 		assert.deepEqual(plan.blocked, []);
@@ -116,9 +119,18 @@ test('升级带走 WAL 中已提交的记录，失败恢复原库，双向回滚
 		const expected = expectedRelease(before);
 		start.mock.mockImplementationOnce(async () => { throw new Error('模拟启动失败'); });
 		await assert.rejects(delivery.deploy(candidate.directory, target, expected), /模拟启动失败/);
-		assert.deepEqual(await inspect(), before);
-		assert.equal((await delivery.deploy(candidate.directory, target, expected)).version, exported.version);
+		const recovered = await inspect();
+		assert.deepEqual(recovered.active, before.active);
+		assert.equal(recovered.history[0].failure, 'start');
+		assert.equal(recovered.history[0].result, 'recovered');
+		assert.doesNotMatch(read(manifest), /模拟启动失败|请填写正式编号|业务扩展修改/);
+		await assert.rejects(delivery.deploy(candidate.directory, target, expected), /部署版本已变化/);
+		assert.equal((await delivery.deploy(candidate.directory, target, expectedRelease(recovered))).version, exported.version);
 		const after = await inspect();
+		assert.equal(after.history[0].result, 'success');
+		assert.equal(after.history[0].to.modules.business, hash(business));
+		assert.equal(after.history[0].from.id, before.active.id);
+		assert.equal(after.history[0].to.id, after.active.id);
 		assert.deepEqual(after.previous, before.active);
 		assert.equal((await delivery.deploy(candidate.directory, target, expectedRelease(after))).reused, true);
 		assert.deepEqual(await inspect(), after);
@@ -129,12 +141,23 @@ test('升级带走 WAL 中已提交的记录，失败恢复原库，双向回滚
 		}
 		await delivery.rollback(target, expectedRelease(after));
 		const restored = await inspect();
+		assert.equal(restored.history[0].action, 'rollback');
+		assert.equal(restored.history[0].result, 'success');
 		assert.deepEqual(restored.active, before.active);
 		assert.deepEqual(restored.previous, after.active);
 		assert.deepEqual(list(original, app.tables[0], new URLSearchParams()), [saved]);
 		assert.deepEqual(await delivery.plan(active, data), { sql: [], blocked: [] });
 		await delivery.rollback(target, expectedRelease(restored));
-		assert.deepEqual(await inspect(), after);
+		const repeated = await inspect();
+		assert.deepEqual(repeated.active, after.active);
+		assert.deepEqual(repeated.previous, after.previous);
+		assert.deepEqual(repeated.history.map(change => change.action), ['rollback', 'rollback', 'deploy', 'deploy']);
+		await assert.rejects(delivery.rollback(target, expectedRelease(after)), /部署版本已变化/);
+		assert.equal(read(join(target.directory, 'releases', repeated.active.id, businessFile)), business);
+		writeFileSync(join(active, businessFile), 'export const rules = [];');
+		assert.equal((await inspect()).previous.unavailable, true);
+		await assert.rejects(delivery.rollback(target, expectedRelease(repeated)), /手写模块已被修改/);
+		assert.equal((await inspect()).state, 'running');
 		using reopened = new DatabaseSync(after.active.data, { readOnly: true });
 		assert.deepEqual(list(reopened, next.tables[0], new URLSearchParams('source=展会')).map(row => row.code), ['C2']);
 	});

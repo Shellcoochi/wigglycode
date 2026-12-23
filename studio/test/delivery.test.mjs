@@ -151,7 +151,8 @@ test('部署进程与宿主独立，支持增量升级、失败恢复和含数�
 		update(app, 'a200', 'throw new Error("模拟启动失败")');
 		assert.match((await delivery.preflight(root, target)).sql[0], /ALTER TABLE.*source/);
 		await assert.rejects(delivery.deploy(root, target), /启动失败/);
-		assert.deepEqual(state(target), first);
+		assert.deepEqual(state(target), { ...first, history: state(target).history });
+		assert.equal(state(target).history[0].result, 'recovered');
 		assert.ok(lines.some(line => line.includes('已恢复原应用和原数据库')));
 		const [prior] = await customers(url);
 		assert.equal(prior.code, 'C001');

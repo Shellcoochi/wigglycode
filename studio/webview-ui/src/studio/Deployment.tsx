@@ -3,8 +3,9 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import type { DeploymentStatus, DeploymentView } from '../../../src/deploymentStatus';
+import { moduleChanges, type DeploymentStatus, type DeploymentView, type ReleaseChange } from '../../../src/deploymentStatus';
 import { ActionButton, Icon, type Editor, type Status } from './controls';
+import { dateFormat } from './RecordFields';
 import './deployment.css';
 
 const states: Record<DeploymentStatus['state'], string> = {
@@ -12,6 +13,31 @@ const states: Record<DeploymentStatus['state'], string> = {
 };
 
 type Release = NonNullable<DeploymentStatus['active']>;
+
+const outcomes = { success: '成功', failed: '切换失败', recovered: '已自动恢复原服务', recoveryFailed: '原服务恢复失败' };
+const failures = { stop: '停止服务', migration: '迁移数据', start: '启动服务', commit: '写入发布记录' };
+
+/** Each entry identifies both code/database pairs, even if the two builds have the same version. */
+function History({ changes }: { changes: ReleaseChange[] }) {
+	return <details className="deployment-history">
+		<summary>发布与恢复记录 · 最近 {changes.length} 次</summary>
+		<ol>{changes.map(({ id, time, action, from, to, failure, result }) => {
+			const changed = from && moduleChanges(from.modules, to.modules);
+			return <li key={id}>
+				<div className="row">
+					<strong>{action === 'rollback' ? '回滚' : from ? '升级' : '首次发布'}</strong>
+					<span className={result === 'failed' || result === 'recoveryFailed' ? 'error' : undefined}>
+						{failure && failures[failure] + '失败 · '}{outcomes[result]}
+					</span>
+					<time dateTime={time} title={time}>{dateFormat.format(new Date(time))}</time>
+				</div>
+				{from && <p>原版本 <code>{from.version} · {from.id}</code></p>}
+				<p>目标版本 <code>{to.version} · {to.id}</code></p>
+				{changed && <small>{changed.length ? '涉及变更 · ' + changed.join('、') : '手写代码一致'}</small>}
+			</li>;
+		})}</ol>
+	</details>;
+}
 
 /** Identical builds can point at distinct database snapshots. Include both release identities. */
 function ReleaseInfo({ release, title }: { release: Release; title: string }) {
@@ -44,6 +70,7 @@ function Destination({ view, send }: Pick<Editor, 'send'> & { view: DeploymentVi
 			{status.previous && <ReleaseInfo title={status.previous.unavailable ? '历史版本不可用' : '可回滚版本'} release={status.previous} />}
 		</div>}
 		{status?.active && !status.previous && <small>暂无可回滚版本。</small>}
+		{!!status?.history?.length && <History changes={status.history} />}
 	</>;
 }
 

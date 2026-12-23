@@ -8,9 +8,9 @@ import { mkdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promis
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { z } from 'zod';
 import { deploymentPort, type Delivery, type Running } from './delivery';
-import { expectedRelease, type DeploymentStatus, type DeploymentView } from './deploymentStatus';
+import { expectedRelease, moduleChanges, type DeploymentStatus, type DeploymentView } from './deploymentStatus';
 import type { Design } from './forms';
-import { exportSource, generate, withBuiltSource, type Source } from './generation';
+import { exportSource, generate, hash, projectModules, withBuiltSource, type Source } from './generation';
 import { identifier, parseValue } from './pageModel';
 import { RemoteDelivery, sshAlias } from './remoteDelivery';
 
@@ -46,6 +46,23 @@ function destinationName(target: Destination): string {
 
 function location(target: Destination): string {
 	return destinationName(target) + ' · 端口 ' + target.port;
+}
+
+/** Warn explicitly if a missing project hook would replace deployed logic with the bundled default. */
+async function reviewModules(assets: string, source: Source, { active }: DeploymentStatus): Promise<string> {
+	if (!active?.modules) { return ''; }
+	const changes: string[] = [];
+	const reset: string[] = [];
+	for (const key of Object.keys(projectModules) as (keyof typeof projectModules)[]) {
+		const { path, title, template } = projectModules[key];
+		if (active.modules[key] === hash(source.files[path])) { continue; }
+		changes.push(title);
+		if (source.files[path] === await readFile(join(assets, template), 'utf8')) { reset.push(title); }
+	}
+	return [
+		changes.length ? '手写代码有更改 · ' + changes.join('、') : '手写代码与当前版本一致',
+		reset.length && '注意，' + reset.join('、') + '将恢复为内置模板，原有逻辑将不再生效。'
+	].filter(Boolean).join('\n');
 }
 
 /** First releases may use a directory that does not yet exist. Resolve any enclosing links before creating it. */
@@ -151,7 +168,7 @@ export class Publish {
 				return this.running('应用正在运行', await runtime.run(source.directory, data, source.version));
 			}
 			case 'exportSource': {
-				this.options.status('busy', '正在打包当前设计、校验和业务扩展模块…');
+				this.options.status('busy', '正在打包当前设计、校验模块和业务函数…');
 				const { version, archive } = await exportSource(assets, 'node', root, projectId, design);
 				const path = await this.options.exportFile('zip', archive, check);
 				return this.options.status('ok', '已导出独立源码', { details: path, version });
@@ -159,7 +176,7 @@ export class Publish {
 			case 'preflight':
 			case 'deploy':
 			case 'plan':
-				this.options.status('busy', '正在构建当前设计、校验和业务扩展模块…');
+				this.options.status('busy', '正在构建当前设计、校验模块和业务函数…');
 				return withBuiltSource(assets, 'node', root, projectId, design, async (source, checkHook) => {
 					check();
 					if (command === 'plan') {
@@ -249,7 +266,9 @@ export class Publish {
 		}
 		if (command !== 'rollback') { throw new Error('不支持的部署操作'); }
 		if (!previous || previous.unavailable) { throw new Error(status.issue ?? '尚无可恢复的历史版本'); }
+		const changes = active.modules && previous.modules ? moduleChanges(active.modules, previous.modules) : [];
 		await this.options.confirm('同时恢复上一版本和对应的数据库快照？', '回滚', current + '\n回滚到 ' + previous.version + '\n' + previous.data +
+			(changes.length ? '\n同时恢复上一版的' + changes.join('、') + '。' : '') +
 			'\n当前版本新增的数据仍在原数据库中，回滚后不会自动合并。');
 		this.options.status('busy', '正在恢复历史版本…');
 		const running = await this.changeTarget(target, () => 'alias' in target
@@ -269,13 +288,13 @@ export class Publish {
 		const data = 'alias' in target ? 'Docker 数据卷 wiggly_<发布标识>_data' : join(target.directory, 'releases', '<发布标识>', 'data', 'app.sqlite');
 		const context = [
 			location(target), status.active ? '当前版本 ' + status.active.version + '\n' + status.active.data : '首次发布',
-			'待发布版本 ' + version, '新版本数据位置 · ' + data, status.issue
+			'待发布版本 ' + version, '新版本数据位置 · ' + data, await reviewModules(this.options.assets, source, status), status.issue
 		].filter(Boolean).join('\n');
-		const effect = '\n发布当前设计和已保存的校验、业务扩展模块。运行文件相同且服务健康时复用当前实例，切换版本会短暂停机。';
+		const effect = '\n发布当前设计和已保存的校验模块、业务函数。运行文件相同且服务健康时复用当前实例，切换版本会短暂停机。';
 		if ('alias' in target) {
 			const action = preview ? '预检' : '发布';
 			await this.options.confirm(action + '「' + name + '」？', action, context +
-				'\n将通过 SSH 上传运行文件及校验、业务扩展模块，在远端构建镜像并检查迁移。' + (preview ? '预检不会切换服务。' : effect));
+				'\n将通过 SSH 上传运行文件、校验模块和业务函数，在远端构建镜像并检查迁移。' + (preview ? '预检不会切换服务。' : effect));
 		}
 		await check();
 		// Remote deploy already plans inside the Compose lock. Avoid uploading and building the image twice.
