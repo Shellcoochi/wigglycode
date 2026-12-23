@@ -5,6 +5,7 @@
 
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { RequestError } from './database.mjs';
+import { editorialRole } from './publication.mjs';
 
 /** Resolve the current role assignment on every request, including after organization changes. */
 function assignment(access, organizationId, roleId) {
@@ -93,7 +94,7 @@ export function authenticate(database, application, authorization) {
 		if (!guest?.grants.length || guest.grants.some(grant => grant.actions.length !== 1 || grant.actions[0] !== 'view' || grant.writeFields?.length || grant.scope && grant.scope !== 'all')) {
 			return { required: true };
 		}
-		return { required: true, guest: true, grants: checkedGrants(application, guest) };
+		return { required: true, guest: true, grants: checkedGrants(application, guest), editions: liveEditions(application) };
 	}
 	const match = /^Bearer ([a-zA-Z0-9_-]{43})$/i.exec(authorization);
 	const member = match && database.prepare('SELECT id, name, organizationId, roleId FROM _wiggly_members WHERE tokenHash = ?').get(tokenHash(match[1]));
@@ -105,9 +106,20 @@ export function authenticate(database, application, authorization) {
 	return {
 		required: true, member: { name: member.name, organization: organization.name, role: role.name },
 		memberId: member.id, organizationId: organization.id, roleId: role.id,
+		editions: liveEditions(application, role.id),
 		allowedOrganizations: descendants(application.access.organizations, organization.id),
 		grants: checkedGrants(application, role)
 	};
+}
+
+/** Keep references and label lookups on the same edition as direct reads. Never send this map to clients. */
+function liveEditions(application, roleId) {
+	const result = new Map();
+	for (const table of application.tables) {
+		const policy = table.publication;
+		if (policy && roleId !== policy.authorRoleId && roleId !== policy.reviewerRoleId) { result.set(table.id, table); }
+	}
+	return result;
 }
 
 /** A transition is a separate permission: a reviewer need not have general edit access. */
@@ -126,7 +138,8 @@ export function authorizeWorkflow(session, table, transitionId) {
 
 /** Project field metadata together with lifecycle bindings so clients cannot infer hidden columns. */
 function visibleTable(table, grant, session) {
-	const { workflow, activeFieldId, catalog, form, ...result } = table;
+	const { workflow, activeFieldId, catalog, form, publication, ...result } = table;
+	if (publication && editorialRole(table, session)) { result.editorialRole = editorialRole(table, session); }
 	result.fields = table.fields.filter(field => readable(grant, field.id));
 	if (activeFieldId && readable(grant, activeFieldId)) { result.activeFieldId = activeFieldId; }
 	if (catalog && Object.values(catalog).every(id => readable(grant, id)) && (!activeFieldId || result.activeFieldId)) {

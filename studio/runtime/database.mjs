@@ -4,6 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { createHash } from 'node:crypto';
+import { editionsSql, editorialRole, publishedSource, saveDraft } from './publication.mjs';
 
 /** SQL parameters cannot stand for identifiers. Only interpolate checked design IDs, never labels or request values. */
 function identifier(id) {
@@ -133,6 +134,7 @@ export function migrationPlan(database, application) {
 		blocked.push('商品下单需要启用角色权限');
 	}
 	const internal = [
+		{ name: '_wiggly_editions', sql: editionsSql, enabled: application.tables.some(table => table.publication) },
 		{ name: '_wiggly_members', sql: membersSql, enabled: application.access },
 		{ name: '_wiggly_ownership', sql: ownershipSql, enabled: application.access },
 		{ name: '_wiggly_history', sql: historySql, enabled: hasWorkflow },
@@ -145,6 +147,14 @@ export function migrationPlan(database, application) {
 	for (const system of internal) {
 		if (system.enabled && !existing.some(row => row.name === system.name)) {
 			sql.push(system.sql + ';');
+		}
+	}
+	const hasEditions = existing.some(item => item.name === '_wiggly_editions' && item.sql === editionsSql);
+	if (hasEditions) {
+		for (const { tableId } of database.prepare('SELECT DISTINCT tableId FROM _wiggly_editions').all()) {
+			if (!application.tables.some(item => item.id === tableId && item.publication)) {
+				blocked.push(tableId + ' 包含未公开的版本，移除内容发布前须先迁移稿件');
+			}
 		}
 	}
 	const hasInstances = existing.some(item => item.name === '_wiggly_instances' && item.sql === instancesSql);
@@ -168,6 +178,15 @@ export function migrationPlan(database, application) {
 	}
 	for (const table of application.tables) {
 		const current = existing.find(row => row.name === table.id);
+		if (table.publication && !application.access) { blocked.push(table.name + ' · 内容发布需要角色权限'); }
+		if (current && table.publication) {
+			const hasOwners = existing.some(item => item.name === '_wiggly_ownership' && item.sql === ownershipSql);
+			const missing = hasEditions && hasOwners ? database.prepare('SELECT 1 FROM ' + identifier(table.id) +
+				' r WHERE NOT EXISTS (SELECT 1 FROM _wiggly_editions e WHERE e.tableId = ? AND e.recordId = r.id)' +
+				' OR NOT EXISTS (SELECT 1 FROM _wiggly_ownership o WHERE o.tableId = ? AND o.recordId = r.id) LIMIT 1').get(table.id, table.id)
+				: database.prepare('SELECT 1 FROM ' + identifier(table.id) + ' LIMIT 1').get();
+			if (missing) { blocked.push(table.name + ' · 请先迁移已有记录的作者归属和内容版本'); }
+		}
 		if (!current) {
 			sql.push(tableSql(table, table.fields) + ';');
 			continue;
@@ -201,7 +220,7 @@ export function migrationPlan(database, application) {
 }
 
 /** Acquire the write lock before reading schema or evaluating a business rule. */
-function transaction(database, run) {
+export function transaction(database, run) {
 	database.exec('BEGIN IMMEDIATE');
 	try {
 		const result = run();
@@ -283,9 +302,12 @@ function ownership(session, tableId, recordId, values) {
 
 /** Look up an internal row under its own table's policy before evaluating any business rule. */
 function scopedRow(database, tableId, id, session) {
-	const values = [id];
+	const values = [];
+	const edition = session?.editions?.get(tableId);
+	const source = edition ? publishedSource(edition, identifier, values) : identifier(tableId);
+	values.push(id);
 	const condition = ownership(session, tableId, 'r.id', values);
-	const sql = 'SELECT r.* FROM ' + identifier(tableId) + ' r WHERE r.id = ?' + (condition ? ' AND ' + condition : '');
+	const sql = 'SELECT r.* FROM ' + source + ' r WHERE r.id = ?' + (condition ? ' AND ' + condition : '');
 	return database.prepare(sql).get(...values);
 }
 
@@ -345,16 +367,37 @@ function queryRows(database, table, session, { search, fields, id, countOnly, su
 		if (table.fields.some(item => item.id === key)) { throw new RequestError(403, '当前角色不能读取此字段'); }
 		throw new RequestError(400, '未知的查询字段 · ' + key);
 	};
-	fields?.forEach(requireField);
+	// The review queue is a single query, not a version-history request per article.
+	const queue = fields?.includes('$status') || search?.has('$status');
+	if (queue && (!editorialRole(table, session) || session.live)) {
+		throw new RequestError(403, '只有编辑和审核人能查看工作稿状态');
+	}
+	fields?.filter(key => key !== '$status').forEach(requireField);
 	const values = [];
 	const columns = readable.map(field => {
 		const name = identifier(field.id);
 		const column = 'r.' + name;
-		const visible = field.reference && ownership(session, field.reference, column, values);
+		const conditions = [];
+		if (field.reference) {
+			const target = session?.editions?.get(field.reference);
+			if (target) {
+				conditions.push('EXISTS (SELECT 1 FROM ' + publishedSource(target, identifier, values) + ' released WHERE released.id = ' + column + ')');
+			}
+			const scope = ownership(session, field.reference, column, values);
+			if (scope) { conditions.push(scope); }
+		}
+		const visible = conditions.join(' AND ');
 		return visible ? 'CASE WHEN ' + visible + ' THEN ' + column + ' END AS ' + name : column;
 	});
+	if (queue) {
+		columns.push(`(SELECT CASE WHEN e.status = 'approved' AND e.publishAt > ? THEN 'scheduled' ELSE e.status END
+			FROM _wiggly_editions e WHERE e.tableId = ? AND e.recordId = r.id ORDER BY version DESC LIMIT 1) AS "$status"`);
+		values.push(Date.now(), table.id);
+	}
+	// Filter and aggregate live snapshots, never apply publication as a post-query display filter.
+	const relation = table.publication && (session?.live || !editorialRole(table, session)) ? publishedSource(table, identifier, values) : identifier(table.id);
 	const scope = ownership(session, table.id, 'r.id', values);
-	const source = 'SELECT ' + columns.join(', ') + ' FROM ' + identifier(table.id) + ' r' + (scope ? ' WHERE ' + scope : '');
+	const source = 'SELECT ' + columns.join(', ') + ' FROM ' + relation + ' r' + (scope ? ' WHERE ' + scope : '');
 	const filters = [];
 	if (id !== undefined) {
 		filters.push('id = ?');
@@ -365,6 +408,11 @@ function queryRows(database, table, session, { search, fields, id, countOnly, su
 		values.push(before);
 	}
 	for (const [key, text] of search ?? []) {
+		if (key === '$status' && queue) {
+			filters.push('"$status" = ?');
+			values.push(text);
+			continue;
+		}
 		if (key === '$null') {
 			filters.push(identifier(requireField(text).id) + ' IS NULL');
 			continue;
@@ -407,6 +455,7 @@ function queryRows(database, table, session, { search, fields, id, countOnly, su
 	}
 	const projected = readable.filter(field => !fields || systemFields.includes(field) || fields.includes(field.id));
 	const names = projected.map(field => identifier(field.id));
+	if (queue) { names.push('"$status"'); }
 	const query = database.prepare('SELECT ' + names.join(', ') + from + ' ORDER BY id DESC' + (limit ? ' LIMIT ?' : ''));
 	if (limit) { values.push(limit); }
 	if (id !== undefined) { return fromRow(table, query.get(...values)); }
@@ -500,7 +549,8 @@ function applyForm(database, application, table, previous, changes, session, sub
 		const source = application.tables.find(item => item.id === rule.tableId);
 		const filters = new URLSearchParams([[rule.match, String(key)]]);
 		const columns = [...new Set([...rule.assign, ...rule.checks].map(pair => pair.source))];
-		const [row] = list(database, source, filters, session, columns);
+		// A writer may have editorial access, but a copied value could be shown on a public page.
+		const [row] = list(database, source, filters, source.publication ? { ...session, live: true } : session, columns);
 		if (!row) { throw new RequestError(422, local.label + '没有匹配的可用记录'); }
 		for (const pair of rule.assign) { result[pair.target] = row[pair.source]; }
 		for (const check of rule.checks) {
@@ -581,6 +631,13 @@ function productAmounts(catalog, record) {
 
 /** Store owner and record in one transaction. Return only the same projection a fresh detail read would allow. */
 export function write(database, application, table, operation, id, changes, validate, session) {
+	let base;
+	if (table.publication && operation === 'update') {
+		const { $version, ...fields } = changes;
+		if (!Number.isSafeInteger($version) || $version < 1) { throw new RequestError(400, '请指定编辑时的版本号'); }
+		base = $version;
+		changes = fields;
+	}
 	if (application.access) {
 		if (!session?.member) { throw new RequestError(403, '写入记录需要登录成员'); }
 		const grant = tableGrant(session, table.id);
@@ -630,11 +687,11 @@ export function write(database, application, table, operation, id, changes, vali
 					database.prepare('INSERT INTO _wiggly_ownership (tableId, recordId, memberId, organizationId) VALUES (?, ?, ?, ?)')
 						.run(table.id, created.id, session.memberId, session.organizationId);
 				}
-				return detail(database, table, created.id, session);
+				return table.publication ? saveDraft(database, table, created.id, session) : detail(database, table, created.id, session);
 			}
 			const sql = 'UPDATE ' + name + ' SET ' + fields.map(column => column + ' = ?').join(', ') + ' WHERE id = ?';
 			database.prepare(sql).run(...values, id);
-			return detail(database, table, id, session);
+			return table.publication ? saveDraft(database, table, id, session, base) : detail(database, table, id, session);
 		} catch (error) {
 			if (error.errcode === 2067) { // SQLITE_CONSTRAINT_UNIQUE
 				throw new RequestError(409, table.name + '的唯一字段值已存在');

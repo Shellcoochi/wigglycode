@@ -7,6 +7,7 @@ import { z } from 'zod';
 import { accessSchema, validateAccess } from './access';
 import { formDependencies, formSchema, validateFormEvents } from './formEvents';
 import { validateWorkflow, workflowSchema } from './workflow';
+import { publicationSchema, validatePublication } from './publication';
 import { findNode, identifier as pageId, pageSchema, routePath, parseValue, validatePage, type DesignerNode } from './pageModel';
 import { syncShared, validateShared } from './sharedComponents';
 import { fieldFor } from './recordFields';
@@ -21,6 +22,7 @@ const field = z.object({
 	required: z.boolean(), unique: z.boolean(), reference: key.optional(), multiline: z.boolean().optional()
 }).strict();
 const table = z.object({
+	publication: publicationSchema.optional(),
 	id: key, name: label, x: z.number().finite(), y: z.number().finite(),
 	fields: z.array(field).min(1, '每张表至少需要一个业务字段'), activeFieldId: key.optional(), workflow: workflowSchema.optional(), form: formSchema.optional(),
 	catalog: z.object({ nameField: key, priceField: key, stockField: key }).strict().optional()
@@ -320,6 +322,9 @@ export function validateApplication(input: unknown): Application {
 		}
 	}
 	validateAccess(app, tablePageId, distinct, editableField);
+	for (const table of app.tables) {
+		if (table.publication) { validatePublication(app, table, tablePageId(table.id)); }
+	}
 	return app;
 }
 
@@ -540,7 +545,7 @@ const changes = z.array(z.discriminatedUnion('type', [
 		type: z.literal('createCardPage'), id: pageId, name: label, tableId: key, fields: z.array(key).min(1)
 	}).strict(),
 	z.object({ type: z.literal('setPageText'), pageId, nodeId: pageId, text: label }).strict(),
-	z.object({ type: z.literal('createTable'), table: table.omit({ x: true, y: true, workflow: true, catalog: true, form: true }) }).strict(),
+	z.object({ type: z.literal('createTable'), table: table.omit({ x: true, y: true, workflow: true, catalog: true, form: true, publication: true }) }).strict(),
 	z.object({ type: z.literal('addField'), tableId: key, field, filter: z.boolean().optional() }).strict(),
 	z.object({ type: z.literal('setFieldLabel'), tableId: key, fieldId: key, label }).strict(),
 	z.object({ type: z.literal('setRule'), rule }).strict(),

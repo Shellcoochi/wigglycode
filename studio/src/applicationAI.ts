@@ -29,7 +29,9 @@ setRule 在新增记录或更换关联时检查子表外键 referenceId 关联�
 export function modelContext(app: Application) {
 	return {
 		version: app.version, name: app.name, pages: app.pages, rules: app.rules,
-		tables: app.tables.map(({ workflow, form, ...table }) => ({ ...table, stateField: workflow?.fieldId, nodeOnly: workflow?.nodeOnly, formFields: form && [...formDependencies({ ...table, form })] })),
+		tables: app.tables.map(({ workflow, form, publication, ...table }) => ({
+			...table, stateField: workflow?.fieldId, nodeOnly: workflow?.nodeOnly, formFields: form && [...formDependencies({ ...table, form })]
+		})),
 		sites: app.site?.pages.map(page => {
 			const copy: { nodeId: string; text: string }[] = [];
 			visitPage(page.components[0], node => {

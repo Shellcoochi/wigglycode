@@ -139,7 +139,7 @@ export class SourceEditor {
 		const manifest = read(this.root, generated + '.wiggly-files.json');
 		if (manifest === undefined) { throw new Error('请先在「发布」中选择「生成源码」'); }
 		const entries = parseValue(z.record(z.string()), JSON.parse(manifest));
-		const backend = ['server.mjs', 'database.mjs', 'access.mjs', 'schema.sql', 'openapi.json', 'build.mjs', customFile];
+		const backend = ['server.mjs', 'database.mjs', 'access.mjs', 'publication.mjs', 'schema.sql', 'openapi.json', 'build.mjs', customFile];
 		const frontend = /^frontend\/(?:webview-ui\/)?src\/(?:[\w-]+\/)*[\w.-]+\.(?:tsx?|css)$/;
 		const files = [...backend.filter(name => Object.hasOwn(entries, name)), ...Object.keys(entries).filter(name => frontend.test(name)).sort()];
 		const path = selected ?? files[0];

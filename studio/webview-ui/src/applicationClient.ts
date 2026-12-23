@@ -8,6 +8,7 @@ import type { Application, Table } from '../../src/application';
 import type { PageSchema } from '../../src/pageModel';
 import type { HistoryEntry, Order, Records } from './applicationRecords';
 import type { Row } from './studio/RecordFields';
+import { editorial, type Versions } from './publication';
 import type { AggregateBucket } from '../../src/dashboard';
 
 export type Account = { grants: Grant[] } & (
@@ -53,21 +54,32 @@ export async function openSession(token: string, lifetime: AbortSignal, expired:
 		request<Application>('/api/schema'), request<Record<string, PageSchema>>('/forms.json')
 	]);
 	const records: Records = {
+		versions: (table, id, signal, selected) => request<Versions>(pathFor(table) + '/' + id + '/versions' +
+			(selected === undefined ? '' : '?version=' + selected), { signal }),
+		decide: (table, id, decision) => request<Versions>(pathFor(table) + '/' + id + '/versions', {
+			method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(decision)
+		}),
 		list(table, query, signal, fields) {
 			const params = new URLSearchParams(query);
+			if (this.reading && editorial(table)) { params.set('$live', '1'); }
 			if (fields) { params.set('$select', fields.join(',')); }
 			return request<Row[]>(pathFor(table) + (params.size ? '?' + params : ''), { signal });
 		},
-		count: async (table, signal) => (await request<{ count: number }>(pathFor(table) + '/count', { signal })).count,
+		async count(table, signal) {
+			return (await request<{ count: number }>(pathFor(table) + '/count' + (this.reading && editorial(table) ? '?$live=1' : ''), { signal })).count;
+		},
 		aggregate(table, { group, op, field, filters }, signal) {
 			const params = new URLSearchParams(filters);
+			if (this.reading && editorial(table)) { params.set('$live', '1'); }
 			params.set('$group', group);
 			params.set('$op', op);
 			if (field) { params.set('$field', field); }
 			return request<AggregateBucket[]>(pathFor(table) + '/aggregate?' + params, { signal });
 		},
 		exportRows: (table, query, signal) => request<Row[]>(pathFor(table) + '/export' + (query ? '?' + query : ''), { signal }),
-		detail: (table, id, signal) => request<Row>(pathFor(table) + '/' + id, { signal }),
+		detail(table, id, signal) {
+			return request<Row>(pathFor(table) + '/' + id + (this.reading && editorial(table) ? '?$live=1' : ''), { signal });
+		},
 		history: (table, id, signal) => request<HistoryEntry[]>(pathFor(table) + '/' + id + '/history', { signal }),
 		actions: (table, id, signal) => request<string[]>(pathFor(table) + '/' + id + '/actions', { signal }),
 		transition: (table, id, transitionId, fields) => request<Row>(pathFor(table) + '/' + id + '/transitions/' + transitionId, {

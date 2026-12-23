@@ -162,7 +162,8 @@ export function RecordForm(props: Props) {
 			const controller = new AbortController();
 			const columns = new Set([...rule.assign, ...rule.checks].map(item => item.source));
 			const query = new URLSearchParams({ [rule.match]: String(key) });
-			const result = records.list(tableFor(app, rule.tableId), query.toString(), controller.signal, [...columns]);
+			const reader = { ...records, reading: true };
+			const result = reader.list(tableFor(app, rule.tableId), query.toString(), controller.signal, [...columns]);
 			request = { controller, result, key };
 			pending.current.set(rule, request);
 		}

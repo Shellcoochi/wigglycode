@@ -85,11 +85,18 @@ test('卡片经保存、重开、跨工程导入和生成后保留独立排版�
 	const api = endpoint(database, { app, forms: JSON.parse(files['public/forms.json']) });
 	const [organization] = app.access.organizations;
 	const editor = issueMember(database, app.access, '编辑', organization.id, organization.roleIds[0]);
+	const reviewer = issueMember(database, app.access, '审核人', organization.id, organization.roleIds[1]);
+	async function publish(id, version) {
+		const path = '/api/articles/' + id + '/versions';
+		await api(path, 200, editor, 'POST', { version, action: 'submit' });
+		await api(path, 200, reviewer, 'POST', { version, action: 'approve' });
+	}
 	assert.deepEqual((await api('/api/schema', 200, editor)).site, edited.site);
 	for (const number of [1, 2, 3]) {
 		await api('/api/articles', 201, editor, 'POST', {
 			title: '游记' + number, category: '栏目' + number, author: '作者' + number, body: '正文' + number
 		});
+		await publish(number, 1);
 	}
 	const paths = [];
 	const document = loadGuestPage(t, files, (path, status) => {
@@ -111,7 +118,9 @@ test('卡片经保存、重开、跨工程导入和生成后保留独立排版�
 	assert.equal(author.querySelector('[data-field="title"]'), null);
 
 	// Change the record after rendering to distinguish the detail request from the cached list row.
-	await api('/api/articles/2', 200, editor, 'PATCH', { body: '修订后的第二篇正文' });
+	await api('/api/articles/2', 200, editor, 'PATCH', { $version: 1, body: '修订后的第二篇正文' });
+	assert.equal((await api('/api/articles/2', 200)).body, '正文2');
+	await publish(2, 2);
 	headline.querySelector('button[data-detail]').click();
 	await t.waitFor(() => assert.ok(document.querySelector('dialog[open] dl'), document.body.textContent));
 	const dialog = document.querySelector('dialog[open]');

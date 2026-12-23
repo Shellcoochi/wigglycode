@@ -9,6 +9,7 @@ import { autofillFields } from './formEvents';
 import { fieldFor } from './recordFields';
 import { aggregations } from './dashboard';
 
+const publicationStatus = { type: 'string', enum: ['draft', 'pending', 'approved', 'scheduled', 'rejected', 'withdrawn'] };
 const positiveInteger = { type: 'integer', minimum: 1, maximum: Number.MAX_SAFE_INTEGER };
 const generated = { id: positiveInteger, createdAt: { type: 'string', format: 'date-time' } };
 const idParameter = { in: 'path', name: 'id', required: true, schema: positiveInteger };
@@ -90,11 +91,14 @@ function recordSchemas(table: Table, protectedApp: boolean) {
 		.map(field => field.id);
 	return {
 		['Record.' + table.id]: {
-			type: 'object', properties: { ...generated, ...columns }, required: Object.keys(generated), additionalProperties: false,
+			type: 'object', properties: { ...generated, ...columns, ...(table.publication && { $status: publicationStatus }) }, required: Object.keys(generated), additionalProperties: false,
 			description: '始终返回 id 和 createdAt。业务字段按读取权限和 $select 返回。'
 		},
 		['Create.' + table.id]: { ...patch, required },
-		['Patch.' + table.id]: patch
+		['Patch.' + table.id]: table.publication ? {
+			...patch, properties: { ...writable, $version: positiveInteger }, required: ['$version'],
+			description: '编辑前先读取版本，提交时携带相同的 $version。过期或正在审核的版本不能修改。'
+		} : patch
 	};
 }
 
@@ -202,7 +206,7 @@ function projection(table: Table) {
 		description: '用逗号分隔要返回的可读字段，省略时返回全部可读字段。id 和 createdAt 始终返回。',
 		schema: {
 			type: 'array', minItems: 1, uniqueItems: true,
-			items: { type: 'string', enum: [...Object.keys(generated), ...table.fields.map(field => field.id)] }
+			items: { type: 'string', enum: [...Object.keys(generated), ...table.fields.map(field => field.id), ...(table.publication ? ['$status'] : [])] }
 		}
 	};
 }
@@ -266,9 +270,13 @@ export function openApi(app: Application) {
 		const publicRead = guest?.grants.some(grant => grant.pageId === tablePageId(table.id) && grant.actions.includes('view'));
 		const row = reference('Record.' + table.id);
 		const rows = response('按 ID 降序排列的可见记录', { type: 'array', items: row });
-		const conditions = filters(table);
+		const live = table.publication ? [{
+			in: 'query', name: '$live', description: '仅返回当前公开版本，未获得编辑或审核权限的请求总是使用公开版本。', schema: { const: '1' }
+		}] : [];
+		const conditions = [...filters(table), ...live];
 		const select = projection(table);
 		const parameters = [...conditions, select,
+			...(table.publication ? [{ in: 'query', name: '$status', schema: publicationStatus, description: '仅编辑或审核人可按工作稿状态筛选' }] : []),
 			{ in: 'query', name: '$limit', schema: { ...positiveInteger, maximum: 200 }, description: '限制返回条数，省略时返回全部' },
 			{ in: 'query', name: '$before', schema: positiveInteger, description: '按 ID 倒序翻页，仅返回 ID 小于此游标的记录' }
 		];
@@ -277,6 +285,37 @@ export function openApi(app: Application) {
 			operationId: table.id + '.' + action, tags: [table.id], summary: label + table.name
 		});
 		const request = (schema: string) => ({ required: true, ...json(reference(schema + '.' + table.id)) });
+		if (table.publication) {
+			const entry = complete({
+				version: positiveInteger, createdAt: text, author: text,
+				status: { enum: ['draft', 'pending', 'approved', 'rejected', 'withdrawn'] },
+				reviewer: { type: ['string', 'null'] }, reason: { type: ['string', 'null'] },
+				withdrawnBy: { type: ['string', 'null'] }, publishAt: { type: ['integer', 'null'] }
+			});
+			const result = response('所选版本及按版本号倒序的记录', complete({
+				role: { enum: ['author', 'reviewer'] }, entries: { type: 'array', items: entry }, version: positiveInteger, record: row
+			}));
+			const approval = complete({ action: { const: 'approve' }, version: positiveInteger });
+			approval.properties.publishAt = { ...positiveInteger, description: '定时发布的 Unix 毫秒时间戳，省略时立即发布' };
+			paths[path + '/{id}/versions'] = {
+				parameters: [idParameter],
+				get: {
+					...operation('versions', '查看内容版本 · '),
+					parameters: [{ in: 'query', name: 'version', schema: positiveInteger, description: '省略时查看最新版本' }],
+					responses: { 200: result, ...readErrors, ...missing }
+				},
+				post: {
+					...operation('decide', '办理内容发布 · '),
+					description: '编辑送审或撤回，审核人退回、发布或下线。下线会同时取消定时计划。',
+					requestBody: { required: true, ...json({ oneOf: [
+						complete({ action: { enum: ['submit', 'cancel', 'unpublish'] }, version: positiveInteger }),
+						complete({ action: { const: 'reject' }, version: positiveInteger, reason: { type: 'string', pattern: '\\S' } }),
+						approval
+					] }) },
+					responses: { 200: result, ...bodyErrors, ...missing }
+				}
+			};
+		}
 		paths[path] = {
 			get: {
 				...operation('list', '查询'), ...(publicRead && optionalToken), parameters,
@@ -324,7 +363,7 @@ export function openApi(app: Application) {
 		paths[path + '/{id}'] = {
 			parameters: [idParameter],
 			get: {
-				...operation('detail', '读取'), ...(publicRead && optionalToken), parameters: [select],
+				...operation('detail', '读取'), ...(publicRead && optionalToken), parameters: [select, ...live],
 				responses: { 200: response('记录详情', row), ...readErrors, ...missing }
 			},
 			patch: {

@@ -17,6 +17,8 @@ import { Button } from './components/ui/button';
 import { Input } from './components/ui/input';
 import { Toaster } from './components/ui/sonner';
 import { RecordForm } from './RecordForm';
+import { PublicationPanel } from './PublicationPanel';
+import { editorial, publicationStates, type Decision } from './publication';
 import { getBindingContext, SafeRenderer } from './components/web-designer/renderer';
 import { ProductAction, ShoppingSession } from './Shop';
 import { ActionButton, Icon } from './studio/controls';
@@ -114,22 +116,37 @@ function RecordDialog({ app, forms, records, task, open, close, refresh, revisio
 	const [busy, setBusy] = useState(false);
 	const [issue, setIssue] = useState<string>();
 	const [transitionId, choose] = useState(action === 'detail' ? task.transitionId : undefined);
+	const [version, selectVersion] = useState<number>();
 	const title = action === 'detail' ? table.name + '详情' :
 		({ create: '新增', update: '编辑', disable: '停用' })[action] + table.name;
 	const { data, error } = useQuery(useCallback(async signal => {
 		const links = task.action === 'detail' ? app.tables.filter(child => can(account, child, 'view')).flatMap(child => child.fields
 			.filter(field => field.reference === table.id)
 			.map(async field => ({ child, field, rows: await records.list(child, field.id + '=' + task.id, signal, captionFields(app, child)) }))) : [];
-		const [row, choices, related, history, actions] = await Promise.all([
-			task.action === 'create' ? undefined : records.detail(table, task.id, signal),
+		const editions = (task.action === 'detail' || task.action === 'update') && editorial(table) && !records.reading
+			? records.versions(table, task.id, signal, version) : undefined;
+		const [record, choices, related, history, actions, publication] = await Promise.all([
+			task.action === 'create' || editions ? undefined : records.detail(table, task.id, signal),
 			choicesFor(records, app, signal, referencedTables(table)), Promise.all(links),
 			task.action === 'detail' && table.workflow && (!account || 'member' in account)
 				? records.history(table, task.id, signal) : undefined,
 			task.action === 'detail' && account && 'member' in account && table.workflow?.transitions.some(requiresOwnership)
-				? records.actions(table, task.id, signal) : undefined
+				? records.actions(table, task.id, signal) : undefined,
+			editions
 		]);
-		return { row, choices, related, history, actions };
-	}, [app, task, table, records, account, revision]));
+		return { row: publication?.record ?? record, choices, related, history, actions, publication };
+	}, [app, task, table, records, account, revision, version]));
+	/** Keep the editor on this article, including after a rejection or a stale review. */
+	async function decide(input: Decision) {
+		setBusy(true);
+		setIssue(undefined);
+		try {
+			await records.decide(table, data!.row!.id, input);
+			selectVersion(undefined);
+			refresh();
+		} catch (error) { setIssue(error.message); }
+		finally { setBusy(false); }
+	}
 	useLayoutEffect(() => {
 		const element = dialog.current!;
 		element.showModal();
@@ -150,7 +167,7 @@ function RecordDialog({ app, forms, records, task, open, close, refresh, revisio
 				refresh();
 				toast.success('已' + selected!.name);
 			} else {
-				const saved = await records.write(task, record);
+				const saved = await records.write(task, data?.publication ? { ...record, $version: data.publication.version } : record);
 				close(saved);
 				toast.success(action === 'disable' ? '已停用' + table.name : table.form?.success?.message || '已保存' + table.name);
 			}
@@ -170,9 +187,12 @@ function RecordDialog({ app, forms, records, task, open, close, refresh, revisio
 					initial={task.action === 'create' ? task.initial : row} busy={busy} submit={save} />}
 			{data && row && action === 'detail' && <fieldset disabled={busy}>
 				<div className="identity"><h3>{caption(app, table, row)}</h3>
-					{!selected && page.fields.length > 0 && editableRecord(table, row) && can(account, table, 'update') &&
+					{!selected && !(records.reading && table.publication) && (!data.publication || data.publication.version === data.publication.entries[0].version &&
+						data.publication.entries[0].status !== 'pending') && page.fields.length > 0 && editableRecord(table, row) && can(account, table, 'update') &&
 						<ActionButton icon="edit" onClick={() => open({ action: 'update', table, id: row.id })}>编辑</ActionButton>}
 				</div>
+				{data.publication && <PublicationPanel data={data.publication} decide={decide}
+					select={value => { setIssue(undefined); selectVersion(value); }} />}
 				{steps.length > 0 && <div className="flow-actions">
 					{selected ? <RecordForm key={selected.id} app={app} table={table} forms={forms} records={records}
 						choices={data.choices} editing initial={row} busy={busy} submit={save}
@@ -273,6 +293,7 @@ function RecordList({ app, forms, records, preview, page }: Design & DataView & 
 		if (page.display) { captionFields(app, table).forEach(id => fields.add(id)); }
 		if (table.activeFieldId) { fields.add(table.activeFieldId); }
 		if (table.workflow) { fields.add(table.workflow.fieldId); }
+		if (editorial(table)) { fields.add('$status'); }
 		const [rows, choices] = await Promise.all([
 			records.list(table, query, signal, [...fields]),
 			choicesFor(records, app, signal, referencedTables(table, [...page.columns, ...page.filters]))
@@ -300,6 +321,10 @@ function RecordList({ app, forms, records, preview, page }: Design & DataView & 
 		<section className="records" aria-label={page.title + '列表'}>
 			<form className="toolbar" onSubmit={search} onReset={() => setQuery('')}>
 				<label className="search"><Icon name="search" /><Input type="search" name="q" placeholder={'搜索' + table.name} aria-label="搜索" /></label>
+				{editorial(table) && <select name="$status" aria-label="发布状态">
+					<option value="">全部发布状态</option>
+					{Object.entries(publicationStates).map(([key, label]) => <option value={key} key={key}>{label}</option>)}
+				</select>}
 				{data && page.filters.map(id => <FieldInput key={id} app={app} table={table} field={fieldFor(table, id)} filter choices={data.choices}
 					initial={new URLSearchParams(query).get(id)} />)}
 				<Button type="submit" variant="secondary">查询</Button>
@@ -310,7 +335,7 @@ function RecordList({ app, forms, records, preview, page }: Design & DataView & 
 			<Issue page={page} error={error} />
 			<div className="table-wrap">
 				<table>
-					<thead><tr>{page.display && <th>{table.name}</th>}{columns.map(field => <th key={field.id}>{field.label}</th>)}<th>操作</th></tr></thead>
+					<thead><tr>{page.display && <th>{table.name}</th>}{editorial(table) && <th>发布状态</th>}{columns.map(field => <th key={field.id}>{field.label}</th>)}<th>操作</th></tr></thead>
 					<tbody>{data?.rows.map(row => {
 						const detail = () => open({ table, action: 'detail', id: row.id });
 						const steps = availableTransitions(table, row);
@@ -318,14 +343,17 @@ function RecordList({ app, forms, records, preview, page }: Design & DataView & 
 						const editable = editableRecord(table, row);
 						return <tr key={row.id}>
 							{page.display && <td data-label={table.name}><button className="record-link" onClick={detail}>{caption(app, table, row)}</button></td>}
+							{editorial(table) && <td data-label="发布状态"><span className="edition-status" data-state={row.$status}>
+								{publicationStates[row.$status as keyof typeof publicationStates]}
+							</span></td>}
 							{columns.map(field => <td key={field.id} data-label={field.label}>{valueOf(app, table, field, row, data.choices)}</td>)}
 							<td><div className="actions">
-								<button onClick={detail}>详情</button>
+								<button onClick={detail}>{editorial(table) ? '版本与发布' : '详情'}</button>
 								{direct && <button onClick={() => open({ table, action: 'detail', id: row.id, transitionId: steps[0].id })}>
 									{steps[0].name}
 								</button>}
 								{steps.length > 1 && (!account || !steps.some(requiresOwnership)) && <button onClick={detail}>处理</button>}
-								{editable && update && <button onClick={() => open({ table, action: 'update', id: row.id })}>编辑</button>}
+								{editable && update && !editorial(table) && <button onClick={() => open({ table, action: 'update', id: row.id })}>编辑</button>}
 								{editable && disable && table.activeFieldId && row[table.activeFieldId] &&
 									<button className="danger" onClick={() => open({ table, action: 'disable', id: row.id })}>停用</button>}
 							</div></td>
@@ -403,6 +431,7 @@ export function ApplicationView({ app, forms, preview, navigation, records: supp
 		return { records, samples: mode === 'design' ? records.initialRows : undefined };
 	}, [app, mode, supplied]);
 	const site = app.site;
+	const reader = useMemo(() => app.tables.some(editorial) ? { ...records, reading: true } : records, [app, records]);
 	// Record bindings also serve embedded cards. Only an explicit route grant opens management.
 	const guest = account && 'guest' in account;
 	const tableLinks = app.pages.filter(item => can(account, tableFor(app, item.tableId), 'open'));
@@ -439,7 +468,7 @@ export function ApplicationView({ app, forms, preview, navigation, records: supp
 			allowed={(table, action) => preview ? action === 'order' || mode !== 'design' && !!app.access?.roles.some(role =>
 				role.grants.some(grant => grant.pageId === tablePageId(table.id) && grant.actions.includes(action)))
 				: !!account && 'member' in account && can(account, table, action)}>
-			{content ? <PortalPage viewport={preview?.viewport} key={current} app={app} forms={forms} records={records} samples={samples} page={content} selectPage={selectPage} />
+			{content ? <PortalPage viewport={preview?.viewport} key={current} app={app} forms={forms} records={reader} samples={samples} page={content} selectPage={selectPage} />
 				: page ? <RecordList key={current} app={app} page={page} forms={forms} records={records} preview={preview} />
 					: <main className="empty"><h2>找不到该页面</h2><Button onClick={() => selectPage(home)}>返回首页</Button></main>}
 		</ShoppingSession>

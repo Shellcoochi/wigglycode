@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { backup, DatabaseSync } from 'node:sqlite';
 import { authenticate, authorize, authorizePayment, authorizeStore, authorizeWorkflow, issueMember, revokeMember, visibleForms, visibleSchema } from './access.mjs';
 import { actions, aggregate, count, detail, favorites, fulfillOrder, history, list, migrate, migrationPlan, orders, placeOrder, RequestError, schemaSql, setFavorite, transition, write } from './database.mjs';
+import { decidePublication, versions } from './publication.mjs';
 
 const orderPath = /^\/api\/(?<tableId>[^/]+)\/orders\/(?<orderId>[1-9]\d*)\/(?<operation>payment|fulfill)$/;
 const root = import.meta.dirname;
@@ -17,7 +18,7 @@ const filename = join(directory, 'app.sqlite');
 const assetTypes = new Map([
 	['/index.html', 'text/html'], ['/app.js', 'text/javascript'], ['/app.css', 'text/css']
 ]);
-const recordPath = /^\/api\/(?<tableId>[^/]+)(?:\/(?<query>count|export|aggregate)|\/(?<store>orders|favorites)|\/(?<recordId>[1-9]\d*)(?:\/(?<action>disable|history|actions|transitions\/(?<transitionId>[a-zA-Z0-9_-]+)))?)?$/;
+const recordPath = /^\/api\/(?<tableId>[^/]+)(?:\/(?<query>count|export|aggregate)|\/(?<store>orders|favorites)|\/(?<recordId>[1-9]\d*)(?:\/(?<action>disable|history|actions|versions|transitions\/(?<transitionId>[a-zA-Z0-9_-]+)))?)?$/;
 
 function send(response, status, data) {
 	response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' }).end(JSON.stringify(data));
@@ -126,6 +127,11 @@ async function route(request, response, { application, database, validate, versi
 	}
 	if (method === 'GET' && !match.action) {
 		authorize(session, table, match.query === 'export' ? 'export' : 'view');
+		if (table.publication && searchParams.has('$live')) {
+			if (searchParams.get('$live') !== '1') { throw new RequestError(400, '公开版本参数须为 1'); }
+			session.live = true;
+			searchParams.delete('$live');
+		}
 		if (match.query === 'count') {
 			return send(response, 200, { count: count(database, table, searchParams, session) });
 		}
@@ -136,6 +142,17 @@ async function route(request, response, { application, database, validate, versi
 		return send(response, 200, id ? detail(database, table, id, session, fields) : list(database, table, searchParams, session, fields));
 	}
 	if (match.query) { throw new RequestError(405, '此接口不支持该操作'); }
+	if (match.action === 'versions' && table.publication) {
+		authorize(session, table, 'view');
+		if (method === 'GET') {
+			const version = searchParams.has('version') ? Number(searchParams.get('version')) : undefined;
+			if (version !== undefined && (!Number.isSafeInteger(version) || version < 1)) { throw new RequestError(400, '无效的版本号'); }
+			return send(response, 200, versions(database, table, id, session, version));
+		}
+		if (method === 'POST') {
+			return send(response, 200, decidePublication(database, table, id, session, await readRecord(request)));
+		}
+	}
 	if (method === 'GET' && match.action === 'actions' && table.workflow) {
 		authorizeWorkflow(session, table);
 		return send(response, 200, actions(database, table, id, session));

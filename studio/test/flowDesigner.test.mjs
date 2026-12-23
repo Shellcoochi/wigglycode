@@ -9,7 +9,7 @@ import { test } from 'node:test';
 import { buildSync } from 'esbuild';
 import { customerApp, renameField, tablePageId, validateApplication } from '../out/application.js';
 import { exportDesign, materialize, parseDesign } from '../out/forms.js';
-import { expenseApproval } from '../out/starters.js';
+import { contentStudio, expenseApproval } from '../out/starters.js';
 import { setupEditor } from './editorFixture.mjs';
 
 const root = join(import.meta.dirname, '..');
@@ -149,4 +149,19 @@ test('回填字段不可由节点改写，表单事件依赖不能改成流程�
 	delete table.workflow.transitions[1].fields;
 	table.workflow.nodeOnly = ['notes'];
 	assert.throws(() => validateApplication(app), /先移除.*表单事件/);
+});
+
+test('在流程面板配置编辑与审核角色，设计包保留内容发布策略', async t => {
+	const app = contentStudio();
+	const policy = app.tables[0].publication;
+	delete app.tables[0].publication;
+	const { click, choose, find, window } = setupEditor(t, {}, bundle, '');
+	await window.show(app);
+	await click('设置内容发布');
+	await choose(find('[aria-label="编辑角色"]'), policy.authorRoleId);
+	await choose(find('[aria-label="审核角色"]'), policy.reviewerRoleId);
+	await click('保存发布规则');
+	assert.match(find('.release-route').textContent, /草稿与修订编辑.*审核与退回审核人/);
+	const saved = parseDesign(JSON.parse(JSON.stringify(exportDesign(materialize(window.draft), []))));
+	assert.deepEqual(saved.app.tables[0].publication, policy);
 });

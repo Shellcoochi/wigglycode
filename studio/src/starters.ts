@@ -17,7 +17,7 @@ function insetCollection(view: Parameters<typeof collectionBlock>[0], table: Tab
 	return block;
 }
 
-/** The journal publishes every saved article. It has no draft or moderation stage. */
+/** Editors own the working copy. Readers see the last approved, effective revision. */
 export function contentStudio(): Application {
 	const articles: Table = {
 		id: 'articles', name: '文章', x: 48, y: 48,
@@ -49,7 +49,10 @@ export function contentStudio(): Application {
 	const readHome: Grant = { pageId: home.meta.id, actions: ['view'] };
 	const pageId = tablePageId(articles.id);
 	const reader: Role = { id: crypto.randomUUID(), name: '读者', grants: [readHome, { pageId, actions: ['view'], readFields: articles.fields.map(field => field.id) }] };
-	const editor: Role = { id: crypto.randomUUID(), name: '编辑', grants: [readHome, { pageId, actions: ['view', 'open', 'create', 'update'] }] };
+	const editor: Role = { id: crypto.randomUUID(), name: '编辑', grants: [readHome, { pageId, scope: 'own', actions: ['view', 'open', 'create', 'update'] }] };
+	const reviewer: Role = { id: crypto.randomUUID(), name: '审核人', grants: [readHome, { pageId, scope: 'organization', actions: ['view', 'open'] }] };
+	articles.publication = { authorRoleId: editor.id, reviewerRoleId: reviewer.id };
+	articles.form = { lookups: [], success: { action: 'detail', message: '草稿已保存，可在详情中提交审核' } };
 	return validateApplication({
 		version: 1, name: '山岚刊物', tables: [articles], rules: [],
 		pages: [{
@@ -58,8 +61,8 @@ export function contentStudio(): Application {
 		}],
 		site: { pages: [home], accent: '#246050', footer: '山岚刊物  /  自然 · 人文 · 行走' },
 		access: {
-			publicRoleId: reader.id, roles: [reader, editor],
-			organizations: [{ id: crypto.randomUUID(), name: '编辑部', roleIds: [editor.id] }]
+			publicRoleId: reader.id, roles: [reader, editor, reviewer],
+			organizations: [{ id: crypto.randomUUID(), name: '编辑部', roleIds: [editor.id, reviewer.id] }]
 		}
 	});
 }

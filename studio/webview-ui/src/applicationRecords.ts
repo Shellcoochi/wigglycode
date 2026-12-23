@@ -6,6 +6,7 @@
 import { useEffect, useState } from 'react';
 import { visitPage, type Application, type Table } from '../../src/application';
 import { autofillFields } from '../../src/formEvents';
+import { previewEditions, type Decision, type Versions } from './publication';
 import { assignedValues, dependsOn, lookupProblem } from './formLookups';
 import type { AggregateBucket, AggregateQuery } from '../../src/dashboard';
 import { fieldFor, sampleRows, type Choices, type Row, type Value } from './studio/RecordFields';
@@ -78,6 +79,10 @@ export function priceCents(price: Value) {
 
 /** The list, relationship picker and dialog share a single data source for a complete session. */
 export interface Records {
+	/** In a designer session site pages read live editions while the management page sees drafts. */
+	reading?: boolean;
+	versions(table: Table, id: number, signal: AbortSignal, selected?: number): Promise<Versions>;
+	decide(table: Table, id: number, decision: Decision): Promise<Versions>;
 	list(table: Table, query: string, signal: AbortSignal, fields?: readonly string[]): Promise<Row[]>;
 	count(table: Table, signal: AbortSignal): Promise<number>;
 	aggregate(table: Table, query: AggregateQuery, signal: AbortSignal): Promise<AggregateBucket[]>;
@@ -177,6 +182,7 @@ export function previewRecords(app: Application): Records & { initialRows: Choic
 		});
 	}
 	const tables = new Map(app.tables.map(table => [table.id, sampleRows(table, repeated.has(table.id))]));
+	const editions = previewEditions(tables);
 	// Seed dependent inputs from a real preview row so first-run edits have a valid match.
 	for (const table of app.tables) {
 		for (const lookup of table.form?.lookups ?? []) {
@@ -202,7 +208,7 @@ export function previewRecords(app: Application): Records & { initialRows: Choic
 		for (const rule of table.form?.lookups ?? []) {
 			if (previous && !submitDraft && !keys.some(id => dependsOn(rule, id))) { continue; }
 			const key = row[rule.field];
-			const source = key === null ? undefined : tables.get(rule.tableId)!.find(item => item[rule.match] === key);
+			const source = key === null ? undefined : editions.rows(app.tables.find(item => item.id === rule.tableId)!, true).find(item => item[rule.match] === key);
 			const problem = lookupProblem(table, rule, row, source);
 			if (problem) { throw new Error(problem.message); }
 			Object.assign(row, assignedValues(rule, source));
@@ -241,24 +247,29 @@ export function previewRecords(app: Application): Records & { initialRows: Choic
 	}
 	return {
 		initialRows: Object.fromEntries(tables),
+		async versions(table, id, _signal, selected) { return editions.view(table, id, selected); },
+		async decide(table, id, decision) { return editions.decide(table, id, decision); },
 		async list(table, query, _signal, fields) {
 			const filters = new URLSearchParams(query);
 			const before = filters.get('$before');
 			const limit = filters.get('$limit');
 			filters.delete('$before');
 			filters.delete('$limit');
-			let rows = tables.get(table.id)!.filter(row => (!before || row.id < Number(before)) && matches(row, filters));
+			const source = editions.rows(table, this.reading);
+			const queue = table.publication && !this.reading && fields?.includes('$status');
+			let rows = (queue ? source.map(row => editions.queue(table, row)) : source)
+				.filter(row => (!before || row.id < Number(before)) && matches(row, filters));
 			if (limit) { rows = rows.sort((a, b) => b.id - a.id).slice(0, Number(limit)); }
 			if (!fields) { return rows; }
 			return rows.map(row => ({
 				id: row.id, createdAt: row.createdAt, ...Object.fromEntries(fields.map(id => [id, row[id]]))
 			}));
 		},
-		async count(table) { return tables.get(table.id)!.length; },
-		async aggregate(table, query) { return previewSummary(tables.get(table.id)!, query); },
+		async count(table) { return editions.rows(table, this.reading).length; },
+		async aggregate(table, query) { return previewSummary(editions.rows(table, this.reading), query); },
 		exportRows(table, query, signal) { return this.list(table, query, signal); },
 		async detail(table, id) {
-			return tables.get(table.id)!.find(row => row.id === id)!;
+			return editions.rows(table, this.reading).find(row => row.id === id)!;
 		},
 		async history(table, id) {
 			return history.get(table.id + '/' + id) ?? [];
@@ -377,6 +388,11 @@ export function previewRecords(app: Application): Records & { initialRows: Choic
 		},
 		async write(task, record) {
 			const { table } = task;
+			if (table.publication && task.action === 'update') {
+				const { $version, ...fields } = record!;
+				if ($version !== editions.view(table, task.id).version) { throw new Error('内容已更新，请重新打开详情'); }
+				record = fields;
+			}
 			const rows = tables.get(table.id)!;
 			const previous = task.action === 'create' ? undefined : rows.find(row => row.id === task.id)!;
 			if (previous && !editableRecord(table, previous)) { throw new Error('仅初始状态允许编辑或停用'); }
@@ -395,6 +411,7 @@ export function previewRecords(app: Application): Records & { initialRows: Choic
 			};
 			if (!previous && table.workflow) { row[table.workflow.fieldId] = table.workflow.initial; }
 			validateRecord(table, row, values, previous);
+			if (table.publication) { editions.save(table, row, previous); }
 			if (previous) { rows[rows.indexOf(previous)] = row; }
 			else { rows.unshift(row); }
 			return row;

@@ -15,7 +15,7 @@ import { customerApp, emptyApp, tablePageId, validateApplication } from '../out/
 import { materialize } from '../out/forms.js';
 import { findNode } from '../out/pageModel.js';
 import { blankSitePage, cardField, collectionBlock, group, portalTemplate, siteBlock } from '../out/site.js';
-import { storefront } from '../out/starters.js';
+import { contentStudio, storefront } from '../out/starters.js';
 
 // Exercise both sources through the shared React tree. No browser, network or editor process is required.
 const temp = mkdtempDisposableSync(join(tmpdir(), 'application-view-'));
@@ -415,4 +415,21 @@ test('订单接口只接收标识和数量，断线重试复用原请求，修�
 	assert.deepEqual(await client.records.orders(table, signal), [receipt]);
 	assert.notEqual(reviewOrder(changeQuantity(review, 1, 1)).requestId, review.requestId);
 	assert.deepEqual(changeQuantity(review, 1, 0).items, []);
+});
+
+test('刊物预览的首页展示生效快照，工作稿另存、待审和下线都与读者视图隔离', async () => {
+	const app = contentStudio();
+	const table = app.tables[0];
+	const store = previewRecords(app);
+	const reader = { ...store, reading: true };
+	const before = await reader.detail(table, 1);
+	await store.write({ action: 'update', table, id: 1 }, { $version: 1, title: '冬日特刊' });
+	await store.decide(table, 1, { version: 2, action: 'submit' });
+	assert.equal((await store.list(table, '$status=pending', undefined, ['$status']))[0].$status, 'pending');
+	assert.equal((await reader.detail(table, 1)).title, before.title);
+	assert.equal((await reader.list(table, 'q=冬日特刊')).length, 0);
+	await store.decide(table, 1, { version: 2, action: 'approve' });
+	assert.equal((await reader.detail(table, 1)).title, '冬日特刊');
+	await store.decide(table, 1, { version: 2, action: 'unpublish' });
+	assert.equal(await reader.count(table), await store.count(table) - 1);
 });

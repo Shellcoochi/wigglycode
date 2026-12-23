@@ -1,0 +1,28 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+.publication-panel {
+	display: grid;
+	gap: 10px;
+	margin: 12px 0;
+	padding: 14px;
+	border: 1px solid var(--border);
+	border-radius: 10px;
+	background: var(--muted);
+}
+.publication-panel > header, .publication-panel div {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+}
+.publication-panel header span, .publication-panel small { color: var(--muted-foreground); font-size: 12px; }
+.publication-panel select { margin-left: auto; max-width: 100%; background: var(--background); border-radius: 5px; padding: 5px; }
+.publication-panel > form { display: grid; gap: 12px; }
+.publication-panel div:empty { display: none; }
+.edition-status { display: inline-block; font-size: 12px; white-space: nowrap; padding: 3px 9px; border-radius: 6px; background: var(--muted); }
+.edition-status[data-state=pending], .edition-status[data-state=scheduled] { color: #8a4b12; background: #fff1cf; }
+.edition-status[data-state=approved] { color: #19604b; background: #e0f6eb; }
+.edition-status[data-state=rejected] { color: #a72f21; background: #ffece8; }

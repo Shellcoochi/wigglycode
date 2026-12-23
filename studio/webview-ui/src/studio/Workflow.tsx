@@ -11,6 +11,7 @@ import { participants, transitionFields, type Workflow } from '../../../src/work
 import { Input } from '../components/ui/input';
 import { ActionButton, Dialog, Icon, nextId, type Editor } from './controls';
 import './workflow.css';
+import { PublicationSettings } from './PublicationSettings';
 
 type Transition = Workflow['transitions'][number];
 type Edit = { kind: 'remove' } | { kind: 'edit'; focus?: string } | { kind: 'add'; from: string };
@@ -279,7 +280,7 @@ export function Workflows({ app, update, onAccess }: Editor & { onAccess: () => 
 			<div className="row"><small className="grow">状态字段 · {table.fields.find(field => field.id === flow.fieldId)!.label}</small>
 				<ActionButton icon="shield" variant="ghost" onClick={onAccess}>管理角色权限</ActionButton>
 			</div>
-		</> : <div className="workflow-empty stack">
+		</> : !table.publication && <div className="workflow-empty stack">
 			<Icon name="git-branch" />
 			<h2>为「{table.name}」设置流转流程</h2>
 			<p>选择哪个角色能执行哪项操作，以及操作后的状态。只有初始状态的记录可以直接编辑。</p>
@@ -288,6 +289,8 @@ export function Workflows({ app, update, onAccess }: Editor & { onAccess: () => 
 				<ActionButton icon="shield" variant="default" onClick={onAccess}>设置角色权限</ActionButton>
 			</>}
 		</div>}
+		{!flow && !table.catalog && !table.activeFieldId &&
+			<PublicationSettings key={table.id} app={app} table={table} update={update} onAccess={onAccess} />}
 		{edit && <WorkflowDialog app={app} table={table} update={update} edit={edit} close={() => open(undefined)} />}
 	</section>;
 }

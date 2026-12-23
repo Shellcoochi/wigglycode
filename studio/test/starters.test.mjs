@@ -44,7 +44,7 @@ test('内容模板的匿名角色只读，文章卡片显示摘要，编辑表�
 		{ pageId: home.meta.id, actions: ['view'] },
 		{ pageId: tablePageId('articles'), actions: ['view'], readFields: ['title', 'category', 'author', 'summary', 'body'] }
 	]);
-	assert.deepEqual(organizations[0].roleIds, [editor.id]);
+	assert.deepEqual(organizations[0].roleIds, [editor.id, app.tables[0].publication.reviewerRoleId]);
 	assert.deepEqual(editor.grants.find(grant => grant.pageId === tablePageId('articles')).actions, ['view', 'open', 'create', 'update']);
 	assert.deepEqual(collections(home), [['articles', 'cards', undefined]]);
 	const cards = findNode('collection-cards-articles', home.components);
