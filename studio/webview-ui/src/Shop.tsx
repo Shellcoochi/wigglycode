@@ -3,12 +3,13 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { createContext, useCallback, useContext, useState, type PropsWithChildren } from 'react';
-import type { Application, Table } from '../../src/application';
+import { createContext, useCallback, useContext, useState, type ComponentProps, type PropsWithChildren, type ReactNode } from 'react';
+import type { Table } from '../../src/application';
 import { priceCents, useQuery, type Order, type OrderItem, type Records } from './applicationRecords';
 import { Button } from './components/ui/button';
 import { ActionButton } from './studio/controls';
-import { dateFormat, fieldFor, pageFor, valueOf, type Choices } from './studio/RecordFields';
+import { dateFormat, type Row } from './studio/RecordFields';
+import './shop.css';
 
 interface Cart {
 	items: OrderItem[];
@@ -20,6 +21,7 @@ interface Cart {
 
 interface ShopSession {
 	allowed: (table: Table, action: 'order' | 'manageOrders') => boolean;
+	designing: boolean;
 	login?: () => void;
 	records: Records;
 }
@@ -27,21 +29,41 @@ interface ShopSession {
 interface CartStore extends ShopSession {
 	carts: Map<string, Cart>;
 	save: (table: Table, cart: Cart) => void;
+	favorites: Map<string, FavoriteUpdate>;
+	setFavorite: (table: Table, productId: number, favorite: boolean, before: number[]) => void;
+}
+
+interface FavoriteUpdate {
+	ids: number[];
+	pending?: number;
+	error?: string;
 }
 
 const CartContext = createContext<CartStore | undefined>(undefined);
+const FavoritesContext = createContext<number[] | undefined>(undefined);
 
 /** Keep independent carts across site navigation and stock refreshes, scoped to this account. */
 export function ShoppingSession({ children, ...session }: PropsWithChildren<ShopSession>) {
 	const [carts, setCarts] = useState(() => new Map<string, Cart>());
+	const [favorites, update] = useState(() => new Map<string, FavoriteUpdate>());
 	function save(table: Table, cart: Cart) {
 		setCarts(previous => new Map(previous).set(table.id, cart));
 	}
-	return <CartContext.Provider value={{ ...session, carts, save }}>{children}</CartContext.Provider>;
+	/** Publish the confirmed set to every instance. Only one write per catalog can be in flight. */
+	async function setFavorite(table: Table, productId: number, favorite: boolean, before: number[]) {
+		const publish = (next: FavoriteUpdate) => update(previous => new Map(previous).set(table.id, next));
+		publish({ ids: before, pending: productId });
+		try {
+			publish({ ids: await session.records.setFavorite(table, productId, favorite) });
+		} catch (error) {
+			publish({ ids: before, error: error.message });
+		}
+	}
+	return <CartContext.Provider value={{ ...session, carts, save, favorites, setFavorite }}>{children}</CartContext.Provider>;
 }
 
 const yuan = new Intl.NumberFormat('zh-CN');
-function money(cents: number) {
+export function money(cents: number) {
 	return '¥' + yuan.format(Math.floor(cents / 100)) + '.' + String(cents % 100).padStart(2, '0');
 }
 
@@ -81,27 +103,62 @@ function Orders({ records, table, manager, latest }: { records: Records; table: 
 	</section>;
 }
 
-interface ShopProps {
-	app: Application;
+type ProductActionProps = ComponentProps<typeof Button> & {
 	table: Table;
-	data: Choices;
+	row: Row;
+	action: 'cart' | 'favorite';
+};
+
+/** Read the row at click time. The detail dialog and the repeated card share one authorized cart. */
+export function ProductAction({ table, row, action, children, ...props }: ProductActionProps) {
+	const { allowed, carts, save, favorites, setFavorite, designing } = useContext(CartContext)!;
+	const ids = useContext(FavoritesContext);
+	if (!allowed(table, 'order')) { return null; }
+	if (action === 'favorite') {
+		const pending = favorites.get(table.id)?.pending;
+		const saved = ids?.includes(row.id);
+		return <Button {...props} type="button" aria-pressed={saved} aria-busy={pending === row.id}
+			disabled={!ids || pending !== undefined} onClick={() => setFavorite(table, row.id, !saved, ids!)}>
+			{pending === row.id ? '保存中…' : saved ? '取消收藏' : children}
+		</Button>;
+	}
+	const cart = carts.get(table.id) ?? { items: [] };
+	const quantity = cart.items.find(item => item.productId === row.id)?.quantity ?? 0;
+	const available = Number(row[table.catalog!.stockField]);
+	const disabled = !!table.activeFieldId && !row[table.activeFieldId];
+	return <Button {...props} type="button" disabled={!designing && (!!cart.phase || disabled || quantity >= available)}
+		aria-live="polite" onClick={() => save(table, changeQuantity(cart, row.id, quantity + 1))}>
+		{disabled ? '商品已下架' : !available ? '已售罄' : quantity >= available ? '已达库存上限'
+			: quantity ? '再加一件（已选 ' + quantity + '）' : children}
+	</Button>;
+}
+
+interface ShopProps {
+	table: Table;
+	rows: Row[];
+	columns?: number;
+	favoritesOnly?: boolean;
+	children: (products: Row[]) => ReactNode;
 	refresh: () => void;
 }
 
 /** Keep product display fields and customer permissions separate from table management. */
-export function Shop({ app, table, data, refresh }: ShopProps) {
-	const { carts, save, records, allowed, login } = useContext(CartContext)!;
+export function Shop({ table, rows, columns, favoritesOnly, children, refresh }: ShopProps) {
+	const { carts, save, records, allowed, login, favorites, designing } = useContext(CartContext)!;
 	const buyer = allowed(table, 'order');
 	const manager = allowed(table, 'manageOrders');
 	const { nameField, priceField, stockField } = table.catalog!;
-	const columns = pageFor(app, table).columns
-		.filter(id => ![nameField, priceField, stockField, table.activeFieldId].includes(id))
-		.map(id => fieldFor(table, id));
-	const products = data[table.id].filter(row => !table.activeFieldId || row[table.activeFieldId]);
+	const products = rows.filter(row => !table.activeFieldId || row[table.activeFieldId]);
+	const [revision, retry] = useState(0);
+	const updated = favorites.get(table.id);
+	// Sample products stay editable on a favorites-only canvas. Preview uses its own member data.
+	const snapshot = designing && favoritesOnly ? products.map(row => row.id) : !buyer || designing ? [] : updated?.ids;
+	const { data: saved, error } = useQuery(useCallback(signal => records.favorites(table, signal), [records, table, revision]), snapshot);
+	const visible = favoritesOnly ? products.filter(row => saved?.includes(row.id)) : products;
 	const stock = new Map(products.map(row => [row.id, Number(row[stockField])]));
 	const cart: Cart = carts.get(table.id) ?? { items: [] };
 	const quantities = new Map(cart.items.map(item => [item.productId, item.quantity]));
-	const lines = data[table.id].filter(row => quantities.has(row.id)).map(row => ({
+	const lines = rows.filter(row => quantities.has(row.id)).map(row => ({
 		id: row.id, name: String(row[nameField]), price: priceCents(row[priceField]),
 		quantity: quantities.get(row.id)!, available: stock.get(row.id) ?? 0
 	}));
@@ -121,27 +178,19 @@ export function Shop({ app, table, data, refresh }: ShopProps) {
 		}
 	}
 
+	if (favoritesOnly && !buyer) {
+		return login ? <Button onClick={login}>登录后查看收藏</Button> : <p className="muted">仅会员可查看个人收藏</p>;
+	}
 	return <section className="shop" aria-label={table.name}>
 		<div className="shop-main" data-cart={buyer}>
-			<div className="shop-products">
-				{!products.length && <p className="muted">暂无在售商品</p>}
-				{products.map(row => {
-					const available = stock.get(row.id)!;
-					const quantity = quantities.get(row.id) ?? 0;
-					return <article key={row.id}>
-						<h3>{row[nameField]}</h3>
-						{columns.map(field => row[field.id] !== null && row[field.id] !== '' &&
-							<p key={field.id}><span>{field.label}</span>{valueOf(app, table, field, row, data)}</p>)}
-						<div className="shop-price">
-							<strong>{money(priceCents(row[priceField]))}</strong>
-							<small>{available ? '库存 ' + available : '已售罄'}</small>
-						</div>
-						{buyer && <Button variant="outline" disabled={!!cart.phase || quantity >= available} aria-live="polite"
-							onClick={() => save(table, changeQuantity(cart, row.id, quantity + 1))}>
-							{!available ? '已售罄' : quantity >= available ? '已达库存上限' : quantity ? '再加一件（已选 ' + quantity + '）' : '加入购物车'}
-						</Button>}
-					</article>;
-				})}
+			<div className="shop-catalog" data-columns={columns}>
+				{error && <p role="alert" className="issue">{error}
+					<ActionButton icon="refresh" onClick={() => retry(value => value + 1)}>重新加载收藏</ActionButton>
+				</p>}
+				{updated?.error && <p role="alert" className="issue">收藏更新失败 · {updated.error}</p>}
+				{favoritesOnly && !saved && !error && <p className="muted">正在加载收藏…</p>}
+				{!visible.length && (!favoritesOnly || saved) && <p className="muted">{favoritesOnly ? '还没有收藏的在售商品' : '暂无在售商品'}</p>}
+				<FavoritesContext.Provider value={saved}>{children(visible)}</FavoritesContext.Provider>
 			</div>
 			{buyer && <section className="shop-cart" aria-label="购物车">
 				<header><h3>{cart.phase ? '确认订单' : '购物车'}</h3>
@@ -173,6 +222,6 @@ export function Shop({ app, table, data, refresh }: ShopProps) {
 			</section>}
 		</div>
 		{login && <Button onClick={login}>登录后下单</Button>}
-		{(buyer || manager) && <Orders records={records} table={table} manager={manager} latest={cart.receipt?.id} />}
+		{!favoritesOnly && (buyer || manager) && <Orders records={records} table={table} manager={manager} latest={cart.receipt?.id} />}
 	</section>;
 }

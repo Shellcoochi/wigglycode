@@ -54,6 +54,8 @@ export interface Records {
 	history(table: Table, id: number, signal: AbortSignal): Promise<HistoryEntry[]>;
 	transition(table: Table, id: number, transitionId: string): Promise<Row>;
 	orders(table: Table, signal: AbortSignal): Promise<Order[]>;
+	favorites(table: Table, signal: AbortSignal): Promise<number[]>;
+	setFavorite(table: Table, productId: number, favorite: boolean): Promise<number[]>;
 	placeOrder(table: Table, order: { requestId: string; items: OrderItem[] }): Promise<Order>;
 	write(task: Exclude<RecordTask, { action: 'detail' }>, record?: Record<string, Value>): Promise<Row>;
 }
@@ -115,6 +117,15 @@ export function previewRecords(app: Application): Records & { initialRows: Choic
 	const tables = new Map(app.tables.map(table => [table.id, sampleRows(table, repeated.has(table.id))]));
 	const history = new Map<string, HistoryEntry[]>();
 	const orders = new Map<string, Map<string, Order>>();
+	const saved = new Map<string, Set<number>>();
+
+	/** The preview member sees only active products in the current table, just like the API. */
+	function favoriteIds(table: Table) {
+		const selected = saved.get(table.id);
+		return tables.get(table.id)!
+			.filter(row => selected?.has(row.id) && (!table.activeFieldId || row[table.activeFieldId]))
+			.map(row => row.id).sort((a, b) => a - b);
+	}
 	return {
 		initialRows: Object.fromEntries(tables),
 		async list(table, query) {
@@ -129,6 +140,21 @@ export function previewRecords(app: Application): Records & { initialRows: Choic
 		},
 		async orders(table) {
 			return [...orders.get(table.id)?.values() ?? []].reverse();
+		},
+		async favorites(table) {
+			return favoriteIds(table);
+		},
+		async setFavorite(table, productId, favorite) {
+			const selected = saved.get(table.id) ?? new Set<number>();
+			if (favorite) {
+				const row = tables.get(table.id)!.find(product => product.id === productId);
+				if (!row || (table.activeFieldId && !row[table.activeFieldId])) { throw new Error('商品已下架'); }
+				selected.add(productId);
+			} else {
+				selected.delete(productId);
+			}
+			saved.set(table.id, selected);
+			return favoriteIds(table);
 		},
 		async placeOrder(table, { requestId, items }) {
 			const submitted = orders.get(table.id) ?? new Map<string, Order>();

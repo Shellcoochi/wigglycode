@@ -11,7 +11,7 @@ import { buildSync } from 'esbuild';
 import { customerApp, emptyApp } from '../out/application.js';
 import { materialize } from '../out/forms.js';
 import { blankSitePage } from '../out/site.js';
-import { contentStudio } from '../out/starters.js';
+import { contentStudio, storefront } from '../out/starters.js';
 import { drag, setupEditor } from './editorFixture.mjs';
 
 const root = join(import.meta.dirname, '..');
@@ -324,4 +324,22 @@ test('专题页隐藏导航，其他页面共享页头，跨断点调整字号�
 	await click('预览');
 	assert.equal(canvas().querySelector('.site-header'), null);
 	assert.equal(canvas().querySelector('.site-content [data-renderer-id="root"] > *').style.fontSize, '18px');
+});
+
+test('橱窗复用卡片编辑，给第三个商品插入收藏按钮，再把动作改为加购', async t => {
+	const { click, canvas, hit, choose, find, draft } = await workspace(t, storefront());
+	await hit('[data-record-id="3"] [data-field="name"]');
+	await click('收藏按钮');
+	const current = () => canvas().querySelector('[data-selected]');
+	assert.equal(current().dataset.shopAction, 'favorite');
+	assert.equal(current().closest('[data-record-id]').dataset.recordId, '3');
+	await choose(find('.site-inspector section select'), ':cart');
+	assert.equal(current().dataset.shopAction, 'cart');
+	assert.equal(current().textContent, '加入购物车');
+	await click('返回上层');
+	await choose(find('[aria-label="商品范围"]'), 'favorites');
+	assert.equal(canvas().querySelector('[data-view="shop"]').dataset.favorites, 'true');
+	assert.equal(draft().access.roles.find(item => item.name === '访客').grants.some(item => item.pageId === 'favorites'), false);
+	await click('撤销');
+	assert.equal(canvas().querySelector('[data-view="shop"]').dataset.favorites, undefined);
 });

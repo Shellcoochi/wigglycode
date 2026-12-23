@@ -13,8 +13,8 @@ import { snapshot } from '../out/applicationProject.js';
 import { writeStarter } from '../out/start.js';
 import { exportDesign, materialize, parseDesignArchive } from '../out/forms.js';
 import { findNode } from '../out/pageModel.js';
-import { bindCollection, collectionBlock, portalTemplate } from '../out/site.js';
-import { contentStudio, expenseApproval, salesBoard, storefront } from '../out/starters.js';
+import { bindCollection, cardBindings, changeCardSource, collectionBlock, portalTemplate, shopAction } from '../out/site.js';
+import { contentStudio, expenseApproval, productTable, salesBoard, storefront } from '../out/starters.js';
 
 /** Check the actual artifacts handed to another workspace, including generated input bindings. */
 function roundTrip(app) {
@@ -104,10 +104,12 @@ test('报销模板支持退回、重提和通过，状态仅用于展示与筛�
 
 test('小店模板把匿名浏览、会员下单和店员管理分开授权', () => {
 	const { app, forms } = roundTrip(storefront());
-	const [home] = app.site.pages;
+	const [home, favorites] = app.site.pages;
 	const [products] = app.tables;
 	assert.deepEqual(products.catalog, { nameField: 'name', priceField: 'price', stockField: 'stock' });
 	assert.deepEqual(collections(home), [['products', 'shop', undefined]]);
+	assert.deepEqual(collections(favorites), [['products', 'shop', undefined]]);
+	assert.equal(findNode('collection-shop-products', favorites.components).props['data-favorites'], true);
 	assert.equal(findNode('input_description', forms.products.components).props.multiline, true);
 	assert.ok(app.pages[0].columns.includes('category') && app.pages[0].columns.includes('description'));
 	const [guest, member, staff] = app.access.roles;
@@ -115,6 +117,7 @@ test('小店模板把匿名浏览、会员下单和店员管理分开授权', ()
 	assert.deepEqual(app.access.organizations.map(org => org.roleIds), [[member.id], [staff.id]]);
 	for (const role of [guest, member, staff]) {
 		assert.deepEqual(role.grants.find(grant => grant.pageId === home.meta.id).actions, ['view']);
+		assert.equal(role.grants.some(grant => grant.pageId === favorites.meta.id), role === member);
 	}
 	const rights = role => role.grants.find(grant => grant.pageId === tablePageId(products.id)).actions;
 	assert.deepEqual(rights(guest), ['view']);
@@ -122,6 +125,47 @@ test('小店模板把匿名浏览、会员下单和店员管理分开授权', ()
 	assert.deepEqual(rights(staff), ['view', 'create', 'update', 'disable', 'manageOrders']);
 	const renamed = renameField(app, products.id, 'stock', 'available');
 	assert.equal(renamed.tables[0].catalog.stockField, 'available');
+	for (const page of renamed.site.pages) {
+		assert.ok(findNode('collection-shop-products', page.components).children.some(child => child.props['data-field'] === 'available'));
+	}
+});
+
+test('更换商品表保留单元排版、会员筛选和动作，改成普通列表后移除商品专属设置', () => {
+	const app = storefront();
+	const source = app.tables[0];
+	const favorites = app.site.pages[1];
+	const shop = findNode('collection-shop-products', favorites.components);
+	const target = productTable('goods', '商品目录', 0, 0);
+	const bindings = cardBindings(shop, source);
+	const mapping = new Map(bindings.map(({ node, field }) => [node.id, field.id]));
+	assert.throws(() => changeCardSource(favorites, shop.id, source, customerApp().tables[0], mapping), /商品表/);
+	const rebound = changeCardSource(favorites, shop.id, source, target, mapping);
+	const next = findNode(shop.id, rebound.components);
+	assert.deepEqual(next.children, shop.children);
+	assert.equal(next.props['data-collection'], 'goods');
+	assert.equal(next.props['data-favorites'], true);
+	assert.equal(next.props['data-columns'], 2);
+	const regenerated = bindCollection(rebound, shop.id, 'shop', target, undefined, ['price']);
+	assert.equal(findNode(shop.id, regenerated.components).props['data-favorites'], true);
+	const cards = bindCollection(regenerated, shop.id, 'cards', target);
+	assert.equal(findNode(shop.id, cards.components).props['data-favorites'], undefined);
+	assert.equal(findNode(shop.id, cards.components).children.some(item => item.props['data-shop-action']), false);
+	assert.equal(findNode(shop.id, bindCollection(cards, shop.id, 'metric', target).components).props['data-columns'], undefined);
+});
+
+test('收藏与加购必须放在商品橱窗内，不能与跳转或详情动作混用', () => {
+	const app = storefront();
+	const [home] = app.site.pages;
+	const action = shopAction('cart');
+	home.components[0].children.push(action);
+	assert.throws(() => validateApplication(app), /商品操作/);
+	home.components[0].children.pop();
+	findNode('collection-shop-products', home.components).children.push(action);
+	action.props['data-page'] = home.meta.id;
+	assert.throws(() => validateApplication(app), /商品操作/);
+	delete action.props['data-page'];
+	action.props['data-detail'] = true;
+	assert.throws(() => validateApplication(app), /商品操作/);
 });
 
 test('商品橱窗不能绑定普通表，仍有橱窗或订单授权时不能取消商品配置', () => {
@@ -133,7 +177,7 @@ test('商品橱窗不能绑定普通表，仍有橱窗或订单授权时不能�
 	assert.throws(() => bindCollection(home, 'collection-shop-products', 'shop', ordinary), /商品表/);
 	delete products.catalog;
 	assert.throws(() => validateApplication(app), /数据区块/);
-	app.site.pages[0] = bindCollection(home, 'collection-shop-products', 'cards', products);
+	app.site.pages = app.site.pages.map(page => bindCollection(page, 'collection-shop-products', 'cards', products));
 	assert.throws(() => validateApplication(app), /商品表/);
 });
 

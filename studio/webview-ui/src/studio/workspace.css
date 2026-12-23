@@ -13,6 +13,7 @@
 .studio .material-icon.home { mask-image: url("lucide-static/icons/house.svg"); }
 .studio .material-icon.browser { mask-image: url("lucide-static/icons/panels-top-left.svg"); }
 .studio .material-icon.dashboard { mask-image: url("lucide-static/icons/gauge.svg"); }
+.studio .material-icon.heart { mask-image: url("lucide-static/icons/heart.svg"); }
 .studio .material-icon.package { mask-image: url("lucide-static/icons/package.svg"); }
 .studio .material-icon.shield-compact { mask-image: url("lucide-static/icons/shield-check.svg"); }
 .studio .material-icon.layers { mask-image: url("lucide-static/icons/layers.svg"); }

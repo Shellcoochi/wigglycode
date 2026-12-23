@@ -6,11 +6,11 @@
 import { createContext, useContext, type ComponentProps, type CSSProperties, type ReactNode } from 'react';
 import { visitPage, type Application, type Table } from '../../src/application';
 import type { PageSchema } from '../../src/pageModel';
-import type { RecordTask } from './applicationRecords';
+import { priceCents, type RecordTask } from './applicationRecords';
 import { Button } from './components/web-designer/material/button/button';
 import { Container } from './components/web-designer/material/container/container';
 import { Text } from './components/web-designer/material/text/text';
-import { Shop } from './Shop';
+import { money, ProductAction, Shop } from './Shop';
 import { ActionButton } from './studio/controls';
 import { caption, fieldFor, pageFor, tableFor, valueOf, type Choices, type Row } from './studio/RecordFields';
 
@@ -28,7 +28,7 @@ export function collectionTables(app: Application, page: PageSchema): Set<string
 		const id = node.props?.['data-collection'];
 		if (typeof id === 'string') {
 			ids.add(id);
-			if (node.props?.['data-view'] === 'board' || node.props?.['data-view'] === 'shop') {
+			if (node.props?.['data-view'] === 'board') {
 				const table = tableFor(app, id);
 				const visible = new Set([...pageFor(app, table).columns, node.props?.['data-group']]);
 				for (const field of table.fields) {
@@ -55,6 +55,7 @@ interface Binding {
 	'data-view': 'metric' | 'cards' | 'board' | 'shop';
 	'data-group'?: string;
 	'data-columns'?: number;
+	'data-favorites'?: boolean;
 	children?: ReactNode;
 }
 
@@ -65,6 +66,7 @@ interface CardRecord {
 	row: Row;
 	data: Choices;
 	open: CollectionSource['open'];
+	product: boolean;
 }
 
 const CardContext = createContext<CardRecord | undefined>(undefined);
@@ -82,7 +84,8 @@ function CardText(props: ComponentProps<typeof Text> & { 'data-field'?: string; 
 	if (!id && !detail) { return <Text {...props} />; }
 	const { app, table, row, data } = card!;
 	const field = id && fieldFor(table, id);
-	const content = field ? valueOf(app, table, field, row, data) : props.children;
+	const content = field && card!.product && field.id === table.catalog!.priceField
+		? money(priceCents(row[field.id])) : field ? valueOf(app, table, field, row, data) : props.children;
 	return <Text {...props}>
 		{field && props['data-label'] && <span className="muted">{field.label}</span>}
 		{detail
@@ -92,8 +95,10 @@ function CardText(props: ComponentProps<typeof Text> & { 'data-field'?: string; 
 }
 
 /** A detail action is local to this instance. Ordinary page links keep their delegated navigation. */
-function CardButton(props: ComponentProps<typeof Button> & { 'data-detail'?: boolean }) {
+function CardButton(props: ComponentProps<typeof Button> & { 'data-detail'?: boolean; 'data-shop-action'?: 'cart' | 'favorite' }) {
 	const card = useContext(CardContext);
+	const action = props['data-shop-action'];
+	if (action) { return <ProductAction {...props} table={card!.table} row={card!.row} action={action} />; }
 	if (!props['data-detail']) { return <Button {...props} />; }
 	return <Button {...props} type="button" onClick={() => openCardDetail(card!)} />;
 }
@@ -107,20 +112,26 @@ function Collection(props: Binding) {
 		return <div role="alert" className="issue">{error} <ActionButton icon="refresh" onClick={refresh}>重新加载</ActionButton></div>;
 	}
 	if (!data) { return <p className="muted">正在加载{table.name}…</p>; }
-	if (view === 'shop') { return <Shop app={app} table={table} data={data} refresh={refresh} />; }
 	const rows = data[table.id];
 	if (view === 'metric') {
 		return <div className="site-metric"><span>{table.name}</span><strong>{rows.length}</strong></div>;
 	}
-	if (!rows.length) { return <p className="muted">暂无{table.name}</p>; }
-	if (view === 'cards') {
+	if (view === 'cards' || view === 'shop') {
 		const style = { '--card-columns': props['data-columns'] } as CSSProperties;
-		return <ul className="site-cards" style={style} aria-label={table.name}>
-			{rows.map(row => <li key={row.id} className="site-card-item" data-record-id={row.id}>
-				<CardContext.Provider value={{ app, table, row, data, open }}>{props.children}</CardContext.Provider>
+		// The shop controls visibility and checkout. Its item tree is identical to every other card.
+		const items = (visible: Row[]) => <ul className="site-cards" style={style} aria-label={table.name}>
+			{visible.map(row => <li key={row.id} className="site-card-item" data-record-id={row.id}>
+				<CardContext.Provider value={{ app, table, row, data, open, product: view === 'shop' }}>{props.children}</CardContext.Provider>
 			</li>)}
 		</ul>;
+		if (view === 'shop') {
+			return <Shop table={table} rows={rows} refresh={refresh} columns={props['data-columns']} favoritesOnly={props['data-favorites']}>
+				{items}
+			</Shop>;
+		}
+		return rows.length ? items(rows) : <p className="muted">暂无{table.name}</p>;
 	}
+	if (!rows.length) { return <p className="muted">暂无{table.name}</p>; }
 	const group = fieldFor(table, props['data-group']!);
 	const columns = pageFor(app, table).columns.filter(id => id !== group.id).map(id => fieldFor(table, id));
 	const cards = (items: Row[]) => items.map(row =>

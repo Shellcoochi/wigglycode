@@ -194,13 +194,25 @@ export function storefront(): Application {
 				picture('gear', '保温壶、营灯和搪瓷杯', 'camp', { flex: '4 1 0', minHeight: 220 })
 			], { gap: 0, borderRadius: 12, overflow: 'hidden', backgroundColor: '#f5efe4' }, true),
 			text('heading', '区块标题', '山野好物', { fontSize: 22, fontWeight: 600, color: '#214b3f' }, 'h2'),
-			insetCollection('shop', products)
+			insetCollection('shop', products, undefined, ['name', 'category', 'description', 'price', 'stock'])
+		])
+	]);
+	const saved = insetCollection('shop', products);
+	saved.props!['data-favorites'] = true;
+	saved.props!['data-columns'] = 2;
+	const favorites = sitePage('favorites', '我的收藏', [
+		section('saved', '收藏商品', [
+			text('heading', '区块标题', '我的收藏', { fontSize: 24, fontWeight: 600, color: '#214b3f' }, 'h1'),
+			saved
 		])
 	]);
 	const readHome: Grant = { pageId: home.meta.id, actions: ['view'] };
 	const pageId = tablePageId(products.id);
 	const visitor: Role = { id: crypto.randomUUID(), name: '访客', grants: [readHome, { pageId, actions: ['view'] }] };
-	const member: Role = { id: crypto.randomUUID(), name: '会员', grants: [readHome, { pageId, actions: ['view', 'order'] }] };
+	const member: Role = {
+		id: crypto.randomUUID(), name: '会员',
+		grants: [readHome, { pageId, actions: ['view', 'order'] }, { pageId: favorites.meta.id, actions: ['view'] }]
+	};
 	const staff: Role = {
 		id: crypto.randomUUID(), name: '店员',
 		grants: [readHome, { pageId, actions: ['view', 'create', 'update', 'disable', 'manageOrders'] }]
@@ -211,7 +223,7 @@ export function storefront(): Application {
 			...defaultPage(products), title: '商品列表', display: '{{name}}', columns: ['category', 'description', 'price', 'stock', 'active'],
 			filters: ['category', 'active']
 		}],
-		site: { pages: [home], accent: '#285943', footer: '野里小店   /   山野用品' },
+		site: { pages: [home, favorites], accent: '#285943', footer: '野里小店   /   山野用品' },
 		access: {
 			publicRoleId: visitor.id, roles: [visitor, member, staff],
 			organizations: [

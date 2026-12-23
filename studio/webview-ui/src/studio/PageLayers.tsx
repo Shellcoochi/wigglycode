@@ -4,6 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent } from 'react';
+import { repeatsRecords } from '../../../src/application';
 import { findNode, type DesignerNode, type PageSchema } from '../../../src/pageModel';
 import type { DropResult } from '../components/web-designer/types';
 import { Icon } from './controls';
@@ -21,7 +22,7 @@ interface LayerProps {
 function targetAt(event: DragEvent<HTMLButtonElement>, node: DesignerNode): DropResult {
 	const rect = event.currentTarget.getBoundingClientRect();
 	const y = (event.clientY - rect.top) / rect.height;
-	const container = node.isContainer && (!node.props?.['data-collection'] || node.props['data-view'] === 'cards');
+	const container = node.isContainer && (!node.props?.['data-collection'] || repeatsRecords(node));
 	const inside = container && y > 0.25 && y < 0.75;
 	return { id: node.id, position: inside ? 'inside' : y < 0.5 ? 'top' : 'bottom' };
 }
@@ -91,7 +92,7 @@ export function PageLayers({ page, drag, selected, pick, move }: LayerProps) {
 	function children(parent: DesignerNode) {
 		return <ul className="layer-list">{parent.children?.map((node, index) => {
 			const collapsed = folded.has(node.id);
-			const icon = node.props?.['data-view'] === 'cards' ? 'layout' : node.props?.['data-field'] ? 'database'
+			const icon = repeatsRecords(node) ? 'layout' : node.props?.['data-field'] ? 'database'
 				: node.isContainer ? 'layers' : 'symbol-file';
 			return <li key={node.id}>
 				<div className="layer-entry" data-drop={target?.id === node.id ? target.position : undefined}>

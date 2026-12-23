@@ -1,0 +1,19 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+/* Grid items must shrink even when a product title or an action label is unbroken. */
+.shop-main, .shop-catalog { min-width: 0; }
+.shop-catalog > .site-cards { align-content: start; }
+.shop-catalog [data-shop-action] {
+	min-width: 0;
+	max-width: 100%;
+	height: auto;
+	min-height: 36px;
+	padding-block: 8px;
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
+.shop-catalog [data-shop-action="favorite"][aria-pressed=true] { border-color: var(--site-accent); }
+.shop-catalog .issue { margin-bottom: 12px; }

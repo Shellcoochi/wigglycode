@@ -4,7 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { useLayoutEffect, useRef, useState } from 'react';
-import { tablePageId, type Application, type Table } from '../../../src/application';
+import { repeatsRecords, tablePageId, type Application, type Table } from '../../../src/application';
 import { applyPageOperations, findNode, type DesignerNode, type PageOperation, type PageSchema } from '../../../src/pageModel';
 import { bindCollection, cardDetail, cardField, collectionViews } from '../../../src/site';
 import { changeLayout, layoutStyle, type Device } from '../../../src/pageLayout';
@@ -75,8 +75,8 @@ function Spacing({ label, value, change }: { label: string; value?: string | num
 type ChangeProperties = (patch: NodePatch, remove?: string[]) => void;
 
 /** Bindings are edited here. The record value displayed in the canvas never enters the design document. */
-function Properties({ app, node, patch, table }: {
-	app: Application; node: DesignerNode; patch: ChangeProperties; table?: Table;
+function Properties({ app, node, patch, table, shop }: {
+	app: Application; node: DesignerNode; patch: ChangeProperties; table?: Table; shop: boolean;
 }) {
 	const { componentName, props = {}, style = {} } = node;
 	const accent = app.site!.accent;
@@ -128,11 +128,17 @@ function Properties({ app, node, patch, table }: {
 		</>;
 		case 'Button': return <>
 			<label>按钮文字<Input value={String(props.children ?? '')} onChange={event => patch({ props: { children: event.target.value } })} /></label>
-			<label>点击动作<select value={props['data-detail'] ? ':detail' : String(props['data-page'] ?? '')} onChange={event => {
-				if (event.target.value === ':detail') { patch({ props: { 'data-detail': true } }, ['data-page']); }
-				else { patch({ props: { 'data-page': event.target.value } }, ['data-detail']); }
+			<label>点击动作<select value={props['data-shop-action'] ? ':' + props['data-shop-action'] : props['data-detail'] ? ':detail' : String(props['data-page'] ?? '')} onChange={event => {
+				const value = event.target.value;
+				if (value === ':cart' || value === ':favorite') {
+					const action = value === ':cart' ? '加入购物车' : '收藏';
+					patch({ title: action, props: { 'data-shop-action': value.slice(1), children: action } }, ['data-page', 'data-detail']);
+				} else if (value === ':detail') {
+					patch({ props: { 'data-detail': true } }, ['data-page', 'data-shop-action']);
+				} else { patch({ props: { 'data-page': value } }, ['data-detail', 'data-shop-action']); }
 			}}>
 				<option value="" disabled>选择页面</option>
+				{shop && <><option value=":cart">加入购物车</option><option value=":favorite">切换收藏</option></>}
 				{table && <option value=":detail">打开当前记录详情</option>}
 				{app.site!.pages.map(item => <option value={item.meta.id} key={item.meta.id}>{item.meta.name}</option>)}
 				{app.pages.map(item => <option value={tablePageId(item.tableId)} key={tablePageId(item.tableId)}>{item.title} · 业务页</option>)}
@@ -186,7 +192,7 @@ function CollectionSettings({ app, page, node, commit, patch, addField, addDetai
 	const view = node.props!['data-view'] as View;
 	const table = tableFor(app, String(node.props!['data-collection']));
 	const choices = view === 'shop' ? app.tables.filter(item => item.catalog) : app.tables;
-	const cards = view === 'cards';
+	const cards = repeatsRecords(node);
 	function switchView(next: View) {
 		if (cards || next === 'cards') { setReplace(next); }
 		else { commit(bindCollection(page, node.id, next, table)); }
@@ -195,7 +201,7 @@ function CollectionSettings({ app, page, node, commit, patch, addField, addDetai
 		{cards
 			? <div className="card-source">
 				<div><small>数据来源</small><strong>{table.name}</strong></div>
-				<ActionButton icon="refresh" variant="ghost" onClick={() => setReplace('cards')}>重新生成</ActionButton>
+				{view === 'cards' && <ActionButton icon="refresh" variant="ghost" onClick={() => setReplace('cards')}>重新生成</ActionButton>}
 			</div>
 			: <label>数据表<select value={table.id} onChange={event => commit(bindCollection(page, node.id, view, choices[event.target.selectedIndex]))}>
 				{choices.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
@@ -219,7 +225,13 @@ function CollectionSettings({ app, page, node, commit, patch, addField, addDetai
 			<CardAppearance style={node.style ?? {}} patch={patch} />
 			<small>点选任意卡片里的内容即可编辑。每条记录共用同一套排版。</small>
 		</>}
-		{view === 'shop' && <small>在数据模型中设置单价和库存字段，在权限中为会员勾选「下单」。</small>}
+		{view === 'shop' && <>
+			<label>商品范围<select aria-label="商品范围" value={node.props!['data-favorites'] ? 'favorites' : 'all'}
+				onChange={event => event.target.value === 'favorites' ? patch({ props: { 'data-favorites': true } }) : patch({}, ['data-favorites'])}>
+				<option value="all">全部在售商品</option><option value="favorites">当前会员的收藏</option>
+			</select></label>
+			<small>在权限中为会员勾选「下单」后，会员可以加购、收藏并查看自己的收藏。</small>
+		</>}
 		{view === 'board' && <label>按字段分组<select value={String(node.props!['data-group'])}
 			onChange={event => commit(bindCollection(page, node.id, view, table, event.target.value))}>
 			{table.fields.map(field => <option key={field.id} value={field.id}>{field.label}</option>)}
@@ -291,7 +303,7 @@ export function SiteInspector({ editing, device, openPalette }: { editing: PageE
 			</div>
 			{node.props?.['data-collection']
 				? <CollectionSettings app={app} page={page} node={styled} commit={commit} patch={patch} addField={addField} addDetail={addDetail} />
-				: <Properties app={app} node={styled} table={table} patch={patch} />}
+				: <Properties shop={card?.props?.['data-view'] === 'shop'} app={app} node={styled} table={table} patch={patch} />}
 			{node.isContainer && container === node && <ActionButton variant="default" icon="add" onClick={openPalette}>
 				{node === card ? '向卡片插入组件' : '向容器插入组件'}
 			</ActionButton>}

@@ -7,7 +7,7 @@ import { createContext, useCallback, useContext, useEffect, useLayoutEffect, use
 import { toast } from 'sonner';
 import type { AccessAction } from '../../src/access';
 import { tablePageId, type Application, type AppPage, type Field, type Table } from '../../src/application';
-import { deviceAt, layoutTree } from '../../src/pageLayout';
+import { deviceAt, layoutTree, type Device } from '../../src/pageLayout';
 import type { PageSchema } from '../../src/pageModel';
 import type { Account } from './applicationClient';
 import { availableTransitions, editableRecord, previewRecords, useQuery, type HistoryEntry, type Records, type RecordTask as Task } from './applicationRecords';
@@ -18,7 +18,7 @@ import { Toaster } from './components/ui/sonner';
 import { Button as FormButton } from './components/web-designer/material/button/button';
 import { TextInput } from './components/web-designer/material/text-input/text-input';
 import { getBindingContext, SafeRenderer } from './components/web-designer/renderer';
-import { ShoppingSession } from './Shop';
+import { ProductAction, ShoppingSession } from './Shop';
 import { ActionButton, Icon } from './studio/controls';
 import { caption, dateFormat, fieldFor, FieldInput, pageFor, tableFor, valueOf, type Choices, type Value } from './studio/RecordFields';
 
@@ -214,6 +214,7 @@ function RecordDialog({ app, forms, records, task, open, close, refresh, revisio
 						<dt>{field.label}</dt><dd>{valueOf(app, table, field, row, data.choices)}</dd>
 					</div>
 				)}</dl>
+				{table.catalog && <ProductAction table={table} row={row} action="cart">加入购物车</ProductAction>}
 				{data.history && <Timeline entries={data.history} />}
 				{data.related.map(({ child, field, rows }) => <section className="related" key={child.id + '.' + field.id}>
 					<header><h3>{child.name} <small>{rows.length}</small></h3>
@@ -340,10 +341,11 @@ type ViewProps = Design & (
 /** Bind only declared page buttons. Never interpret design text as a URL or a script. */
 function PortalPage({ page, selectPage, app, forms, records, samples, viewport }: Design & DataView & { page: PageSchema; samples?: Choices; viewport?: number } & Pick<Navigation, 'selectPage'>) {
 	// The editor supplies its logical viewport. A published site follows its own browser window.
-	const [device, setDevice] = useState(() => deviceAt(window.innerWidth));
+	const [device, setDevice] = useState<Device>('desktop');
 	useLayoutEffect(() => {
 		if (viewport !== undefined) { return; }
 		const resize = () => setDevice(deviceAt(window.innerWidth));
+		resize();
 		window.addEventListener('resize', resize);
 		return () => window.removeEventListener('resize', resize);
 	}, [viewport]);
@@ -410,8 +412,8 @@ export function ApplicationView({ app, forms, preview, navigation, records: supp
 		return <div className="entry" ref={frame}><section><h2>还没有页面</h2>{controls}</section></div>;
 	}
 	const body = <AccountContext.Provider value={account}>
-		<ShoppingSession key={mode} records={records} login={guest ? login : undefined}
-			allowed={(table, action) => preview ? action === 'order' : can(account, table, action)}>
+		<ShoppingSession designing={mode === 'design'} key={mode} records={records} login={guest ? login : undefined}
+			allowed={(table, action) => preview ? action === 'order' : !!account && 'member' in account && can(account, table, action)}>
 			{content ? <PortalPage viewport={preview?.viewport} key={current} app={app} forms={forms} records={records} samples={samples} page={content} selectPage={selectPage} />
 				: page ? <RecordList key={current} app={app} page={page} forms={forms} records={records} preview={preview} />
 					: <main className="empty"><h2>找不到该页面</h2><Button onClick={() => selectPage(home)}>返回首页</Button></main>}

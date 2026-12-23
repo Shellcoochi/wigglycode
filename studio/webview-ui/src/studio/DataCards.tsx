@@ -70,7 +70,8 @@ export function ChangeCardSource({ app, page, node, commit }: {
 	app: Application; page: PageSchema; node: DesignerNode; commit: (page: PageSchema) => void;
 }) {
 	const [draft, setDraft] = useState<{ targetId?: string; mapping: Map<string, string> }>();
-	if (app.tables.length < 2) { return null; }
+	const choices = node.props?.['data-view'] === 'shop' ? app.tables.filter(table => table.catalog) : app.tables;
+	if (choices.length < 2) { return null; }
 	const source = tableFor(app, String(node.props!['data-collection']));
 	const target = draft?.targetId && tableFor(app, draft.targetId);
 	const bindings = target ? cardBindings(node, source) : [];
@@ -88,7 +89,7 @@ export function ChangeCardSource({ app, page, node, commit }: {
 			<label>将「{source.name}」更换为<select required value={draft.targetId ?? ''}
 				onChange={event => setDraft({ targetId: event.target.value, mapping: new Map() })}>
 				<option value="" disabled>选择新表</option>
-				{app.tables.filter(table => table.id !== source.id).map(table =>
+				{choices.filter(table => table.id !== source.id).map(table =>
 					<option key={table.id} value={table.id}>{table.name} · {table.id}</option>)}
 			</select></label>
 			<small>保留原排版。详情入口将打开新表中的当前记录，查看权限由新表决定。</small>

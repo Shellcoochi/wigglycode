@@ -3,7 +3,7 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { visitPage } from '../../../src/application';
+import { repeatsRecords, visitPage } from '../../../src/application';
 import { findNode, type DesignerNode, type PageSchema } from '../../../src/pageModel';
 import { getDropResult, getPlacement } from '../components/web-designer/designer/drop';
 import { nativeComponentDragMimeType } from '../components/web-designer/material';
@@ -51,7 +51,7 @@ export function findCard(page: PageSchema, id: string): DesignerNode | undefined
 	let owner: DesignerNode | undefined;
 	visitPage(page.components[0], (item, card) => {
 		if (item.id === id) {
-			owner = item.props?.['data-view'] === 'cards' ? item : card;
+			owner = repeatsRecords(item) ? item : card;
 		}
 	});
 	return owner;
@@ -61,7 +61,7 @@ export function findCard(page: PageSchema, id: string): DesignerNode | undefined
 function moveIssue(page: PageSchema, source: PageSource, parentId: string): string | undefined {
 	const parent = findNode(parentId, page.components);
 	if (!parent?.isContainer) { return '请选择可放置的容器'; }
-	if (parent.props?.['data-collection'] && parent.props['data-view'] !== 'cards') {
+	if (parent.props?.['data-collection'] && !repeatsRecords(parent)) {
 		return '此数据区块不支持添加内容';
 	}
 	const destination = findCard(page, parentId);
@@ -79,7 +79,7 @@ function moveIssue(page: PageSchema, source: PageSource, parentId: string): stri
 		if (destination && child.props?.['data-collection']) {
 			issue = '卡片内不能嵌套数据区块';
 		}
-		if (!card && (child.props?.['data-field'] || child.props?.['data-detail']) && origin !== destination) {
+		if (!card && (child.props?.['data-field'] || child.props?.['data-detail'] || child.props?.['data-shop-action']) && origin !== destination) {
 			issue = '字段和详情入口只能在原列表内移动';
 		}
 	});
@@ -113,7 +113,7 @@ function destination(page: PageSchema, source: PageSource, event: DragEvent) {
 	const record = hit.closest<HTMLElement>('[data-record-id]');
 	// A gap between records belongs to the grid. It cannot identify a particular occurrence.
 	if (!record && hit.closest('.site-cards')) { return; }
-	const scope = node.props?.['data-view'] === 'cards' && record ? record : element;
+	const scope = repeatsRecords(node) && record ? record : element;
 	const point = { x: event.clientX, y: event.clientY };
 	// Leave a narrow strip at each outer edge for inserting a sibling. The middle of an empty
 	// group accepts children. A record's padding always targets its own repeated content.

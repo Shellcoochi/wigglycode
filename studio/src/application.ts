@@ -57,10 +57,16 @@ export function pageCount(app: Application): number {
 	return app.pages.length + (app.site?.pages.length ?? 0);
 }
 
+/** A repeating list supplies one record to each rendered copy of its design subtree. */
+export function repeatsRecords(node: DesignerNode) {
+	const view = node.props?.['data-view'];
+	return view === 'cards' || view === 'shop';
+}
+
 /** A card supplies the current record only to its descendants, including those inside layout containers. */
 export function visitPage(node: DesignerNode, visit: (item: DesignerNode, card?: DesignerNode) => void, card?: DesignerNode): void {
 	visit(node, card);
-	const owner = node.props?.['data-view'] === 'cards' ? node : card;
+	const owner = repeatsRecords(node) ? node : card;
 	node.children?.forEach(child => visitPage(child, visit, owner));
 }
 
@@ -92,7 +98,7 @@ function validateSite(app: Application): void {
 	const ids = app.site.pages.map(item => item.meta.id);
 	distinct(ids, '网站页面');
 	const routes = new Set([...ids, ...app.pages.map(item => tablePageId(item.tableId))]);
-	const fixedProps = ['data-page', 'data-collection', 'data-view', 'data-group', 'data-field', 'data-label', 'data-detail', 'data-columns'];
+	const fixedProps = ['data-page', 'data-collection', 'data-view', 'data-group', 'data-field', 'data-label', 'data-detail', 'data-columns', 'data-shop-action', 'data-favorites'];
 	function inspect(node: DesignerNode, card?: DesignerNode) {
 		if (fixedProps.some(prop => node.bindings?.[prop])) {
 			throw new Error('页面链接与数据区块须使用固定的目标 · ' + node.title);
@@ -105,16 +111,25 @@ function validateSite(app: Application): void {
 		const collection = node.props?.['data-collection'];
 		const view = node.props?.['data-view'];
 		const group = node.props?.['data-group'];
+		const favorites = node.props?.['data-favorites'];
+		if (favorites !== undefined && (view !== 'shop' || favorites !== true)) {
+			throw new Error('仅商品橱窗可以筛选会员收藏');
+		}
+		const action = node.props?.['data-shop-action'];
+		if (action !== undefined && (card?.props?.['data-view'] !== 'shop' || node.componentName !== 'Button'
+			|| action !== 'cart' && action !== 'favorite' || link !== undefined || node.props?.['data-detail'] !== undefined)) {
+			throw new Error('商品操作只能放在商品橱窗内，且不能同时绑定其他动作 · ' + node.title);
+		}
 		const columns = node.props?.['data-columns'];
-		if (columns !== undefined && (view !== 'cards' || typeof columns !== 'number' || !Number.isInteger(columns) || columns < 1 || columns > 4)) {
-			throw new Error('仅数据卡片可设置列数，范围为 1 到 4 · ' + node.title);
+		if (columns !== undefined && (!repeatsRecords(node) || typeof columns !== 'number' || !Number.isInteger(columns) || columns < 1 || columns > 4)) {
+			throw new Error('仅数据卡片和商品橱窗可设置列数，范围为 1 到 4 · ' + node.title);
 		}
 		if (collection === undefined && view === undefined && group === undefined) { return; }
 		if (card) {
 			throw new Error('数据卡片内不能嵌套其他数据区块 · ' + node.title);
 		}
 		const table = app.tables.find(item => item.id === collection);
-		if (!table || node.id === 'root' || node.componentName !== 'Container' || view !== 'cards' && node.children?.length
+		if (!table || node.id === 'root' || node.componentName !== 'Container' || !repeatsRecords(node) && node.children?.length
 			|| (view !== 'cards' && view !== 'metric' && view !== 'board' && !(view === 'shop' && table.catalog))) {
 			throw new Error('请检查数据区块的关联表和展示方式 · ' + node.title);
 		}

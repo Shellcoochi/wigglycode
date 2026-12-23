@@ -252,17 +252,55 @@ function cardContents(table: Table, fieldIds: string[] = table.fields.map(field 
 	return contents;
 }
 
-/** Only cards repeat a user-authored child tree. Other views own their entire result area. */
+/** An action binds to the surrounding product. Neither the row ID nor pricing belongs to a design. */
+export function shopAction(action: 'cart' | 'favorite'): DesignerNode {
+	const title = action === 'cart' ? '加入购物车' : '收藏';
+	return {
+		id: crypto.randomUUID(), title, componentName: 'Button',
+		props: { children: title, 'data-shop-action': action, variant: action === 'cart' ? 'default' : 'outline' },
+		style: { borderRadius: 8, flex: '1 1 auto' }
+	};
+}
+
+/** Only seed named catalog fields. Adding a column to an admin list never publishes it in the storefront. */
+function productContents(table: Table, fieldIds?: string[]): DesignerNode[] {
+	const { nameField, priceField, stockField } = table.catalog!;
+	const fields = (fieldIds ?? [nameField, priceField, stockField]).map(id => {
+		const node = cardField(fieldFor(table, id), id === stockField);
+		if (id === nameField) {
+			node.props!['data-detail'] = true;
+			node.style = { ...node.style, fontWeight: 600, fontSize: 18, color: 'var(--site-accent)' };
+		} else if (id === priceField) {
+			node.style = { ...node.style, fontWeight: 600, fontSize: 20, color: 'var(--site-accent)', marginTop: 'auto' };
+		}
+		return node;
+	});
+	const actions = group(crypto.randomUUID(), '商品操作', [shopAction('cart'), shopAction('favorite')], {
+		gap: 8, flexWrap: 'wrap'
+	}, true);
+	return [...fields, actions];
+}
+
+/** Cards and storefronts repeat a user-authored child tree. Other views own their entire result area. */
+function collectionContents(view: View, table: Table, fieldIds?: string[]) {
+	if (view === 'cards') { return cardContents(table, fieldIds); }
+	if (view === 'shop') { return productContents(table, fieldIds); }
+	return [];
+}
+
+/** Validate the catalog before reading the configured product fields. */
 export function collectionBlock(view: View, table: Table, groupId?: string, fieldIds?: string[]): DesignerNode {
-	const children = view === 'cards' ? cardContents(table, fieldIds) : [];
+	const props = collectionProps(view, table, groupId);
+	const children = collectionContents(view, table, fieldIds);
 	const node = section('collection-' + view, collectionViews[view], children);
-	node.props = { ...node.props, ...collectionProps(view, table, groupId) };
+	node.props = { ...node.props, ...props };
 	return node;
 }
 
 /** Report each field occurrence in layout order. Its container path distinguishes repeated bindings in the dialog. */
 export function cardBindings(card: DesignerNode, source: Table) {
-	if (card.props?.['data-view'] !== 'cards' || card.props['data-collection'] !== source.id) {
+	const view = card.props?.['data-view'];
+	if ((view !== 'cards' && view !== 'shop') || card.props!['data-collection'] !== source.id) {
 		throw new Error('请检查数据卡片的当前来源');
 	}
 	const bindings: { node: DesignerNode; field: Field; path: string[] }[] = [];
@@ -283,6 +321,8 @@ export function changeCardSource(page: PageSchema, id: string, source: Table, ta
 	const card = findNode(id, next.components);
 	if (!card) { throw new Error('请选择数据卡片'); }
 	const bindings = cardBindings(card, source);
+	const view = card.props!['data-view'] === 'shop' ? 'shop' : 'cards';
+	if (view === 'shop' && !target.catalog) { throw new Error('商品橱窗只能绑定商品表'); }
 	for (const { node, field } of bindings) {
 		const targetId = mapping.get(node.id);
 		if (!targetId) { throw new Error('请为「' + (node.title || field.label) + '」选择新字段'); }
@@ -292,8 +332,8 @@ export function changeCardSource(page: PageSchema, id: string, source: Table, ta
 	}
 	if (mapping.size !== bindings.length) { throw new Error('字段映射包含卡片以外的内容'); }
 	// Starter lists include the source in their default layer name. Preserve user-defined names.
-	if (card.title === source.name + ' · ' + collectionViews.cards) {
-		card.title = target.name + ' · ' + collectionViews.cards;
+	if (card.title === source.name + ' · ' + collectionViews[view]) {
+		card.title = target.name + ' · ' + collectionViews[view];
 	}
 	card.props!['data-collection'] = target.id;
 	next.meta.updatedAt = new Date().toISOString();
@@ -305,14 +345,14 @@ export function bindCollection(page: PageSchema, id: string, view: View, table: 
 	const next = structuredClone(page);
 	const node = findNode(id, next.components);
 	if (!node?.props?.['data-collection']) { throw new Error('请选择数据区块'); }
-	if (view !== 'cards') {
-		delete node.props['data-columns'];
-		node.children = [];
-	} else if (node.props['data-view'] !== 'cards' || node.props['data-collection'] !== table.id || fieldIds !== undefined) {
-		node.children = cardContents(table, fieldIds);
+	const props = collectionProps(view, table, groupId);
+	if (view !== 'shop') { delete node.props['data-favorites']; }
+	if (view !== 'cards' && view !== 'shop') { delete node.props['data-columns']; }
+	if (node.props['data-view'] !== view || node.props['data-collection'] !== table.id || fieldIds !== undefined) {
+		node.children = collectionContents(view, table, fieldIds);
 	}
 	delete node.props['data-group'];
-	Object.assign(node.props, collectionProps(view, table, groupId));
+	Object.assign(node.props, props);
 	node.title = collectionViews[view];
 	next.meta.updatedAt = new Date().toISOString();
 	return validatePage(next);

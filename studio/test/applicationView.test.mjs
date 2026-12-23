@@ -296,11 +296,13 @@ test('商品橱窗按角色区分访客、会员和店员，停用商品下架�
 	const data = { products: await store.list(table, '') };
 	const guest = blocks(app, page, data, ['view'], true);
 	assert.match(guest, /登录后下单/);
-	assert.doesNotMatch(guest, /加入购物车|我的订单|全部订单/);
+	assert.doesNotMatch(guest, /加入购物车|我的订单|全部订单|data-shop-action/);
 	assert.ok(!guest.includes(rows[0].name));
 	assert.ok(guest.includes(rows[1].name));
 	const customer = blocks(app, page, data, ['view', 'order']);
 	assert.match(customer, /加入购物车/);
+	assert.match(customer, /data-shop-action="favorite"/);
+	assert.match(customer, /¥119\.00/);
 	assert.match(customer, /我的订单/);
 	assert.doesNotMatch(customer, /全部订单|登录后下单/);
 	const staff = blocks(app, page, data, ['view', 'manageOrders']);
@@ -312,6 +314,24 @@ test('商品橱窗按角色区分访客、会员和店员，停用商品下架�
 	}
 	assert.doesNotMatch(home('order'), /href="#\/table:products"/);
 	assert.match(home('manageOrders'), /href="#\/table:products"/);
+});
+
+test('设计态的会员收藏展示可编辑商品，交互预览从空集合开始，按当前商品和会话隔离', async () => {
+	const app = storefront();
+	const [table] = app.tables;
+	const saved = JSDOM.fragment(render(app, 'favorites', 'design'));
+	assert.equal(saved.querySelectorAll('.shop-catalog [data-record-id]').length, 3);
+	assert.equal(saved.querySelector('[data-record-id="3"] [data-field="name"] .site-text-detail').textContent, '暖光营灯');
+	const records = previewRecords(app);
+	assert.deepEqual(await records.favorites(table), []);
+	assert.deepEqual(await records.setFavorite(table, 3, true), [3]);
+	assert.deepEqual(await records.setFavorite(table, 3, true), [3]);
+	assert.deepEqual(await records.setFavorite(table, 2, true), [2, 3]);
+	assert.deepEqual(await records.setFavorite(table, 2, false), [3]);
+	assert.deepEqual(await previewRecords(app).favorites(table), []);
+	await records.write({ action: 'disable', table, id: 3 });
+	assert.deepEqual(await records.favorites(table), []);
+	await assert.rejects(records.setFavorite(table, 3, true), /下架/);
 });
 
 test('商城预览整单校验库存，分为单位计价，重复下单只扣一次，保留原商品快照', async () => {

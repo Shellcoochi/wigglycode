@@ -4,8 +4,9 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { useState, type Ref } from 'react';
+import { repeatsRecords } from '../../../src/application';
 import { applyPageOperations, findNode, findParentNodeId, type DesignerNode, type PageSchema } from '../../../src/pageModel';
-import { cardDetail, cardField, collectionBlock, collectionViews, siteBlock } from '../../../src/site';
+import { cardDetail, cardField, collectionBlock, collectionViews, shopAction, siteBlock } from '../../../src/site';
 import { Input } from '../components/ui/input';
 import { copyNode } from '../components/web-designer/hooks/use-clipboard';
 import { ActionButton, Icon, type Editor } from './controls';
@@ -33,7 +34,7 @@ export function pageEditing({ app, update }: Pick<Editor, 'app' | 'update'>, pag
 	const node = selected && selected !== root ? selected : undefined;
 	const parent = node ? findNode(findParentNodeId(page.components, node.id)!, page.components)! : root;
 	const index = node ? parent.children!.indexOf(node) : -1;
-	const container = node?.isContainer && (!node.props?.['data-collection'] || node.props['data-view'] === 'cards') ? node : parent;
+	const container = node?.isContainer && (!node.props?.['data-collection'] || repeatsRecords(node)) ? node : parent;
 	const card = findCard(page, container.id);
 	const table = card && tableFor(app, String(card.props!['data-collection']));
 	const point = { parentId: container.id, index: node && container !== node ? index + 1 : container.children?.length ?? 0 };
@@ -74,6 +75,12 @@ export function PagePalette({ editing, drag, search }: {
 	const destination = site.pages.find(item => item.meta.id !== page.meta.id) ?? page;
 	const groups: { name: string; items: Material[] }[] = [];
 	if (card && table) {
+		if (card.props?.['data-view'] === 'shop') {
+			groups.push({ name: '商品操作', items: (['cart', 'favorite'] as const).map(action => ({
+				id: action, label: action === 'cart' ? '加购按钮' : '收藏按钮', icon: action === 'cart' ? 'package' : 'heart',
+				cardId: card.id, insert: target => insert(shopAction(action), target)
+			})) });
+		}
 		groups.push({ name: table.name + ' · 当前记录', items: [
 			...cardFields(table).map((field): Material => ({
 				id: 'field-' + field.id, label: field.label, icon: 'table', cardId: card.id,
