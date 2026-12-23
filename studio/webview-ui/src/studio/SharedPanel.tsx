@@ -16,7 +16,8 @@ import type { PageEditing } from './PagePalette';
 
 /** Editing a shared component changes the document once, even when it spans several pages. */
 export function SharedPanel({ editing }: { editing: PageEditing }) {
-	const { page, app, site, shared, scope, card, commit, update, locate, select } = editing;
+	const { page, app, shared, scope, card, commit, update, locate, select } = editing;
+	const site = app.site!;
 	const node = editing.node!;
 	const { owner, slot } = scope;
 	const [dialog, show] = useState<'name' | 'slot' | 'restore' | 'reset' | 'remove' | 'export'>();

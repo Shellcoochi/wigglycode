@@ -93,7 +93,9 @@ export function PageLayers({ page, drag, selected, pick, move }: LayerProps) {
 		return <ul className="layer-list">{parent.children?.map((node, index) => {
 			const collapsed = folded.has(node.id);
 			const icon = node.shared || node.instanceOf ? 'symbol-class' : repeatsRecords(node) ? 'layout' : node.props?.['data-field'] ? 'database'
-				: node.isContainer ? 'layers' : 'symbol-file';
+				: node.props?.['data-record-part'] === 'table' || node.props?.['data-view'] === 'table' ? 'table'
+					: node.props?.['data-record-part'] === 'filters' ? 'search'
+						: node.isContainer ? 'layers' : node.componentName === 'Button' ? 'link' : 'symbol-file';
 			return <li key={node.id}>
 				<div className="layer-entry" data-drop={target?.id === node.id ? target.position : undefined}>
 					{!!node.children?.length && <button className="layer-caret" aria-label={(collapsed ? '展开' : '收起') + node.title}

@@ -8,6 +8,8 @@ import { customerApp, emptyApp, pageCount, tablePageId, validateApplication, typ
 import type { DesignScope } from '../../../src/designScope';
 import { materialize, type Forms } from '../../../src/forms';
 import { applyPageOperations, findNode, findParentNodeId, type PageSchema } from '../../../src/pageModel';
+import { recordLayout } from '../../../src/recordLayout';
+import { pageFor } from './RecordFields';
 import { validateShared } from '../../../src/sharedComponents';
 import { changeLayout, deviceAt, type Device } from '../../../src/pageLayout';
 import { blankSitePage, cardPage, collectionBlock, portalTemplate } from '../../../src/site';
@@ -94,7 +96,7 @@ interface Props extends Editor {
 /** Keep history bookmarks in the workbench. A released undo branch can be collected with its application. */
 interface Bookmark {
 	route: string;
-	selection?: { pageId: string; id: string };
+	selection?: { pageId: string; id: string; column?: { id: string } };
 	occurrence?: CardOccurrence;
 }
 
@@ -155,13 +157,16 @@ export function PageWorkspace({ app, update, send, scopeRef, base, layouts, temp
 		(!grant.pageId.startsWith('table:') || grant.actions.includes('open'))).map(grant => grant.pageId));
 	const viewing = routes ? items.find(item => item.id === (identity?.pageId ?? current.id) && routes.has(item.id)) ??
 		items.find(item => routes.has(item.id)) : current;
-	const mode = binding && binding.pageId === current?.id ? binding.mode : 'columns';
-	const setMode = (mode: BindingMode) => setBinding({ pageId: current.id, mode });
+	const mode = binding?.pageId === current?.id ? binding?.mode : undefined;
+	const setMode = (mode?: BindingMode) => setBinding(mode ? { pageId: current.id, mode } : undefined);
 	const page = site?.pages.find(item => item.meta.id === current?.id);
-	const selected = selection && page?.meta.id === selection.pageId ? findNode(selection.id, page.components)?.id : undefined;
-	const drag = useMemo(() => new PageDrag(), [page?.meta.id]);
+	const table = visible.tables.find(item => tablePageId(item.id) === current?.id);
+	// A route owns its selection. The local page schema ID can coincide with a website page ID.
+	const documentPage = useMemo(() => table ? recordLayout(pageFor(visible, table), table) : page, [visible, page, table]);
+	const selected = selection && current?.id === selection.pageId && documentPage ? findNode(selection.id, documentPage.components)?.id : undefined;
+	const drag = useMemo(() => new PageDrag(), [current?.id]);
 	const search = useRef<HTMLInputElement>(null);
-	const editing = page && !preview && !template ? pageEditing({ app, update }, page, selected, pick, locate) : undefined;
+	const editing = documentPage && !preview && !template ? pageEditing({ app, update }, documentPage, selected, pick, locate, table) : undefined;
 	function openPalette() {
 		collapse(false);
 		requestAnimationFrame(() => search.current?.select());
@@ -171,10 +176,10 @@ export function PageWorkspace({ app, update, send, scopeRef, base, layouts, temp
 		navigate(pageId);
 		setSelection({ pageId, id });
 	}
-	function pick(id?: string) {
-		setSelection(id ? { pageId: page!.meta.id, id } : undefined);
+	function pick(id?: string, field?: string) {
+		setMode();
+		setSelection(id ? { pageId: current.id, id, column: field ? { id: field } : undefined } : undefined);
 	}
-	const table = visible.tables.find(item => tablePageId(item.id) === current?.id);
 	const expanded = preview || !!template;
 	// The toolbar reads this only when opening the dialog. Selection changes never re-render the workbench.
 	useLayoutEffect(() => {
@@ -230,8 +235,7 @@ export function PageWorkspace({ app, update, send, scopeRef, base, layouts, temp
 	}
 	/** Both drop surfaces use the model's final index, after the old sibling has been removed. */
 	function moveNode(id: string, parentId: string, index: number) {
-		const next = applyPageOperations(page!, [{ type: 'move', id, parentId, index }]);
-		update({ ...app, site: { ...site!, pages: site!.pages.map(item => item === page ? next : item) } });
+		editing!.commit(applyPageOperations(editing!.page, [{ type: 'move', id, parentId, index }]));
 		pick(id);
 	}
 	function move(offset: number) {
@@ -283,15 +287,9 @@ export function PageWorkspace({ app, update, send, scopeRef, base, layouts, temp
 						<ActionButton icon="trash" variant="ghost" title="删除页面" onClick={() => show('delete')} />
 					</>}
 				</div>
-				{page && <PageLayers drag={drag} key={page.meta.id} page={page} selected={selected} pick={pick} move={moveNode} />}
-				{table && <div className="layer-tree"><h3>页面结构</h3>
-					<div className="page-links">{([['columns', '数据列表', 'list-ordered'], ['filters', '筛选条件', 'search'], ['fields', '新增与编辑表单', 'note']] as const).map(([id, label, icon]) =>
-						<button key={id} aria-current={mode === id ? 'page' : undefined} onClick={() => setMode(id)}><Icon name={icon} /><span>{label}</span></button>
-					)}</div>
-				</div>}
-				{!app.site && <ActionButton variant="ghost" icon="globe" onClick={portal}>门户网站模板</ActionButton>}
+				{editing && <PageLayers drag={drag} key={current.id} page={editing.page} selected={selected} pick={pick} move={moveNode} />}
 			</div>
-			{editing && <PagePalette key={editing.page.meta.id} editing={editing} drag={drag} search={search} />}
+			{editing && <PagePalette key={current.id} editing={editing} drag={drag} search={search} />}
 			<div className="rail-bottom">
 				{host.desktop && <ActionButton variant="ghost" icon="home" onClick={() => send('showHome')}>应用与模板</ActionButton>}
 				<ActionButton variant="ghost" icon="folder-opened" onClick={() => send('importDesign')}>导入设计</ActionButton>
@@ -322,7 +320,7 @@ export function PageWorkspace({ app, update, send, scopeRef, base, layouts, temp
 						</option>)}
 					</select></label>
 					<small>{emptyPreview ? '临时数据' : '示例数据'} · 不区分记录归属</small>
-				</div> : <small>{preview ? emptyPreview ? '交互预览 · 临时数据' : '交互预览 · 示例数据' : table ? '示例数据' : editing?.card ? '编辑全部卡片' : '点击编辑 · 拖动排版'}</small>}
+				</div> : <small>{preview ? emptyPreview ? '交互预览 · 临时数据' : '交互预览 · 示例数据' : editing?.card ? '编辑全部卡片' : '点击编辑 · 拖动排版'}</small>}
 			</div>
 			<div className="canvas-stage" data-device={device}>
 				<div className="artboard" style={{ width: viewport, maxWidth: '100%' }}>
@@ -331,8 +329,8 @@ export function PageWorkspace({ app, update, send, scopeRef, base, layouts, temp
 							: <Canvas {...design} drag={drag} shortcut={shortcut} viewport={viewport} pageId={viewing?.id ?? ''} role={role}
 								selectPage={template ? setTemplatePage : role ? pageId => setIdentity({ roleId: role.id, pageId }) : navigate} selectedId={selected}
 								resize={editing?.node ? style => editing.commit(changeLayout(editing.page, editing.node!.id, device, style)) : undefined}
-								selectNode={pick} occurrence={occurrence} setOccurrence={setOccurrence} moveNode={page && !expanded ? moveNode : undefined}
-								preview={expanded} emptyPreview={emptyPreview} form={!template && !role && mode === 'fields'} closeForm={() => setMode('columns')} exitPreview={leave} />}
+								selectNode={pick} occurrence={occurrence} setOccurrence={setOccurrence} documentPage={mode === 'fields' ? undefined : editing?.page} moveNode={editing ? moveNode : undefined}
+								preview={expanded} emptyPreview={emptyPreview} form={!template && !role && mode === 'fields'} closeForm={() => setMode()} exitPreview={leave} />}
 				</div>
 			</div>
 			{editing && <SelectionPath editing={editing} />}
@@ -379,10 +377,18 @@ export function PageWorkspace({ app, update, send, scopeRef, base, layouts, temp
 				</div>
 			</details>
 		</div>}
-		{!expanded && current && <div className="page-inspector">
-			{editing && <SiteInspector device={device} key={editing.page.meta.id} editing={editing} openPalette={openPalette} />}
-			{table && <Pages key={table.id} app={app} update={update} send={send} table={table} mode={mode} setMode={setMode}
-				editFields={() => show('fields')} />}
+		{!expanded && current && <div className="page-inspector" key={current.id}>
+			{table && <div className="binding-tabs">
+				<div className="choice-list" role="group" aria-label="编辑内容">
+					<button aria-pressed={!mode} onClick={() => setMode()}>设计</button>
+					<button aria-pressed={mode === 'columns'} onClick={() => setMode('columns')}>列表列</button>
+					<button aria-pressed={mode === 'filters'} onClick={() => setMode('filters')}>筛选</button>
+					<button aria-pressed={mode === 'fields'} title="新增与编辑表单" onClick={() => setMode('fields')}>表单</button>
+				</div>
+			</div>}
+			{table && mode ? <Pages key={table.id} app={app} update={update} send={send} table={table} mode={mode}
+				editFields={() => show('fields')} /> : editing && <SiteInspector device={device} key={current.id}
+				editing={editing} openPalette={openPalette} column={selected ? selection?.column : undefined} setMode={setMode} />}
 		</div>}
 		{dialog === 'add' && <NewPage app={app} close={() => show(undefined)} add={add} start={start} />}
 		{(dialog === 'form' || dialog === 'fields') && <FormBuilder app={app} table={dialog === 'fields' ? table : undefined}

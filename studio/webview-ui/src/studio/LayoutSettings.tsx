@@ -22,7 +22,7 @@ const distribution = [
 const sizing = [['auto', '自动'], ['fit-content', '随内容'], ['100%', '填满']] as const;
 
 /** A blank value removes the declaration. It must not silently introduce a zero dimension. */
-function Length({ label, value, apply, signed = false }: {
+export function Length({ label, value, apply, signed = false }: {
 	label: string; value?: Style[string]; apply: (value?: number) => void; signed?: boolean;
 }) {
 	return <label>{label}
@@ -33,7 +33,7 @@ function Length({ label, value, apply, signed = false }: {
 }
 
 /** All controls emit a style delta, never an entire computed style from another breakpoint. */
-function Options({ label, value, choices, apply }: {
+export function Options({ label, value, choices, apply }: {
 	label: string; value: Style[string]; choices: readonly (readonly [string, string])[];
 	apply: (value: string) => void;
 }) {
@@ -134,7 +134,7 @@ function Position({ style, change }: Settings) {
 			}}>自由定位</button>
 		</div>
 		{absolute && <>
-			<small>相对父容器定位。选中后可直接拖动，按 Esc 取消。</small>
+			<small>拖动吸附，Alt 暂停。方向键微调 1 px，按住 Shift 移动 10 px。</small>
 			<div className="layout-modes" role="group" aria-label="锚点">
 				{anchors.map(([horizontal, vertical, title]) =>
 					<button type="button" key={title} aria-pressed={horizontal === x && vertical === y} onClick={() => {

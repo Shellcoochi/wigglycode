@@ -5,7 +5,7 @@
 
 import { useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import type { DesignerNode } from '../../../src/pageModel';
+import type { DesignerNode, PageSchema } from '../../../src/pageModel';
 import type { Role } from '../../../src/access';
 import { projectForms, projectSchema } from '../../../runtime/projection.mjs';
 import type { Design } from '../../../src/forms';
@@ -24,7 +24,8 @@ export type CanvasProps = Design & {
 	pageId: string;
 	selectPage: (id: string) => void;
 	selectedId?: string;
-	selectNode: (id?: string) => void;
+	documentPage?: PageSchema;
+	selectNode: (id?: string, column?: string) => void;
 	resize?: (style: NonNullable<DesignerNode['style']>) => void;
 	moveNode?: (id: string, parentId: string, index: number) => void;
 	drag?: PageDrag;
@@ -53,10 +54,9 @@ function revealSelection(element: HTMLElement) {
  * Mount the exported client inside an empty document. Its CSS, viewport units and media
  * queries use the artboard dimensions. No application script or server is loaded here.
  */
-export function Canvas({ app, forms, role, viewport, pageId, selectPage, selectedId, selectNode, moveNode, resize, occurrence, setOccurrence, drag, shortcut, preview, emptyPreview, form, closeForm, exitPreview }: CanvasProps) {
+export function Canvas({ app, forms, role, viewport, pageId, selectPage, selectedId, documentPage: page, selectNode, moveNode, resize, occurrence, setOccurrence, drag, shortcut, preview, emptyPreview, form, closeForm, exitPreview }: CanvasProps) {
 	const frame = useRef<HTMLIFrameElement>(null);
 	const [body, setBody] = useState<HTMLElement>();
-	const page = app.site?.pages.find(item => item.meta.id === pageId);
 	const movable = !!moveNode;
 	// Use the release's schema filters. Sample rows live on the original design across role changes.
 	const projection = useMemo(() => {
@@ -223,7 +223,7 @@ export function Canvas({ app, forms, role, viewport, pageId, selectPage, selecte
 			const row = (event.target as Element).closest<HTMLElement>('[data-record-id]')?.dataset.recordId;
 			const card = findCard(page!, id);
 			if (row && card) { setOccurrence?.({ page: pageId, card: card.id, row }); }
-			selectNode(id);
+			selectNode(id, (event.target as Element).closest<HTMLElement>('[data-column]')?.dataset.column);
 		}
 		body.addEventListener('mouseover', highlight);
 		body.addEventListener('click', pick, true);

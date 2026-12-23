@@ -4,11 +4,12 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { useState, type Ref } from 'react';
-import { repeatsRecords, visitPage, type Table } from '../../../src/application';
+import { repeatsRecords, tablePageId, visitPage, type Table } from '../../../src/application';
 import { applyPageOperations, findNode, findParentNodeId, type DesignerNode, type PageSchema } from '../../../src/pageModel';
+import { recordPart, type RecordPart } from '../../../src/recordLayout';
 import { independent, instanceId, instantiate, sharedComponents, sharedScope } from '../../../src/sharedComponents';
 import { generateNodeId } from '../components/web-designer/utils/tools';
-import { cardDetail, cardField, collectionBlock, collectionViews, recordFormButton, shopAction, siteBlock } from '../../../src/site';
+import { cardDetail, cardField, collectionBlock, collectionViews, group, recordFormButton, shopAction, siteBlock } from '../../../src/site';
 import { Input } from '../components/ui/input';
 import { copyNode } from '../components/web-designer/hooks/use-clipboard';
 import { ActionButton, Dialog, Icon, TablePicker, type Editor } from './controls';
@@ -22,28 +23,40 @@ type View = keyof typeof collectionViews;
 type Target = { parentId: string; index: number };
 
 const blocks = [
-	['feature', '封面图文', 'preview'], ['gallery', '作品图集', 'layout'],
 	['heading', '标题', 'text-size'], ['paragraph', '正文', 'list-flat'],
-	['image', '图片', 'file-media'], ['button', '操作按钮', 'link'], ['group', '容器', 'layers']
+	['image', '图片', 'file-media'], ['button', '操作按钮', 'link']
 ] as const;
-const viewIcons = { cards: 'dashboard', metric: 'graph', chart: 'dashboard', board: 'layout', shop: 'package' };
+/** Column groups are ordinary containers. They can be moved, resized or emptied independently. */
+function splitRow(count: number) {
+	const columns = Array.from({ length: count }, (_, index) =>
+		group('column_' + index, '第 ' + (index + 1) + ' 栏', [], { minHeight: 96, padding: 12, flex: '1 1 0' }));
+	return group('row', count === 2 ? '两栏' : '三栏', columns, { gap: 16 }, true);
+}
+
+const viewIcons = { table: 'table', cards: 'dashboard', metric: 'graph', chart: 'dashboard', board: 'layout', shop: 'package' };
 
 /** Derive the insertion point and editing scope once for the palette, inspector and selection path. */
 export function pageEditing({ app, update }: Pick<Editor, 'app' | 'update'>, page: PageSchema,
-	selectedId: string | undefined, select: (id?: string) => void, locate: (pageId: string, id: string) => void) {
-	const site = app.site!;
+	selectedId: string | undefined, select: (id?: string) => void, locate: (pageId: string, id: string) => void,
+	management?: Table) {
+	const site = app.site;
 	const root = page.components[0];
 	const selected = selectedId ? findNode(selectedId, page.components) : undefined;
 	const node = selected && selected !== root ? selected : undefined;
 	const parent = node ? findNode(findParentNodeId(page.components, node.id)!, page.components)! : root;
 	const index = node ? parent.children!.indexOf(node) : -1;
 	const container = node?.isContainer && (!node.props?.['data-collection'] || repeatsRecords(node)) ? node : parent;
-	const shared = sharedComponents(site.pages);
+	const shared = sharedComponents(management ? [] : site!.pages);
 	const scope = sharedScope(page, selectedId ?? root.id);
 	// Keep the selection intact when deleting a group would strand instances or erase slot contents.
 	let removalIssue: string | undefined;
+	let copyIssue: string | undefined;
 	if (node) {
 		visitPage(node, child => {
+			const part = child.props?.['data-record-part'];
+			if (part === 'filters' || part === 'table') {
+				copyIssue = '当前页已包含「' + child.title + '」。要显示另一份数据，请插入数据表格。';
+			}
 			if (child.shared && shared.instances.some(item => item.node.instanceOf === child.shared!.id)) {
 				removalIssue = '请先在主组件「' + child.shared.name + '」取消共享，再删除。';
 			}
@@ -58,17 +71,25 @@ export function pageEditing({ app, update }: Pick<Editor, 'app' | 'update'>, pag
 	const table = card && tableFor(app, String(card.props!['data-collection']));
 	const point = { parentId: container.id, index: node && container !== node ? index + 1 : container.children?.length ?? 0 };
 
+	/** A managed page keeps its route and fields even if the author removes every component. */
 	function commit(next: PageSchema, source = app) {
-		update({ ...source, site: { ...site, pages: site.pages.map(item => item.meta.id === next.meta.id ? next : item) } });
+		if (management) {
+			const pages = source.pages.map(item => item.tableId === management.id ? { ...item, layout: next } : item);
+			update({ ...source, pages });
+		} else {
+			const website = source.site!;
+			update({ ...source, site: { ...website, pages: website.pages.map(item => item.meta.id === next.meta.id ? next : item) } });
+		}
 	}
 
 	/** Allocate a fresh subtree only at commit time, after any source selection. */
 	function insert(template: DesignerNode, target = point, source = app, linked = false) {
+		const { parentId, index } = target;
 		const child = linked ? instantiate(template, generateNodeId()) : copyNode(independent(template));
-		commit(applyPageOperations(page, [{ type: 'insert', ...target, node: child }]), source);
+		commit(applyPageOperations(page, [{ type: 'insert', parentId, index, node: child }]), source);
 		select(child.id);
 	}
-	return { app, update, page, site, root, shared, scope, removalIssue, locate, node, parent, index, container, card, table, point, select, commit, insert };
+	return { app, update, page, site, management, root, shared, scope, removalIssue, copyIssue, locate, node, parent, index, container, card, table, point, select, commit, insert };
 }
 
 export type PageEditing = ReturnType<typeof pageEditing>;
@@ -89,11 +110,12 @@ interface Material {
 export function PagePalette({ editing, drag, search }: {
 	editing: PageEditing; drag: PageDrag; search: Ref<HTMLInputElement>;
 }) {
-	const { app, page, site, container, node, point, root, card, table, insert, shared, scope } = editing;
+	const { app, page, site, management, container, node, point, root, card, table, insert, shared, scope } = editing;
 	const [query, setQuery] = useState('');
-	const [pending, setPending] = useState<Target>();
+	const [pending, setPending] = useState<Target & { view: 'cards' | 'table' }>();
 	const [form, setForm] = useState<{ target: Target; table: Table }>();
-	const destination = site.pages.find(item => item.meta.id !== page.meta.id) ?? page;
+	const destination = management ? site?.pages[0]?.meta.id ?? tablePageId(management.id)
+		: (site!.pages.find(item => item.meta.id !== page.meta.id) ?? page).meta.id;
 	const groups: { name: string; items: Material[] }[] = [];
 	if (scope.locked) {
 		return <div className="page-palette"><small>组件实例</small>
@@ -124,21 +146,48 @@ export function PagePalette({ editing, drag, search }: {
 		] });
 	} else {
 		const catalog = app.tables.find(item => item.catalog);
+		if (management) {
+			const present = new Set();
+			visitPage(root, item => present.add(item.props?.['data-record-part']));
+			const actions: [RecordPart, string][] = [['filters', 'search'], ['table', 'table'], ['query', 'search'], ['reset', 'history'], ['refresh', 'refresh']];
+			const items: Material[] = actions.filter(([key]) => key !== 'table' && key !== 'filters' || !present.has(key))
+				.map(([key, icon]) => ({
+					id: 'list-' + key, label: recordPart(key).title!, icon, collection: true, insert: target => insert(recordPart(key), target)
+				}));
+			items.unshift({ id: 'create-current', label: '新增记录', icon: 'add', insert: target => insert(recordFormButton(management), target) });
+			groups.push({ name: management.name + ' · 列表操作', items });
+		}
 		groups.push({ name: '连接数据', items: app.tables.length
 			? (Object.keys(collectionViews) as View[]).map((view): Material => ({
 				id: view, label: collectionViews[view], icon: viewIcons[view], collection: true,
 				disabled: view === 'shop' && !catalog,
-				insert: target => view === 'cards' ? setPending(target) : insert(collectionBlock(view, view === 'shop' ? catalog! : app.tables[0]), target)
+				insert: target => view === 'cards' ? setPending({ ...target, view }) : insert(collectionBlock(view, view === 'shop' ? catalog! : management ?? app.tables[0]), target)
 			})).concat({
 				id: 'new-record', label: '新增表单', icon: 'add',
 				insert: target => app.tables.length === 1 ? insert(recordFormButton(app.tables[0]), target) : setForm({ target, table: app.tables[0] })
 			})
-			: [{ id: 'create', label: '新建表并插入数据卡片', icon: 'database', collection: true, insert: setPending }]
+			: [
+				{ id: 'table', label: '数据表格', icon: 'table', collection: true, insert: target => setPending({ ...target, view: 'table' }) },
+				{ id: 'create', label: '新建表并插入数据卡片', icon: 'database', collection: true, insert: target => setPending({ ...target, view: 'cards' }) }
+			]
 		});
 	}
-	groups.push({ name: '基础组件', items: blocks.map(([kind, label, icon]) => ({
-		id: kind, label, icon, insert: target => insert(siteBlock(kind, destination.meta.id), target)
-	})) });
+	const basics: Material[] = blocks.map(([kind, label, icon]) => ({
+		id: kind, label, icon, insert: target => insert(siteBlock(kind, destination), target)
+	}));
+	basics.push(
+		{ id: 'group', label: '容器', icon: 'layers', insert: target => insert(siteBlock('group', destination), target) },
+		{ id: 'row', label: '横向容器', icon: 'layout', insert: target => insert(group('row', '横向容器', [], {
+			minHeight: 72, padding: 12, gap: 12, alignItems: 'center', flexWrap: 'wrap'
+		}, true), target) },
+		{ id: 'two', label: '两栏', icon: 'layout', insert: target => insert(splitRow(2), target) },
+		{ id: 'three', label: '三栏', icon: 'layout', insert: target => insert(splitRow(3), target) }
+	);
+	groups.splice(card ? 1 : 0, 0, { name: '基础与布局', items: basics });
+	groups.push({ name: '组合区块', items: [
+		{ id: 'feature', label: '封面图文', icon: 'preview', insert: target => insert(siteBlock('feature', destination), target) },
+		{ id: 'gallery', label: '作品图集', icon: 'layout', insert: target => insert(siteBlock('gallery', destination), target) }
+	] });
 	const term = query.trim().toLowerCase();
 	const results = groups.map(({ name, items }) => ({
 		name, items: items.filter(item => (name + item.label).toLowerCase().includes(term))
@@ -146,6 +195,7 @@ export function PagePalette({ editing, drag, search }: {
 	const hint = node && node !== container ? '插到「' + node.title + '」之后'
 		: container === root ? '插入到页面' : container === card ? '插入到每张卡片' : '插入到「' + container.title + '」';
 	return <div className="page-palette">
+		<h3 className="palette-heading"><Icon name="add" />插入组件</h3>
 		<div className="palette-tools">
 			<label className="palette-search"><Icon name="search" />
 				<Input ref={search} type="search" aria-label="搜索组件和字段" placeholder={card ? '搜索组件和字段' : '搜索组件'} value={query}
@@ -153,7 +203,7 @@ export function PagePalette({ editing, drag, search }: {
 						if (event.key === 'Escape' && query) { event.stopPropagation(); setQuery(''); }
 					}} />
 			</label>
-			{!card && !scope.owner && <ImportComponent editing={editing} />}
+			{!management && !card && !scope.owner && <ImportComponent editing={editing} />}
 		</div>
 		<small>{hint}，或拖到指定位置</small>
 		<div className="palette-results">
@@ -182,7 +232,7 @@ export function PagePalette({ editing, drag, search }: {
 			insert(collectionBlock('cards', source.table, undefined, source.fields), pending);
 			setPending(undefined);
 		}} /> : <ModelDialog app={app} action={{ kind: 'create' }} close={() => setPending(undefined)} commit={(next, id) => {
-			insert(collectionBlock('cards', tableFor(next, id!)), pending, next);
+			insert(collectionBlock(pending.view, tableFor(next, id!)), pending, next);
 			setPending(undefined);
 		}} />)}
 	</div>;

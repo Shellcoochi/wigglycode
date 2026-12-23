@@ -8,6 +8,9 @@ import { repeatsRecords, tablePageId, type Application, type Table } from '../..
 import { applyPageOperations, findNode, type DesignerNode, type PageOperation, type PageSchema } from '../../../src/pageModel';
 import { bindCollection, buttonActions, cardDetail, cardField, collectionViews } from '../../../src/site';
 import { changeLayout, layoutStyle, type Device } from '../../../src/pageLayout';
+import { Color } from './Color';
+import { TableAppearance } from './TableAppearance';
+import type { BindingMode } from './Bindings';
 import { SharedPanel } from './SharedPanel';
 import { LayoutSettings } from './LayoutSettings';
 import { aggregations } from '../../../src/dashboard';
@@ -22,13 +25,6 @@ import './siteInspector.css';
 
 type View = keyof typeof collectionViews;
 type Site = NonNullable<Application['site']>;
-
-/** Render actual color controls rather than exposing CSS variable names on the canvas. */
-function Color({ label, value, change }: { label: string; value: string; change: (value: string) => void }) {
-	return <label className="site-color">{label}
-		<span>{value.toUpperCase()}<Input type="color" value={value} aria-label={label} onChange={event => change(event.target.value)} /></span>
-	</label>;
-}
 
 /** Keep images in the design itself so export, deployment and the canvas resolve the very same bytes. */
 function ImageSettings({ node, patch }: { node: DesignerNode; patch: (patch: NodePatch) => void }) {
@@ -115,7 +111,7 @@ function ButtonAction({ app, node, patch, table, shop }: {
 			{app.tables.map(item => <option value={':create:' + item.id} key={item.id}>新增{item.name}</option>)}
 		</optgroup>}
 		<optgroup label="跳转页面">
-			{app.site!.pages.map(item => <option value={item.meta.id} key={item.meta.id}>{item.meta.name}</option>)}
+			{app.site?.pages.map(item => <option value={item.meta.id} key={item.meta.id}>{item.meta.name}</option>)}
 			{app.pages.map(item => <option value={tablePageId(item.tableId)} key={tablePageId(item.tableId)}>{item.title} · 业务页</option>)}
 		</optgroup>
 	</select></label>;
@@ -126,7 +122,7 @@ function Properties({ app, node, patch, table, shop }: {
 	app: Application; node: DesignerNode; patch: ChangeProperties; table?: Table; shop: boolean;
 }) {
 	const { componentName, props = {}, style = {} } = node;
-	const accent = app.site!.accent;
+	const accent = app.site?.accent ?? '#097567';
 	const color = (key: 'color' | 'backgroundColor', label: string, initial: string) => {
 		const value = style[key];
 		return <Color label={label}
@@ -176,7 +172,8 @@ function Properties({ app, node, patch, table, shop }: {
 		</>;
 		case 'Button': return <>
 			<label>按钮文字<Input value={String(props.children ?? '')} onChange={event => patch({ props: { children: event.target.value } })} /></label>
-			<ButtonAction app={app} node={node} table={table} shop={shop} patch={patch} />
+			{props['data-record-part'] ? <small>点击动作 · {node.title}</small>
+				: <ButtonAction app={app} node={node} table={table} shop={shop} patch={patch} />}
 			{color('backgroundColor', '按钮背景', accent)}
 			{color('color', '文字颜色', '#ffffff')}
 			<Spacing label="圆角" value={style.borderRadius} change={borderRadius => patch({ style: { borderRadius } })} />
@@ -321,15 +318,21 @@ function CollectionSettings({ app, page, node, device, locked, commit, patch, ad
 }
 
 /** Keep property editing independent of palette visibility and search. */
-export function SiteInspector({ editing, device, openPalette }: { editing: PageEditing; device: Device; openPalette: () => void }) {
-	const { app, update, page, site, root, node, parent, index, container, card, table, select, commit, insert } = editing;
+export function SiteInspector({ editing, device, openPalette, column, setMode }: {
+	editing: PageEditing; device: Device; openPalette: () => void; column?: { id: string }; setMode: (mode: BindingMode) => void;
+}) {
+	const { app, update, page, management, root, node, parent, index, container, card, table, select, commit, insert } = editing;
 	const target = node ?? root;
+	const site = app.site;
+	const part = node?.props?.['data-record-part'];
+	const binding = management && app.pages.find(item => item.tableId === management.id)!;
+	const grid = part === 'table' ? management : node?.props?.['data-view'] === 'table' ? tableFor(app, String(node.props['data-collection'])) : undefined;
 	const { scope, removalIssue } = editing;
 	const fixed = !!scope.owner?.instanceOf && node !== scope.owner && (scope.locked || node === scope.slot);
 	const styled = { ...target, style: layoutStyle(target, device) };
 	const overrides = device === 'desktop' ? undefined : target.breakpoints?.[device];
-	const changeHeader = (header: Site['header']) => changeSite({ header: { ...site.header, ...header } });
-	const changeSite = (patch: Partial<Site>) => update({ ...app, site: { ...site, ...patch } });
+	const changeHeader = (header: Site['header']) => changeSite({ header: { ...site!.header, ...header } });
+	const changeSite = (patch: Partial<Site>) => update({ ...app, site: { ...site!, ...patch } });
 	const apply = (change: PageOperation) => commit(applyPageOperations(page, [change]));
 	const move = (offset: number) => apply({ type: 'move', id: node!.id, parentId: parent.id, index: index + offset });
 
@@ -369,17 +372,20 @@ export function SiteInspector({ editing, device, openPalette }: { editing: PageE
 			<div className="site-order">
 				<ActionButton icon="arrow-up" title="上移" disabled={fixed || index === 0} onClick={() => move(-1)} />
 				<ActionButton icon="arrow-down" title="下移" disabled={fixed || index === parent.children!.length - 1} onClick={() => move(1)} />
-				<ActionButton icon="copy" title="复制" disabled={fixed} onClick={() => insert(node, { parentId: parent.id, index: index + 1 })} />
+				<ActionButton icon="copy" title={editing.copyIssue ?? '复制'} disabled={fixed || !!editing.copyIssue} onClick={() => insert(node, { parentId: parent.id, index: index + 1 })} />
 				<ActionButton icon="trash" title="删除" disabled={fixed || !!removalIssue} onClick={() => {
 					apply({ type: 'remove', id: node.id });
 					select(parent === root ? undefined : parent.id);
 				}} />
 			</div>
 			{removalIssue && !node.shared && <small>{removalIssue}</small>}
-			<SharedPanel editing={editing} />
-			{node.props?.['data-collection']
+			{!management && <SharedPanel editing={editing} />}
+			{part === 'filters' ? <ActionButton icon="search" onClick={() => setMode('filters')}>设置筛选字段</ActionButton>
+				: part === 'table' ? <ActionButton icon="table" onClick={() => setMode('columns')}>设置列表列</ActionButton>
+				: node.props?.['data-collection']
 				? <CollectionSettings locked={scope.locked} app={app} page={page} node={styled} device={device} commit={commit} patch={patch} addField={addField} addDetail={addDetail} />
 				: <Properties shop={card?.props?.['data-view'] === 'shop'} app={app} node={styled} table={table} patch={patch} />}
+			{grid && <TableAppearance app={app} table={grid} node={styled} patch={patch} initialColumn={column} />}
 			<LayoutSettings node={styled} change={style => patch({ style })} />
 			{!scope.locked && node.isContainer && container === node && <ActionButton variant="default" icon="add" onClick={openPalette}>
 				{node === card ? '向卡片插入组件' : '向容器插入组件'}
@@ -388,6 +394,11 @@ export function SiteInspector({ editing, device, openPalette }: { editing: PageE
 		{!node && <section>
 			<ActionButton icon="add" onClick={openPalette}>插入组件</ActionButton>
 			<LayoutSettings node={styled} change={style => patch({ style })} />
+			{binding && <label className="text-action"><input type="checkbox" checked={!binding.hideNavigation} onChange={event => {
+				const pages = app.pages.map(item => item === binding ? { ...item, hideNavigation: !event.target.checked } : item);
+				update({ ...app, pages });
+			}} />显示默认导航</label>}
+			{!binding && site && <>
 			<label>当前页面页头<select aria-label="当前页面页头" value={page.meta.header ?? 'shared'}
 				onChange={event => commit({ ...page, meta: { ...page.meta, header: event.target.value as 'hidden' | 'shared' } })}>
 				<option value="shared">使用共享页头</option><option value="hidden">无导航专题页</option>
@@ -402,6 +413,7 @@ export function SiteInspector({ editing, device, openPalette }: { editing: PageE
 			<h3>全站外观</h3>
 			<Color label="主题色" value={site.accent} change={accent => changeSite({ accent })} />
 			<label>页脚文字<textarea rows={2} value={site.footer} onChange={event => changeSite({ footer: event.target.value })} /></label>
+			</>}
 		</section>}
 	</div>;
 }

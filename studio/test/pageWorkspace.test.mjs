@@ -38,10 +38,10 @@ test('网站与管理页路径可独立设置，拒绝地址冲突，撤销保�
 
 test('从数据表创建列表，改第三张的绑定后可撤销，第二张预览打开自己的详情', async t => {
 	const app = customerApp();
-	const { find, click, edit, choose, canvas, hit, draft } = await workspace(t, app);
+	const { find, click, edit, choose, canvas, hit, draft, window } = await workspace(t, app);
 	await click('添加页面');
 	await edit(find('dialog input[placeholder]'), '跟进动态');
-	await click('数据卡片');
+	await window.simulate(() => [...window.document.querySelectorAll('dialog button')].find(item => item.textContent === '数据卡片').click());
 	await choose(find('dialog select'), 'followups');
 	await click('创建页面');
 	assert.equal(canvas().querySelectorAll('[data-record-id]').length, 3);

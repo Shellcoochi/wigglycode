@@ -52,9 +52,16 @@
 .page-sidebar { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--line); }
 .page-rail { display: flex; flex-direction: column; flex: 1; padding: 0 10px; }
 /* Keep the insertion point and component search visible when a page has a long layer tree. */
-.page-palette { display: flex; flex-direction: column; gap: 8px; padding: 12px 10px 0; border-top: 1px solid var(--line); max-height: 48%; }
+.page-palette { display: flex; flex-direction: column; gap: 8px; padding: 12px 10px 0; border-top: 1px solid var(--line); max-height: 52%; }
 .page-palette small { display: block; color: var(--quiet); font-size: 11px; overflow-wrap: anywhere; }
 .page-palette > small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex-shrink: 0; }
+.studio .palette-heading { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 13px; color: var(--link); }
+.binding-tabs { position: sticky; top: 0; padding: 10px; z-index: 2; background: var(--background); border-bottom: 1px solid var(--line); }
+.binding-tabs button { font-size: 12px; padding: 6px 0; border-radius: 4px; }
+.binding-tabs + .site-inspector .inspector-heading { position: static; }
+.studio .page-rail .layer-entry [data-page-node] { min-height: 29px; padding-block: 5px; }
+.studio .page-rail .layer-tree { margin-top: 4px; padding-top: 10px; }
+.studio .page-rail .layer-tree h3 { margin: 0 0 6px 7px; }
 .palette-tools { display: flex; gap: 6px; align-items: center; }
 .component-review { display: grid; gap: 8px; border-radius: 8px; background: var(--tint); padding: 12px; overflow-wrap: anywhere; }
 .component-review details > div { margin-top: 4px; }

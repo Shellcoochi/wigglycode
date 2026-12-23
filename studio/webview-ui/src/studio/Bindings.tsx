@@ -177,14 +177,11 @@ function DisplayEditor({ table, page, save, close }: {
 	</Dialog>;
 }
 
-const lists = { columns: '列表', fields: '表单', filters: '筛选' };
+export type BindingMode = 'columns' | 'fields' | 'filters';
 
-export type BindingMode = keyof typeof lists;
-
-export function Pages({ app, update, send, table, mode, setMode, editFields }: Editor & {
+export function Pages({ app, update, send, table, mode, editFields }: Editor & {
 	table: Table;
 	mode: BindingMode;
-	setMode: (mode: BindingMode) => void;
 	editFields: () => void;
 }) {
 	const page = pageFor(app, table);
@@ -208,9 +205,6 @@ export function Pages({ app, update, send, table, mode, setMode, editFields }: E
 			<ActionButton icon="edit" title="修改页面标题" variant="ghost" onClick={() => { setName(page.title); setEditing('title'); }} />
 		</header>
 		<section className="mapping">
-				<div className="row">{(Object.keys(lists) as (keyof typeof lists)[]).map(key =>
-					<button key={key} aria-pressed={mode === key} onClick={() => setMode(key)}>{lists[key]}</button>
-				)}</div>
 				{mode === 'fields' && <ActionButton icon="add" onClick={editFields}>设计表单字段</ActionButton>}
 				<div>{ids.map((id, i) => {
 					const f = options.find(item => item.id === id)!;
