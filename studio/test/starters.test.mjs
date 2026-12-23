@@ -42,10 +42,10 @@ test('内容模板的匿名角色只读，文章卡片显示摘要，编辑表�
 	const editor = roles.find(role => role.name === '编辑');
 	assert.deepEqual(guest.grants, [
 		{ pageId: home.meta.id, actions: ['view'] },
-		{ pageId: tablePageId('articles'), actions: ['view'] }
+		{ pageId: tablePageId('articles'), actions: ['view'], readFields: ['title', 'category', 'author', 'summary', 'body'] }
 	]);
 	assert.deepEqual(organizations[0].roleIds, [editor.id]);
-	assert.deepEqual(editor.grants.find(grant => grant.pageId === tablePageId('articles')).actions, ['view', 'create', 'update']);
+	assert.deepEqual(editor.grants.find(grant => grant.pageId === tablePageId('articles')).actions, ['view', 'open', 'create', 'update']);
 	assert.deepEqual(collections(home), [['articles', 'cards', undefined]]);
 	const cards = findNode('collection-cards-articles', home.components);
 	assert.deepEqual(cards.children.slice(0, -1).map(node => node.props['data-field']), ['title', 'category', 'author', 'summary', 'createdAt']);
@@ -74,6 +74,8 @@ test('销售看板的订单阶段与客户引用在设计包中保持一致，�
 	assert.equal(app.access.publicRoleId, undefined);
 	const [viewer, seller] = app.access.roles;
 	assert.deepEqual(app.access.organizations[0].roleIds, [viewer.id, seller.id]);
+	assert.ok(viewer.grants.slice(1).every(grant => grant.scope === 'subtree'));
+	assert.ok(seller.grants.slice(1).every(grant => grant.scope === 'organization'));
 	assert.ok(viewer.grants.every(grant => grant.actions.length === 1 && grant.actions[0] === 'view'));
 	assert.deepEqual(viewer.grants.map(grant => grant.pageId), [app.site.pages[0].meta.id, tablePageId('customers'), tablePageId('orders')]);
 	assert.ok(seller.grants.find(grant => grant.pageId === tablePageId('customers')).actions.includes('disable'));
@@ -86,8 +88,10 @@ test('报销模板支持退回、重提和通过，状态仅用于展示与筛�
 	const [applicant, reviewer] = app.access.roles;
 	assert.equal(app.access.publicRoleId, undefined);
 	assert.deepEqual(app.access.organizations[0].roleIds, [applicant.id, reviewer.id]);
-	assert.deepEqual(applicant.grants[0].actions, ['view', 'create', 'update']);
-	assert.deepEqual(reviewer.grants[0].actions, ['view']);
+	assert.equal(applicant.grants[0].scope, 'own');
+	assert.equal(reviewer.grants[0].scope, 'organization');
+	assert.deepEqual(applicant.grants[0].actions, ['view', 'open', 'create', 'update']);
+	assert.deepEqual(reviewer.grants[0].actions, ['view', 'open']);
 	const { workflow } = app.tables[0];
 	assert.ok(page.columns.includes(workflow.fieldId) && page.filters.includes(workflow.fieldId));
 	assert.ok(!page.fields.includes(workflow.fieldId));
@@ -122,7 +126,7 @@ test('小店模板把匿名浏览、会员下单和店员管理分开授权', ()
 	const rights = role => role.grants.find(grant => grant.pageId === tablePageId(products.id)).actions;
 	assert.deepEqual(rights(guest), ['view']);
 	assert.deepEqual(rights(member), ['view', 'order']);
-	assert.deepEqual(rights(staff), ['view', 'create', 'update', 'disable', 'manageOrders']);
+	assert.deepEqual(rights(staff), ['view', 'open', 'export', 'create', 'update', 'disable', 'manageOrders']);
 	const renamed = renameField(app, products.id, 'stock', 'available');
 	assert.equal(renamed.tables[0].catalog.stockField, 'available');
 	for (const page of renamed.site.pages) {

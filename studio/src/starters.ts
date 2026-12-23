@@ -17,7 +17,7 @@ function insetCollection(view: Parameters<typeof collectionBlock>[0], table: Tab
 	return block;
 }
 
-/** Public access is table-wide. Keep drafts, moderation state and private contact data out of this table. */
+/** The journal publishes every saved article. It has no draft or moderation stage. */
 export function contentStudio(): Application {
 	const articles: Table = {
 		id: 'articles', name: '文章', x: 48, y: 48,
@@ -48,8 +48,8 @@ export function contentStudio(): Application {
 	]);
 	const readHome: Grant = { pageId: home.meta.id, actions: ['view'] };
 	const pageId = tablePageId(articles.id);
-	const reader: Role = { id: crypto.randomUUID(), name: '读者', grants: [readHome, { pageId, actions: ['view'] }] };
-	const editor: Role = { id: crypto.randomUUID(), name: '编辑', grants: [readHome, { pageId, actions: ['view', 'create', 'update'] }] };
+	const reader: Role = { id: crypto.randomUUID(), name: '读者', grants: [readHome, { pageId, actions: ['view'], readFields: articles.fields.map(field => field.id) }] };
+	const editor: Role = { id: crypto.randomUUID(), name: '编辑', grants: [readHome, { pageId, actions: ['view', 'open', 'create', 'update'] }] };
 	return validateApplication({
 		version: 1, name: '山岚刊物', tables: [articles], rules: [],
 		pages: [{
@@ -91,11 +91,15 @@ export function salesBoard(): Application {
 	const customerPage = tablePageId(customers.id);
 	const orderPage = tablePageId(orders.id);
 	const viewer: Role = {
-		id: crypto.randomUUID(), name: '观察员', grants: [home, { pageId: customerPage, actions: ['view'] }, { pageId: orderPage, actions: ['view'] }]
+		id: crypto.randomUUID(), name: '观察员', grants: [home, { pageId: customerPage, scope: 'subtree', actions: ['view'] }, { pageId: orderPage, scope: 'subtree', actions: ['view'] }]
 	};
 	const seller: Role = {
 		id: crypto.randomUUID(), name: '销售专员',
-		grants: [home, { pageId: customerPage, actions: ['view', 'create', 'update', 'disable'] }, { pageId: orderPage, actions: ['view', 'create', 'update'] }]
+		grants: [
+			home,
+			{ pageId: customerPage, scope: 'organization', actions: ['view', 'open', 'export', 'create', 'update', 'disable'] },
+			{ pageId: orderPage, scope: 'organization', actions: ['view', 'open', 'create', 'update'] }
+		]
 	};
 	return validateApplication({
 		version: 1, name: '销售看板', tables: [customers, orders],
@@ -110,7 +114,7 @@ export function salesBoard(): Application {
 			id: 'activeCustomer', tableId: orders.id, referenceId: 'customerId', activeFieldId: customers.activeFieldId,
 			message: '客户已停用，不能关联新订单', enabled: true
 		}],
-		site: { pages: [dashboard], accent: '#315eaa', footer: '销售看板  /  统计包含全部订单和已停用的客户' },
+		site: { pages: [dashboard], accent: '#315eaa', footer: '销售看板  /  按当前权限统计，含已停用客户' },
 		access: {
 			roles: [viewer, seller],
 			organizations: [{ id: crypto.randomUUID(), name: '销售部', roleIds: [viewer.id, seller.id] }]
@@ -122,10 +126,10 @@ export function salesBoard(): Application {
 export function expenseApproval(): Application {
 	const pageId = tablePageId('expenses');
 	const applicant: Role = {
-		id: crypto.randomUUID(), name: '申请人', grants: [{ pageId, actions: ['view', 'create', 'update'] }]
+		id: crypto.randomUUID(), name: '申请人', grants: [{ pageId, scope: 'own', actions: ['view', 'open', 'create', 'update'] }]
 	};
 	const reviewer: Role = {
-		id: crypto.randomUUID(), name: '负责人', grants: [{ pageId, actions: ['view'] }]
+		id: crypto.randomUUID(), name: '负责人', grants: [{ pageId, scope: 'organization', actions: ['view', 'open'] }]
 	};
 	const expenses: Table = {
 		id: 'expenses', name: '费用报销', x: 48, y: 48,
@@ -171,12 +175,13 @@ export function productTable(id: string, name: string, x: number, y: number): Ta
 	};
 }
 
-/** Products are publicly readable. Checkout and order visibility are separate member permissions. */
+/** The public catalog and staff editor share one product table. Checkout and order visibility are separate member permissions. */
 export function storefront(): Application {
 	const products = productTable('products', '商品', 48, 48);
 	products.fields.push(
 		{ id: 'category', label: '品类', type: 'text', required: false, unique: false },
 		{ id: 'description', label: '简介', type: 'text', multiline: true, required: false, unique: false },
+		{ id: 'cost', label: '进价（元）', type: 'number', required: false, unique: false },
 		{ id: 'active', label: '启用', type: 'boolean', required: true, unique: false }
 	);
 	products.activeFieldId = 'active';
@@ -208,19 +213,20 @@ export function storefront(): Application {
 	]);
 	const readHome: Grant = { pageId: home.meta.id, actions: ['view'] };
 	const pageId = tablePageId(products.id);
-	const visitor: Role = { id: crypto.randomUUID(), name: '访客', grants: [readHome, { pageId, actions: ['view'] }] };
+	const catalogFields = ['name', 'price', 'stock', 'category', 'description', 'active'];
+	const visitor: Role = { id: crypto.randomUUID(), name: '访客', grants: [readHome, { pageId, actions: ['view'], readFields: [...catalogFields] }] };
 	const member: Role = {
 		id: crypto.randomUUID(), name: '会员',
-		grants: [readHome, { pageId, actions: ['view', 'order'] }, { pageId: favorites.meta.id, actions: ['view'] }]
+		grants: [readHome, { pageId, actions: ['view', 'order'], readFields: [...catalogFields] }, { pageId: favorites.meta.id, actions: ['view'] }]
 	};
 	const staff: Role = {
 		id: crypto.randomUUID(), name: '店员',
-		grants: [readHome, { pageId, actions: ['view', 'create', 'update', 'disable', 'manageOrders'] }]
+		grants: [readHome, { pageId, actions: ['view', 'open', 'export', 'create', 'update', 'disable', 'manageOrders'] }]
 	};
 	return validateApplication({
 		version: 1, name: '野里小店', tables: [products], rules: [],
 		pages: [{
-			...defaultPage(products), title: '商品列表', display: '{{name}}', columns: ['category', 'description', 'price', 'stock', 'active'],
+			...defaultPage(products), title: '商品列表', display: '{{name}}', columns: ['category', 'description', 'price', 'cost', 'stock', 'active'],
 			filters: ['category', 'active']
 		}],
 		site: { pages: [home, favorites], accent: '#285943', footer: '野里小店   /   山野用品' },
