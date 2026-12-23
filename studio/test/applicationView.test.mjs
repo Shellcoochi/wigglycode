@@ -273,7 +273,7 @@ test('重复预览的样例遵守唯一约束，保存任一行不会与其他�
 	page.components[0].children = [collectionBlock('cards', customers), { ...collectionBlock('cards', followups), id: 'relations' }];
 	app.site = { pages: [page], accent: '#096957', footer: '' };
 	const records = previewRecords(validateApplication(app));
-	assert.deepEqual((await records.list(customers, '')).map(row => row.flag), [true, false]);
+	assert.deepEqual((await records.list(customers, '')).map(row => [row.id, row.flag]), [[2, false], [1, true]]);
 	assert.deepEqual((await records.list(followups, '')).map(row => row.customerId), [1]);
 	await records.write({ table: customers, action: 'update', id: 2 }, { name: '青山' });
 	assert.equal((await records.detail(customers, 2)).name, '青山');

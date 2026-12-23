@@ -184,7 +184,12 @@ export function previewRecords(app: Application): Records & { initialRows: Choic
 			if (node.props?.['data-view'] === 'cards' || node.props?.['data-view'] === 'chart') { repeated.add(node.props['data-collection'] as string); }
 		});
 	}
-	const tables = new Map(app.tables.map(table => [table.id, sampleRows(table, repeated.has(table.id))]));
+	// Match the runtime's descending record order before the canvas and paged cards share the samples.
+	const tables = new Map(app.tables.map(table => {
+		const rows = sampleRows(table, repeated.has(table.id));
+		if (repeated.has(table.id) && !table.catalog) { rows.reverse(); }
+		return [table.id, rows];
+	}));
 	const editions = previewEditions(tables);
 	const definitions = new Map(app.tables.map(table => [table.id, table]));
 	/** All roles share sample rows, but only the projected fields may participate in searches and details.

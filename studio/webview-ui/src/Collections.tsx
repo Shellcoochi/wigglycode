@@ -3,10 +3,10 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { createContext, useContext, type ComponentProps, type CSSProperties, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useState, type ComponentProps, type CSSProperties, type ReactNode } from 'react';
 import { visitPage, type Application, type Table } from '../../src/application';
 import type { PageSchema } from '../../src/pageModel';
-import { editableRecord, priceCents, type Records, type RecordTask } from './applicationRecords';
+import { editableRecord, priceCents, useQuery, type Records, type RecordTask } from './applicationRecords';
 import { DashboardChart } from './DashboardChart';
 import type { AggregateQuery } from '../../src/dashboard';
 import { Button } from './components/web-designer/material/button/button';
@@ -16,11 +16,15 @@ import { money, ProductAction, Shop } from './Shop';
 import { ActionButton } from './studio/controls';
 import { caption, captionFields, fieldFor, pageFor, tableFor, valueOf, type Choices, type Row } from './studio/RecordFields';
 
+const cardPageSize = 12;
+type CardLoader = (records: Records, signal: AbortSignal, before?: number) => Promise<Row[]>;
+
 /** Merge the fields used by cards on this page. Metrics never request rows.
  * A reference only adds its caption fields, without following references recursively. */
 export function collectionQueries(app: Application, page: PageSchema) {
 	const rows = new Map<string, Set<string>>();
 	const counts = new Set<string>();
+	const fullTables = new Set<string>();
 	function columns(id: string) {
 		if (!rows.has(id)) { rows.set(id, new Set(['id'])); }
 		return rows.get(id)!;
@@ -29,6 +33,7 @@ export function collectionQueries(app: Application, page: PageSchema) {
 		columns(table.id).add(id);
 		const { reference } = fieldFor(table, id);
 		if (reference) {
+			fullTables.add(reference);
 			for (const key of captionFields(app, tableFor(app, reference))) { columns(reference).add(key); }
 		}
 	}
@@ -48,6 +53,7 @@ export function collectionQueries(app: Application, page: PageSchema) {
 		if (view === 'chart') { return; }
 		const fields = columns(id);
 		const table = tableFor(app, id);
+		if (view !== 'cards') { fullTables.add(id); }
 		if (view === 'board') {
 			for (const key of captionFields(app, table)) { fields.add(key); }
 			for (const key of pageFor(app, table).columns) { include(table, key); }
@@ -58,7 +64,19 @@ export function collectionQueries(app: Application, page: PageSchema) {
 			if (table.activeFieldId) { fields.add(table.activeFieldId); }
 		}
 	});
-	return { rows, counts };
+	// Resolve after visiting the entire page. A later board, shop or foreign key can
+	// require every row of a table already encountered in an ordinary card list.
+	const cardLoaders = new Map<string, CardLoader>();
+	for (const [id, fields] of rows) {
+		if (fullTables.has(id)) { continue; }
+		const table = tableFor(app, id);
+		cardLoaders.set(id, (records, signal, before) => {
+			const params = new URLSearchParams({ $limit: String(cardPageSize + 1) });
+			if (before !== undefined) { params.set('$before', String(before)); }
+			return records.list(table, params.toString(), signal, [...fields]);
+		});
+	}
+	return { rows, counts, cardLoaders };
 }
 
 interface CollectionSource {
@@ -68,6 +86,7 @@ interface CollectionSource {
 	revision: number;
 	data?: Choices;
 	totals?: Record<string, number>;
+	cardLoaders?: ReadonlyMap<string, CardLoader>;
 	error?: string;
 	allowed: (table: Table, action: 'create' | 'update') => boolean;
 	open: (task: RecordTask) => void;
@@ -147,9 +166,37 @@ function CardButton(props: ComponentProps<typeof Button> & {
 	return <Button {...props} type="button" aria-haspopup="dialog" onClick={() => openCardDetail(card!)} />;
 }
 
+/** Lists sharing a table reuse its first page. A later cursor belongs to this list only.
+ * Store cursor IDs instead of accumulating every visited set of cards. */
+function PagedCards({ table, first, load, children }: {
+	table: Table;
+	first: Row[];
+	load: CardLoader;
+	children: (rows: Row[]) => ReactNode;
+}) {
+	const { records } = useContext(CollectionContext)!;
+	const [cursors, setCursors] = useState<number[]>([]);
+	const [retry, setRetry] = useState(0);
+	const before = cursors.at(-1);
+	const { data, error } = useQuery(useCallback(signal => load(records, signal, before),
+		[load, records, before, retry]), before === undefined ? first : undefined);
+	const next = data && data.length > cardPageSize ? data[cardPageSize - 1].id : undefined;
+	return <>
+		{error ? <p className="issue" role="alert">{error} <ActionButton icon="refresh" onClick={() => setRetry(retry + 1)}>重试</ActionButton></p>
+			: !data ? <p className="muted" role="status">正在加载{table.name}…</p>
+				: data.length ? children(data.slice(0, cardPageSize)) : <p className="muted">本页暂无{table.name}</p>}
+		<div className="record-pager" role="group" aria-label={table.name + '翻页'}>
+			<span role="status">第 {cursors.length + 1} 页</span>
+			<Button type="button" size="sm" variant="ghost" disabled={!cursors.length} onClick={() => setCursors([])}>首页</Button>
+			<Button type="button" size="sm" variant="outline" disabled={!cursors.length} onClick={() => setCursors(cursors.slice(0, -1))}>上一页</Button>
+			<Button type="button" size="sm" variant="outline" disabled={next === undefined} onClick={() => setCursors([...cursors, next!])}>下一页</Button>
+		</div>
+	</>;
+}
+
 /** Keep record titles, dates, status labels and relation captions identical to the business list. */
 function Collection(props: Binding) {
-	const { app, data, totals, error, open, refresh, records, samples, revision } = useContext(CollectionContext)!;
+	const { app, data, totals, cardLoaders, error, open, refresh, records, samples, revision } = useContext(CollectionContext)!;
 	const table = tableFor(app, props['data-collection']);
 	const view = props['data-view'];
 	if (view === 'chart') {
@@ -178,6 +225,10 @@ function Collection(props: Binding) {
 			return <Shop table={table} rows={rows} refresh={refresh} columns={props['data-columns']} favoritesOnly={props['data-favorites']}>
 				{items}
 			</Shop>;
+		}
+		const load = cardLoaders?.get(table.id);
+		if (load && rows.length > cardPageSize) {
+			return <PagedCards table={table} first={rows} load={load}>{items}</PagedCards>;
 		}
 		return rows.length ? items(rows) : <p className="muted">暂无{table.name}</p>;
 	}

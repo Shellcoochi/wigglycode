@@ -438,8 +438,11 @@ function PortalPage({ page, selectPage, app, forms, records, samples, viewport }
 	}), [samples, tables]);
 	const { data, error } = useQuery(useCallback(async signal => {
 		const [rows, totals] = await Promise.all([
-			Promise.all([...tables.rows].map(async ([id, fields]) =>
-				[id, await records.list(tableFor(app, id), '', signal, [...fields])] as const)),
+			Promise.all([...tables.rows].map(async ([id, fields]) => {
+				const load = tables.cardLoaders.get(id);
+				const rows = load ? await load(records, signal) : await records.list(tableFor(app, id), '', signal, [...fields]);
+				return [id, rows] as const;
+			})),
 			Promise.all([...tables.counts].map(async id => [id, await records.count(tableFor(app, id), signal)] as const))
 		]);
 		return { rows: Object.fromEntries(rows), totals: Object.fromEntries(totals) };
@@ -449,7 +452,8 @@ function PortalPage({ page, selectPage, app, forms, records, samples, viewport }
 		const target = (event.target as Element).closest<HTMLButtonElement>('button[data-page]');
 		if (target?.dataset.page && !event.defaultPrevented) { selectPage(target.dataset.page); }
 	}}>
-		<CollectionContext.Provider value={{ app, open, records, samples, revision, data: data?.rows, totals: data?.totals, error, refresh, allowed: (target, action) => can(account, target, action) && (action !== 'update' ||
+		<CollectionContext.Provider value={{ app, open, records, samples, revision, data: data?.rows, totals: data?.totals,
+			cardLoaders: samples ? undefined : tables.cardLoaders, error, refresh, allowed: (target, action) => can(account, target, action) && (action !== 'update' ||
 				pageFor(app, target).fields.length > 0 && (!!samples || !editorial(target))) }}>
 			<SafeRenderer schema={components} components={collectionComponents} {...bindings} />
 		</CollectionContext.Provider>

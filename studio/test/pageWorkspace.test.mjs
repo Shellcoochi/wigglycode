@@ -57,7 +57,10 @@ test('从数据表创建列表，改第三张的绑定后可撤销，第二张�
 	assert.equal(canvas().querySelectorAll('[data-field="owner"]').length, 3);
 	await click('重做');
 	assert.equal(canvas().querySelectorAll('[data-field="id"]').length, 3);
+	const order = () => [...canvas().querySelectorAll('[data-record-id]')].map(item => item.dataset.recordId);
+	const designOrder = order();
 	await click('预览');
+	assert.deepEqual(order(), designOrder);
 	await hit('[data-record-id="2"] [data-detail]');
 	assert.match(canvas().querySelector('dialog[open] dl').textContent, /跟进内容示例 2/);
 	await click('退出预览');

@@ -413,6 +413,8 @@ dt { color: #67757e; }
 	grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
 	gap: var(--card-gap, 16px);
 }
+.site-content .record-pager { flex-wrap: wrap; justify-content: center; width: 100%; font-size: 13px; }
+.site-content .record-pager [role="status"] { font-variant-numeric: tabular-nums; color: #67757e; }
 /* Base columns adapt to narrow containers. Explicit breakpoint columns can be narrower. */
 [data-columns] > .site-cards {
 	--card-width: calc((100% + var(--card-gap, 16px)) / var(--card-columns) - var(--card-gap, 16px));

@@ -10,16 +10,95 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { JSDOM } from 'jsdom';
-import { emptyApp } from '../out/application.js';
+import { defaultPage, emptyApp } from '../out/application.js';
 import { snapshot } from '../out/applicationProject.js';
-import { exportDesign, parseDesignArchive } from '../out/forms.js';
+import { exportDesign, materialize, parseDesignArchive } from '../out/forms.js';
 import { buildSource } from '../out/generation.js';
 import { planImport } from '../out/projectImport.js';
 import { blankSitePage, cardPage, collectionBlock, group, siteBlock } from '../out/site.js';
 import { writeStarter } from '../out/start.js';
 import { contentStudio } from '../out/starters.js';
 import { issueMember } from '../runtime/access.mjs';
+import { openApp } from './emittedApp.mjs';
 import { endpoint } from './http.mjs';
+
+test('空白工程的活动门户共享首屏，单组卡片独立翻页，场地标题和分组看板保留完整数据', async t => {
+	using database = new DatabaseSync(':memory:');
+	const app = emptyApp();
+	app.tables.push({
+		id: 'venues', name: '场地', x: 32, y: 32, fields: [
+			{ id: 'name', label: '场地名称', type: 'text', required: true, unique: false }
+		]
+	}, {
+		id: 'events', name: '活动', x: 394, y: 32, fields: [
+			{ id: 'title', label: '活动主题', type: 'text', required: true, unique: false },
+			{ id: 'speaker', label: '主讲人', type: 'text', required: true, unique: false },
+			{ id: 'venueId', label: '场地', type: 'reference', reference: 'venues', required: true, unique: false }
+		]
+	});
+	const [venues, events] = app.tables;
+	app.pages = app.tables.map(defaultPage);
+	const home = cardPage('开放日', events, ['title', 'venueId'], 'home');
+	home.components[0].children.unshift({ ...collectionBlock('cards', venues), id: 'venues' });
+	home.components[0].children.push(
+		{ ...collectionBlock('cards', events, undefined, ['speaker']), id: 'speakers' },
+		collectionBlock('metric', events)
+	);
+	const schedule = cardPage('分场安排', events, ['title'], 'schedule');
+	schedule.components[0].children.push(collectionBlock('board', events, 'venueId'));
+	app.site = { pages: [home, schedule], accent: '#136e65', footer: '' };
+	const api = endpoint(database, materialize(app));
+	for (let id = 1; id <= 14; id++) {
+		await api('/api/venues', 201, undefined, 'POST', { name: id === 1 ? '湖畔草坪' : '会议室' + id });
+	}
+	for (let id = 1; id <= 25; id++) {
+		await api('/api/events', 201, undefined, 'POST', { title: '讲座' + id, speaker: '嘉宾' + id, venueId: 1 });
+	}
+	const requests = [];
+	const document = openApp(t, (path, ...args) => {
+		requests.push(new URL(path, 'https://offline.invalid/'));
+		return api(path, ...args);
+	});
+	const find = selector => document.querySelector(selector);
+	const wait = check => t.waitFor(() => assert.ok(check(), document.body.textContent));
+	const list = () => find('[data-renderer-id="collection-cards"]');
+	const button = label => [...list().querySelectorAll('.record-pager button')].find(item => item.textContent === label);
+	const first = id => wait(() => list()?.querySelector('.site-card-item')?.dataset.recordId === String(id));
+	const visits = path => requests.filter(url => url.pathname === path);
+	await first(25);
+	assert.equal(list().querySelectorAll('.site-card-item').length, 12);
+	assert.match(list().textContent, /湖畔草坪/);
+	assert.equal(find('.site-metric strong').textContent, '25');
+	assert.equal(visits('/api/events').length, 1);
+	const params = visits('/api/events')[0].searchParams;
+	assert.equal(params.get('$limit'), '13');
+	assert.equal(params.get('$select'), 'id,title,venueId,speaker');
+	assert.equal(visits('/api/venues')[0].searchParams.has('$limit'), false);
+	button('下一页').click();
+	await first(13);
+	assert.equal(visits('/api/events').at(-1).searchParams.get('$before'), '14');
+	assert.equal(find('[data-renderer-id="speakers"] .site-card-item').dataset.recordId, '25');
+	button('下一页').click();
+	await first(1);
+	assert.equal(list().querySelectorAll('.site-card-item').length, 1);
+	assert.equal(button('下一页').disabled, true);
+	button('上一页').click();
+	await first(13);
+	button('首页').click();
+	await first(25);
+	assert.equal(visits('/api/events').length, 4);
+	assert.equal(visits('/api/events/count').length, 1);
+	assert.equal(visits('/api/venues').length, 1);
+	button('下一页').click();
+	await first(13);
+	list().querySelector('button[data-detail]').click();
+	await wait(() => find('dialog h3')?.textContent === '讲座13');
+	find('dialog button[title="关闭"]').click();
+	await wait(() => !find('dialog'));
+	find('nav a[href="#/schedule"]').click();
+	await wait(() => document.querySelectorAll('.site-board .site-card').length === 25);
+	assert.equal(visits('/api/events').at(-1).searchParams.has('$limit'), false);
+});
 
 /** Keep the public homepage grant while replacing the starter content with two independent article layouts. */
 function layoutArticles(app) {
