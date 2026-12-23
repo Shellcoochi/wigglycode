@@ -18,6 +18,13 @@ const rowHeight = 32;
 const headerHeight = 42;
 const cardHeight = (table: Table) => headerHeight + (table.fields.length + 2) * rowHeight + 2;
 
+/** Both table-first and form-first creation must leave space for the existing diagram cards. */
+export function nextTablePosition(tables: Table[]) {
+	const x = 32 + tables.length % 2 * 362;
+	const y = Math.max(32, ...tables.filter(t => Math.abs(t.x - x) < cardWidth).map(t => t.y + cardHeight(t) + 40));
+	return { x, y };
+}
+
 /** Keep the table's edit form and the default page in sync without reordering user-selected columns. */
 function saveField(app: Application, table: Table, original: Field | undefined, field: Field, active: boolean) {
 	const result = original && original.id !== field.id
@@ -149,8 +156,7 @@ export function ModelDialog({ app, action, commit, close }: {
 
 	const save = () => {
 		if (!table) {
-			const x = 32 + app.tables.length % 2 * 362;
-			const y = Math.max(32, ...app.tables.filter(t => Math.abs(t.x - x) < cardWidth).map(t => t.y + cardHeight(t) + 40));
+			const { x, y } = nextTablePosition(app.tables);
 			const added: Table = catalog ? productTable(tableId, name, x, y) : { id: tableId, name, x, y, fields: [field] };
 			if (!catalog && active) { added.activeFieldId = field.id; }
 			commit({ ...app, tables: [...app.tables, added], pages: [...app.pages, defaultPage(added)] }, added.id);

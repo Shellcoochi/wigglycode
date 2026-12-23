@@ -10,11 +10,12 @@ import { applyPageOperations, findNode, findParentNodeId, type PageSchema } from
 import { validateShared } from '../../../src/sharedComponents';
 import { changeLayout, deviceAt, type Device } from '../../../src/pageLayout';
 import { blankSitePage, cardPage, collectionBlock, portalTemplate } from '../../../src/site';
-import { contentStudio, expenseApproval, salesBoard, storefront } from '../../../src/starters';
+import { contentStudio, expenseApproval, salesBoard, storefront, venueBooking } from '../../../src/starters';
 import { host } from './host';
 import { Input } from '../components/ui/input';
 import { Canvas, type CardOccurrence } from './Canvas';
 import { Pages, type BindingMode } from './Bindings';
+import { FormBuilder } from './FormBuilder';
 import { ModelDialog } from './Model';
 import { SiteInspector } from './SiteInspector';
 import { CardFields, initialCards } from './DataCards';
@@ -31,9 +32,11 @@ const devices = {
 };
 const sizes = { desktop: 1120, tablet: 768, mobile: 390 };
 
+type PageStart = 'form' | 'data' | 'import' | 'portal';
+
 /** New pages share one root. Starting with data simply inserts editable components. */
 function NewPage({ close, add, app, start }: {
-	close: () => void; add: (page: PageSchema) => void; app: Application; start: (type: 'data' | 'import' | 'portal') => void;
+	close: () => void; add: (page: PageSchema) => void; app: Application; start: (type: PageStart) => void;
 }) {
 	const [name, setName] = useState('');
 	const [kind, setKind] = useState<'blank' | 'cards' | 'board'>('blank');
@@ -65,6 +68,7 @@ function NewPage({ close, add, app, start }: {
 		{kind === 'cards' && source && <CardFields source={source} change={setSource} />}
 		{app.access && <small className="issue">新页面默认仅在设计中可见。请在「权限」中为角色开放页面和所用数据表的查看权限。</small>}
 		<div className="stack more-pages">
+			<ActionButton icon="form-builder" onClick={() => start('form')}>从表单开始</ActionButton>
 			{!app.site && <ActionButton icon="globe" onClick={() => start('portal')}>浏览门户网站模板</ActionButton>}
 			<ActionButton icon="table" onClick={() => start('data')}>新建数据表、列表与表单</ActionButton>
 			{host.desktop && <ActionButton icon="folder-opened" variant="ghost" onClick={() => start('import')}>从工程复制独立页面</ActionButton>}
@@ -124,11 +128,11 @@ export function PageWorkspace({ app, update, send, base, layouts, template, show
 	const [selection, setSelection] = useState<Bookmark['selection']>();
 	const [occurrence, setOccurrence] = useState<CardOccurrence>();
 	const bookmarks = useRef(new WeakMap<Application, Bookmark>());
-	const [dialog, show] = useState<'add' | 'data' | 'rename' | 'delete' | 'path'>();
+	const [dialog, show] = useState<'add' | 'data' | 'form' | 'fields' | 'rename' | 'delete' | 'path'>();
 	const [path, setPath] = useState('');
 	const [inMenu, setInMenu] = useState(true);
 	const [name, rename] = useState('');
-	const [mode, setMode] = useState<BindingMode>('columns');
+	const [binding, setBinding] = useState<{ pageId: string; mode: BindingMode }>();
 	const [collapsed, collapse] = useState(false);
 	const [templatePage, setTemplatePage] = useState('');
 	const visible = template ?? app;
@@ -138,6 +142,8 @@ export function PageWorkspace({ app, update, send, base, layouts, template, show
 		...visible.pages.map(page => ({ id: tablePageId(page.tableId), title: page.title, icon: 'table' }))
 	];
 	const current = items.find(item => item.id === (template ? templatePage : route)) ?? items[0];
+	const mode = binding && binding.pageId === current?.id ? binding.mode : 'columns';
+	const setMode = (mode: BindingMode) => setBinding({ pageId: current.id, mode });
 	const page = site?.pages.find(item => item.meta.id === current?.id);
 	const selected = selection && page?.meta.id === selection.pageId ? findNode(selection.id, page.components)?.id : undefined;
 	const drag = useMemo(() => new PageDrag(), [page?.meta.id]);
@@ -178,7 +184,6 @@ export function PageWorkspace({ app, update, send, base, layouts, template, show
 		setSelection(saved.selection);
 		setOccurrence(saved.occurrence);
 	}, [app, navigate]);
-	useEffect(() => { setMode('columns'); }, [current?.id]);
 	useEffect(() => {
 		const escape = (event: KeyboardEvent) => {
 			if (event.key === 'Escape' && !document.querySelector('dialog[open]')) { leave(); }
@@ -226,10 +231,10 @@ export function PageWorkspace({ app, update, send, base, layouts, template, show
 		navigate(starter.site?.pages[0].meta.id ?? tablePageId(starter.pages[0].tableId));
 		showTemplate();
 	}
-	function start(type: 'import' | 'data' | 'portal') {
+	function start(type: PageStart) {
 		if (type === 'import') { show(undefined); send('importPage'); }
 		else if (type === 'portal') { portal(); }
-		else { show('data'); }
+		else { show(type); }
 	}
 	const hidden = expanded || collapsed;
 	return <div className="page-workspace" data-expanded={expanded} data-collapsed={hidden}>
@@ -307,11 +312,12 @@ export function PageWorkspace({ app, update, send, base, layouts, template, show
 					: <ActionButton icon="folder-opened" onClick={() => send('importDesign')}>导入设计包</ActionButton>}
 			</div>
 			<h1>开始搭建应用</h1>
-			<p>从空白页面自由排版，或先定义数据表，自动生成列表和表单。</p>
+			<p>从空白页面自由排版，拖入表单控件生成数据表，或先定义数据模型。</p>
 			<div className="row start-actions">
 				<ActionButton icon="add" variant="default" onClick={() => host.home ? add(blankSitePage('首页')) : show('add')}>
 					{host.home ? '新建空白应用' : '添加页面'}
 				</ActionButton>
+				<ActionButton icon="form-builder" onClick={() => show('form')}>从表单开始</ActionButton>
 				<ActionButton icon="table" onClick={() => show('data')}>从数据表开始</ActionButton>
 				{host.desktop && !host.home && <ActionButton icon="sparkle" onClick={() => send('ai')}>用 AI 创建</ActionButton>}
 			</div>
@@ -322,14 +328,26 @@ export function PageWorkspace({ app, update, send, base, layouts, template, show
 				<button onClick={() => openTemplate(contentStudio())}><Icon name="note" /><h2>内容管理</h2><small>保存即公开，编辑须登录</small></button>
 				<button onClick={() => openTemplate(salesBoard())}><Icon name="dashboard" /><h2>销售看板</h2><small>指标、分组与订单，成员登录</small></button>
 				<button onClick={() => openTemplate(expenseApproval())}><Icon name="layers" /><h2>费用报销</h2><small>申请、审批、退回与重提</small></button>
+				<button onClick={() => openTemplate(venueBooking())}><Icon name="form-builder" /><h2>场地申请</h2><small>工号回填、主管审批与行政分配</small></button>
 				<button onClick={() => openTemplate(storefront())}><Icon name="package" /><h2>购物商城</h2><small>商品、购物车与会员订单</small></button>
 			</div>
 		</div>}
 		{!expanded && current && <div className="page-inspector">
 			{editing && <SiteInspector device={device} key={editing.page.meta.id} editing={editing} openPalette={openPalette} />}
-			{table && <Pages key={table.id} app={app} update={update} send={send} table={table} mode={mode} setMode={setMode} />}
+			{table && <Pages key={table.id} app={app} update={update} send={send} table={table} mode={mode} setMode={setMode}
+				editFields={() => show('fields')} />}
 		</div>}
 		{dialog === 'add' && <NewPage app={app} close={() => show(undefined)} add={add} start={start} />}
+		{(dialog === 'form' || dialog === 'fields') && <FormBuilder app={app} table={dialog === 'fields' ? table : undefined}
+			close={() => show(undefined)} commit={(next, id) => {
+				const pageId = tablePageId(id);
+				update(next);
+				// Desktop navigates after the native directory picker succeeds. Cancellation keeps the form draft.
+				if (host.home) { return; }
+				setBinding({ pageId, mode: 'fields' });
+				navigate(pageId);
+				show(undefined);
+			}} />}
 		{dialog === 'data' && <ModelDialog app={app} action={{ kind: 'create' }} close={() => show(undefined)}
 			commit={(next, id) => { update(next); navigate(tablePageId(id!)); show(undefined); }} />}
 		{dialog === 'path' && <Dialog title="设置页面路径" confirm="确定" close={() => show(undefined)} onConfirm={() => {

@@ -1,0 +1,85 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+.studio .material-icon.form-builder { mask-image: url("lucide-static/icons/clipboard-list.svg"); }
+.form-tools .form-text { mask-image: url("lucide-static/icons/type.svg"); }
+.form-tools .form-paragraph { mask-image: url("lucide-static/icons/align-left.svg"); }
+.form-tools .form-number { mask-image: url("lucide-static/icons/hash.svg"); }
+.form-tools .form-time { mask-image: url("lucide-static/icons/calendar-clock.svg"); }
+.form-tools .form-toggle { mask-image: url("lucide-static/icons/toggle-left.svg"); }
+.form-control .form-grip-icon { mask-image: url("lucide-static/icons/grip-vertical.svg"); }
+
+.studio dialog:has(.form-composer) { width: min(860px, 96vw); }
+.form-destination label.grow { flex-basis: 185px; }
+.form-destination label:not(.grow) { max-width: min(210px, 100%); }
+.form-destination > div { padding-inline-start: 6px; }
+.form-composer {
+	display: grid;
+	grid-template-columns: 166px minmax(0, 1fr);
+	gap: 16px;
+	min-height: min(350px, 44vh);
+}
+.form-tools, .form-stack { min-width: 0; max-height: 52vh; overflow: auto; }
+.form-tools { padding-right: 6px; }
+.form-tools h3:not(:first-child) { margin-top: 14px; }
+.form-choices { display: grid; gap: 6px; margin: 10px 0; }
+.studio .form-choices button {
+	justify-content: start;
+	min-height: 34px;
+	white-space: normal;
+	text-align: left;
+	overflow-wrap: anywhere;
+}
+.form-choices .material-icon { color: var(--link); }
+.studio .form-choices button:enabled, .form-grip { cursor: grab; }
+.studio .form-choices button:active, .form-grip:active { cursor: grabbing; }
+.form-stack {
+	display: flex;
+	flex-direction: column;
+	background: var(--surface);
+	border: 1px solid var(--line);
+	border-radius: 8px;
+	padding: 8px 12px;
+}
+.form-control {
+	flex-shrink: 0;
+	padding: 10px;
+	margin: 5px 0;
+	border: 1px solid var(--line);
+	border-radius: 6px;
+	background: var(--background);
+}
+.form-control:focus-within { border-color: var(--link); }
+.form-control > .row > .grow { min-width: min(120px, 100%); overflow-wrap: anywhere; }
+.form-control .form-grip { display: inline-flex; padding-block: 6px; color: var(--quiet); }
+.form-control .form-grip > * { pointer-events: none; }
+.form-move { display: flex; margin-left: auto; }
+.form-storage { display: block; margin: 6px 0 0 24px; font-size: 12px; color: var(--quiet); }
+.form-storage > label { display: flex; align-items: center; }
+.studio .form-storage :is(input:not([type=checkbox]), select) { width: 106px; min-height: 26px; }
+.form-drop {
+	display: flex;
+	flex: 1 0 66px;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 12px;
+	margin-block: 5px;
+	border: 1px dashed var(--line);
+	border-radius: 6px;
+	color: var(--quiet);
+}
+.studio .form-drop .material-icon { width: 36px; height: 36px; color: var(--link); }
+.form-stack > [data-before=true] { box-shadow: 0 -3px var(--link); }
+.form-review .property { gap: 12px; overflow-wrap: anywhere; }
+.form-review .property span { color: var(--link); font-size: 12px; }
+
+@media (max-width: 720px) {
+	.form-composer { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+	.form-tools { max-height: 22vh; }
+	.form-stack { min-height: 175px; }
+	.form-choices { grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); }
+	.form-storage { margin-inline-start: 0; }
+}

@@ -1,0 +1,15 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+.studio .event-step {
+	min-width: 0;
+	padding: 12px;
+	border-radius: 8px;
+	border: 1px solid var(--line);
+}
+
+.studio .event-step select.grow { width: 0; min-width: 0; }
+.studio .form-events small { display: block; color: var(--quiet); }
+.studio .form-events .property button.grow { padding: 6px 0; }

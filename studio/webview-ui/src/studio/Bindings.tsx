@@ -5,12 +5,14 @@
 
 import { useRef, useState } from 'react';
 import { DisplayExpressionError, displayFields, editableField, renderDisplay, type AppPage, type Application, type Rule, type Table } from '../../../src/application';
+import { formDependencies } from '../../../src/formEvents';
 import { host } from './host';
 import { Input } from '../components/ui/input';
 import { Switch } from '../components/ui/switch';
 import { ActionButton, Dialog, Icon, nextId, type Editor } from './controls';
 import { sample, fieldFor, pageFor, type Value } from './RecordFields';
 import { Validation } from './Validation';
+import { FormEvents } from './FormEvents';
 import './display.css';
 
 function relations(app: Application) {
@@ -178,16 +180,18 @@ const lists = { columns: '列表', fields: '表单', filters: '筛选' };
 
 export type BindingMode = keyof typeof lists;
 
-export function Pages({ app, update, send, table, mode, setMode }: Editor & {
+export function Pages({ app, update, send, table, mode, setMode, editFields }: Editor & {
 	table: Table;
 	mode: BindingMode;
 	setMode: (mode: BindingMode) => void;
+	editFields: () => void;
 }) {
 	const page = pageFor(app, table);
 	const [editing, setEditing] = useState<'title' | 'display'>();
 	const [name, setName] = useState('');
 	const bound = page[mode];
-	const options = mode === 'fields' ? table.fields.filter(f => editableField(table, f.id))
+	const requiredByEvents = formDependencies(table);
+	const options = mode === 'fields' ? table.fields.filter(f => editableField(table, f.id) && !table.workflow?.nodeOnly?.includes(f.id))
 		: [fieldFor(table, 'id'), ...table.fields, fieldFor(table, 'createdAt')];
 	const ids = [...bound, ...options.map(f => f.id).filter(id => !bound.includes(id))];
 	const patch = (changes: Partial<AppPage>) => update({ ...app, pages: app.pages.map(p => p === page ? { ...p, ...changes } : p) });
@@ -206,14 +210,16 @@ export function Pages({ app, update, send, table, mode, setMode }: Editor & {
 				<div className="row">{(Object.keys(lists) as (keyof typeof lists)[]).map(key =>
 					<button key={key} aria-pressed={mode === key} onClick={() => setMode(key)}>{lists[key]}</button>
 				)}</div>
+				{mode === 'fields' && <ActionButton icon="add" onClick={editFields}>设计表单字段</ActionButton>}
 				<div>{ids.map((id, i) => {
 					const f = options.find(item => item.id === id)!;
 					const checked = bound.includes(id);
 					return <div key={id} className="row property">
 						<label className="grow"><input type="checkbox" checked={checked}
-							disabled={mode === 'fields' && f.required || mode === 'columns' && checked && bound.length === 1}
+							disabled={mode === 'fields' && (f.required || requiredByEvents.has(id)) || mode === 'columns' && checked && bound.length === 1}
 							onChange={() => patch({ [mode]: checked ? bound.filter(item => item !== id) : [...bound, id] })} />
 							{f.label}{f.required && mode === 'fields' && ' *'}
+							{mode === 'fields' && requiredByEvents.has(id) && <small>事件引用</small>}
 						</label>
 						{checked && <>
 							<ActionButton icon="chevron-up" title={'上移 ' + f.label} variant="ghost" disabled={!i} onClick={() => move(i, i - 1)} />
@@ -226,6 +232,7 @@ export function Pages({ app, update, send, table, mode, setMode }: Editor & {
 				{host.desktop && <ActionButton icon="layout" onClick={() => send('editPage', { tableId: table.id })}>编辑表单布局</ActionButton>}
 			</>}
 		</section>
+		{mode === 'fields' && <FormEvents app={app} table={table} update={update} />}
 		<section>
 				<div className="row"><h3>记录标题</h3><span className="grow" />
 					<ActionButton icon="code" onClick={() => setEditing('display')}>编辑表达式</ActionButton>

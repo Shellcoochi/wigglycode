@@ -4,49 +4,12 @@
  *--------------------------------------------------------------------------------------------*/
 
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { test } from 'node:test';
-import { buildSync } from 'esbuild';
 import { customerApp, emptyApp } from '../out/application.js';
-import { materialize } from '../out/forms.js';
 import { blankSitePage } from '../out/site.js';
 import { contentStudio, storefront } from '../out/starters.js';
 import { drag, setupEditor } from './editorFixture.mjs';
-
-const root = join(import.meta.dirname, '..');
-const stylesheet = readFileSync(join(root, 'webview-dist/app.css'));
-const bundle = buildSync({
-	stdin: {
-		resolveDir: root, loader: 'tsx', contents: `
-			import { act } from 'react';
-			window.renderStudio = () => act(async () => { require('./webview-ui/src/studio.tsx'); });
-			window.simulate = action => act(async () => action());
-		`
-	},
-	bundle: true, write: false, jsx: 'automatic', loader: { '.css': 'empty' },
-	alias: { '@': join(root, 'webview-ui/src') }
-});
-
-/** Open a real Studio document. Observe the saved draft instead of reading private component state. */
-async function workspace(t, app) {
-	let receive;
-	let draft;
-	const editor = setupEditor(t, {
-		listen(listener) { receive = listener; return () => {}; },
-		postMessage(message) {
-			if (message.command === 'ready') {
-				receive({ command: 'document', payload: { app, version: 1 } });
-				receive({ command: 'layouts', payload: { forms: materialize(app).forms, version: 1 } });
-			}
-			if (message.command === 'draft') { draft = message.payload.app; }
-		}
-	}, bundle, stylesheet);
-	await editor.window.renderStudio();
-	const canvas = () => editor.find('iframe').contentDocument;
-	const hit = query => editor.window.simulate(() => canvas().querySelector(query).click());
-	return { ...editor, canvas, hit, draft: () => draft };
-}
+import { bundle, stylesheet, workspace } from './workspaceFixture.mjs';
 
 test('网站与管理页路径可独立设置，拒绝地址冲突，撤销保留原页面标识', async t => {
 	const app = storefront();
@@ -365,6 +328,17 @@ test('桌面首页可直接创建自由页面或从表开始，两个入口都�
 	assert.equal(created.tables[0].name, '活动');
 	assert.equal(created.pages[0].tableId, created.tables[0].id);
 	assert.equal(created.site, undefined);
+	await click('从表单开始');
+	await edit(find('dialog [placeholder="例如 场地申请"]'), '场地登记');
+	await click('单行文本');
+	await edit(find('[aria-label="字段名 1"]'), '申请人');
+	await click('核对数据表');
+	await click('创建表单');
+	assert.equal(created.tables[0].name, '场地登记');
+	// The mock host leaves the current window open, as it does if folder selection is cancelled.
+	assert.match(find('dialog').textContent, /申请人/);
+	await click('返回编辑');
+	assert.equal(find('[aria-label="字段名 1"]').value, '申请人');
 });
 
 test('专题页隐藏导航，其他页面共享页头，跨断点调整字号后能恢复继承', async t => {

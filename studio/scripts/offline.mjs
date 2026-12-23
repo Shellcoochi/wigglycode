@@ -11,9 +11,9 @@ import { spawnSync } from 'node:child_process';
  */
 const suites = [
 	'access', 'accessPanel', 'application', 'applicationAI', 'checkApplication', 'applicationView', 'cardDelivery', 'dataProjection', 'debugSample', 'desktop', 'deploymentStatus', 'deploymentView',
-	'designArchive', 'editHistory', 'embeddedRecords', 'formEditor', 'layoutSettings', 'openApi', 'pageAI', 'pageDocument', 'pageMove', 'pageWorkspace', 'projectImport', 'recordScope',
+	'designArchive', 'editHistory', 'embeddedRecords', 'flowDesigner', 'flowView', 'formBuilder', 'formEditor', 'formEvents', 'layoutSettings', 'openApi', 'pageAI', 'pageDocument', 'pageMove', 'pageWorkspace', 'projectImport', 'recordScope',
 	'releaseUpgrade', 'remoteStatus', 'responsive', 'sharedComponents', 'shop', 'site', 'siteAI', 'sourceEditor', 'standalone',
-	'starters', 'storefrontView', 'studioDeployment', 'validation', 'validationRunner', 'workflow'
+	'starters', 'storefrontView', 'studioDeployment', 'validation', 'validationRunner', 'venueFlow', 'workflow'
 ];
 const groups = [
 	suites.map(name => 'test/' + name + '.test.mjs'),
