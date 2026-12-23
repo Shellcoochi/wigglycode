@@ -142,7 +142,8 @@
 	padding: 3px;
 	gap: 3px;
 }
-.studio .devices [data-slot="button"] { padding: 3px; width: 34px; min-height: 24px; }
+/* Match the active device to the width readout on the same frame during a continuous resize. */
+.studio .devices [data-slot="button"] { transition: none; padding: 3px; width: 34px; min-height: 24px; }
 .studio :is(.devices, .choice-list, .mapping) [aria-pressed] { flex: 1; justify-content: center; color: var(--quiet); }
 .studio :is(.devices, .choice-list, .mapping) [aria-pressed=true] {
 	color: var(--link);

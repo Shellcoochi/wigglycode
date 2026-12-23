@@ -32,6 +32,19 @@ export type CanvasProps = Design & {
 	exitPreview: () => void;
 };
 
+/** Keep an on-screen click stationary, including when a collection is taller than the canvas.
+ * Reveal off-screen layers inside the artboard only. scrollIntoView would also move the host window. */
+function revealSelection(element: HTMLElement) {
+	const doc = element.ownerDocument;
+	const view = doc.defaultView!;
+	const header = doc.querySelector('.site-header[data-sticky="true"]');
+	const inset = header?.getBoundingClientRect().bottom ?? 0;
+	const { top, bottom } = element.getBoundingClientRect();
+	if (bottom <= inset || top >= view.innerHeight) {
+		view.scrollTo({ top: view.scrollY + top - inset });
+	}
+}
+
 /**
  * Mount the exported client inside an empty document. Its CSS, viewport units and media
  * queries use the artboard dimensions. No application script or server is loaded here.
@@ -143,7 +156,7 @@ export function Canvas({ app, forms, viewport, pageId, selectPage, selectedId, s
 				disconnect?.();
 				active = current;
 				disconnect = current && resizable && selectedId !== 'root' ? connectLayoutHandles(current, applySize) : undefined;
-				active?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+				if (active) { revealSelection(active); }
 			}
 		}
 		decorate();

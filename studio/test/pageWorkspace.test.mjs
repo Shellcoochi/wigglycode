@@ -455,3 +455,26 @@ test('独立插槽可编辑子项，主组件保留使用中的插槽，恢复�
 	await click('移除插槽');
 	assert.equal(slot(1).slot, undefined);
 });
+
+test('选择部分可见的长橱窗时画布不跳动，定位屏幕外图层时避开固定页头', async t => {
+	const app = storefront();
+	app.site.header = { sticky: true };
+	const { click, find, window, canvas } = await workspace(t, app);
+	await click('手机');
+	const doc = canvas();
+	const surface = doc.defaultView;
+	const shop = doc.querySelector('[data-view="shop"]');
+	const header = doc.querySelector('.site-header');
+	const scrolls = [];
+	surface.scrollTo = options => scrolls.push(options);
+	shop.scrollIntoView = () => assert.fail('不能滚动外层工作台');
+	header.getBoundingClientRect = () => ({ bottom: 88 });
+	shop.getBoundingClientRect = () => ({ top: 209, bottom: 1600 });
+	await window.simulate(() => shop.click());
+	assert.deepEqual(scrolls, []);
+	const heading = doc.querySelector('[data-renderer-id="heading"]');
+	heading.getBoundingClientRect = () => ({ top: 1000, bottom: 1040 });
+	await window.simulate(() => find('[data-page-node="heading"]').click());
+	assert.equal(scrolls.length, 1);
+	assert.equal(scrolls[0].top, 912);
+});
