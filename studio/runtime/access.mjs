@@ -139,7 +139,11 @@ function visibleNodes(nodes, pages) {
 		const link = node.props?.['data-page'];
 		const table = node.props?.['data-collection'];
 		return (!link || pages.has(link)) && (!table || pages.has('table:' + table));
-	}).map(node => node.children ? { ...node, children: visibleNodes(node.children, pages) } : node);
+	}).map(({ shared, instanceOf, slot, customSlot, ...node }) => {
+		// A projected page is a standalone render tree. Its authoring links can reference
+		// definitions that this member must never receive.
+		return node.children ? { ...node, children: visibleNodes(node.children, pages) } : node;
+	});
 }
 
 function visiblePage(page, pages) {

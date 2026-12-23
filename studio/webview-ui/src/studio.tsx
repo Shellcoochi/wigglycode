@@ -5,6 +5,7 @@
 
 import { useLayoutEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import { syncShared } from '../../src/sharedComponents';
 import { pageCount, validateApplication, type Application } from '../../src/application';
 import type { DeploymentView } from '../../src/deploymentStatus';
 import type { TargetInput } from '../../src/publish';
@@ -290,7 +291,14 @@ function Studio() {
 	const app = state.history[state.index];
 	const table = app.tables.find(item => item.id === selected) ?? app.tables[0];
 	const update = (candidate: Application) => {
-		const next = validateApplication(candidate);
+		// The source and all instances enter history together. If an edit would orphan an
+		// instance or delete an occupied slot, keep the current document and report why.
+		let next: Application;
+		try { next = validateApplication(syncShared(app, candidate)); }
+		catch (error) {
+			log(items => [{ kind: 'error' as const, message: error.message }, ...items].slice(0, 50));
+			return;
+		}
 		if (host.home) {
 			host.postMessage({ command: 'createProject', payload: { app: next } });
 			return;

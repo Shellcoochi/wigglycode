@@ -7,6 +7,7 @@ import { z } from 'zod';
 import { accessSchema, validateAccess } from './access';
 import { validateWorkflow, workflowSchema } from './workflow';
 import { findNode, identifier as pageId, pageSchema, parseValue, validatePage, type DesignerNode } from './pageModel';
+import { syncShared, validateShared } from './sharedComponents';
 import { fieldFor } from './recordFields';
 import { cardPage, heading as headingStyle, section, sitePage, text, siteBlock } from './site';
 
@@ -144,6 +145,7 @@ function validateSite(app: Application): void {
 		}
 		visitPage(item.components[0], inspect);
 	}
+	validateShared(app.site.pages);
 }
 
 /** Offsets match textarea selection ranges (UTF-16). Displayed columns count Unicode code points. */
@@ -561,5 +563,5 @@ export function applyApplicationOperations(base: Application, input: unknown) {
 		}
 	}
 	if (!pageCount(app)) { throw new Error('请至少创建一个页面或数据表'); }
-	return { app: validateApplication(app), summary };
+	return { app: validateApplication(syncShared(base, app)), summary };
 }

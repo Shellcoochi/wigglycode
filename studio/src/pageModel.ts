@@ -106,6 +106,10 @@ export interface DesignerNode extends z.infer<typeof editable> {
 	componentName: string;
 	isContainer?: boolean;
 	children?: DesignerNode[];
+	shared?: { id: string; name: string };
+	instanceOf?: string;
+	slot?: string;
+	customSlot?: true;
 	breakpoints?: { tablet?: z.infer<typeof overrides>; mobile?: z.infer<typeof overrides> };
 }
 
@@ -113,6 +117,10 @@ const nodeSchema: z.ZodType<DesignerNode> = editable.extend({
 	id: identifier,
 	componentName: z.enum(['Button', 'Text', 'Container', 'Image', 'TextInput', 'Switch']),
 	isContainer: z.boolean().optional(),
+	shared: z.object({ id: identifier, name: label }).strict().optional(),
+	instanceOf: identifier.optional(),
+	slot: label.optional(),
+	customSlot: z.literal(true).optional(),
 	breakpoints: z.object({ tablet: overrides.optional(), mobile: overrides.optional() }).strict().optional(),
 	children: z.lazy(() => z.array(nodeSchema)).optional()
 });
