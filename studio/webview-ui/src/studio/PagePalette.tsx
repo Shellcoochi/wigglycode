@@ -25,7 +25,7 @@ const blocks = [
 	['heading', '标题', 'text-size'], ['paragraph', '正文', 'list-flat'],
 	['image', '图片', 'file-media'], ['button', '操作按钮', 'link'], ['group', '容器', 'layers']
 ] as const;
-const viewIcons = { cards: 'dashboard', metric: 'graph', board: 'layout', shop: 'package' };
+const viewIcons = { cards: 'dashboard', metric: 'graph', chart: 'dashboard', board: 'layout', shop: 'package' };
 
 /** Derive the insertion point and editing scope once for the palette, inspector and selection path. */
 export function pageEditing({ app, update }: Pick<Editor, 'app' | 'update'>, page: PageSchema,

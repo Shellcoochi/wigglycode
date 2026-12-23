@@ -50,7 +50,7 @@ function NewPage({ close, add, app, start }: {
 		if (kind === 'board') {
 			const { table } = source!;
 			page.components[0].children = [
-				collectionBlock('metric', table), collectionBlock('board', table, table.activeFieldId ?? table.fields[0].id)
+				collectionBlock('metric', table), collectionBlock('chart', table, table.activeFieldId ?? table.fields[0].id)
 			];
 		}
 		add(page);

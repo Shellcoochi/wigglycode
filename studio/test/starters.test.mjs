@@ -64,7 +64,7 @@ test('销售看板的订单阶段与客户引用在设计包中保持一致，�
 	assert.deepEqual(collections(app.site.pages[0]), [
 		['customers', 'metric', undefined],
 		['orders', 'metric', undefined],
-		['orders', 'board', 'stage']
+		['orders', 'chart', 'stage']
 	]);
 	const page = app.pages.find(item => item.tableId === 'orders');
 	assert.ok(page.columns.includes('customerId') && page.filters.includes('stage'));

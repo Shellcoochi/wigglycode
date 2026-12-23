@@ -8,7 +8,7 @@ import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { backup, DatabaseSync } from 'node:sqlite';
 import { authenticate, authorize, authorizePayment, authorizeStore, authorizeWorkflow, issueMember, revokeMember, visibleForms, visibleSchema } from './access.mjs';
-import { actions, count, detail, favorites, fulfillOrder, history, list, migrate, migrationPlan, orders, placeOrder, RequestError, schemaSql, setFavorite, transition, write } from './database.mjs';
+import { actions, aggregate, count, detail, favorites, fulfillOrder, history, list, migrate, migrationPlan, orders, placeOrder, RequestError, schemaSql, setFavorite, transition, write } from './database.mjs';
 
 const orderPath = /^\/api\/(?<tableId>[^/]+)\/orders\/(?<orderId>[1-9]\d*)\/(?<operation>payment|fulfill)$/;
 const root = import.meta.dirname;
@@ -17,7 +17,7 @@ const filename = join(directory, 'app.sqlite');
 const assetTypes = new Map([
 	['/index.html', 'text/html'], ['/app.js', 'text/javascript'], ['/app.css', 'text/css']
 ]);
-const recordPath = /^\/api\/(?<tableId>[^/]+)(?:\/(?<query>count|export)|\/(?<store>orders|favorites)|\/(?<recordId>[1-9]\d*)(?:\/(?<action>disable|history|actions|transitions\/(?<transitionId>[a-zA-Z0-9_-]+)))?)?$/;
+const recordPath = /^\/api\/(?<tableId>[^/]+)(?:\/(?<query>count|export|aggregate)|\/(?<store>orders|favorites)|\/(?<recordId>[1-9]\d*)(?:\/(?<action>disable|history|actions|transitions\/(?<transitionId>[a-zA-Z0-9_-]+)))?)?$/;
 
 function send(response, status, data) {
 	response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' }).end(JSON.stringify(data));
@@ -128,6 +128,9 @@ async function route(request, response, { application, database, validate, versi
 		authorize(session, table, match.query === 'export' ? 'export' : 'view');
 		if (match.query === 'count') {
 			return send(response, 200, { count: count(database, table, searchParams, session) });
+		}
+		if (match.query === 'aggregate') {
+			return send(response, 200, aggregate(database, table, searchParams, session));
 		}
 		const fields = projection(searchParams);
 		return send(response, 200, id ? detail(database, table, id, session, fields) : list(database, table, searchParams, session, fields));

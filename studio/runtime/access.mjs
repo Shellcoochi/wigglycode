@@ -244,7 +244,7 @@ function visibleNodes(nodes, policy, owner, form = false) {
 		const collection = props['data-collection'];
 		const source = collection ? policy.tables.get(collection) : owner;
 		if (collection && (!source || props['data-view'] === 'shop' && !source.model.catalog)) { continue; }
-		if (props['data-group'] && !source.fields.has(props['data-group'])) { continue; }
+		if (['data-group', 'data-drill', 'data-measure'].some(key => props[key] && !source.fields.has(props[key]))) { continue; }
 		if (props['data-create'] && !policy.tables.get(props['data-create'])?.grant.actions.includes('create')) { continue; }
 		if (props['data-edit'] && !source.grant.actions.includes('update')) { continue; }
 		if ((props['data-shop-action'] || props['data-favorites']) && !source.grant.actions.includes('order')) { continue; }

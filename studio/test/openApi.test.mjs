@@ -78,7 +78,7 @@ test('列表、导出和详情使用单个逗号分隔的投影参数，计数�
 	assert.deepEqual(download.parameters, list.parameters);
 	assert.deepEqual(body(download.responses[200]), { type: 'array', items: body(detail.responses[200]) });
 	assert.deepEqual(body(list.responses[200]), body(download.responses[200]));
-	assert.deepEqual(count.parameters, list.parameters.filter(item => item.name !== '$select'));
+	assert.deepEqual(count.parameters, list.parameters.filter(item => !['$select', '$limit', '$before'].includes(item.name)));
 	assert.deepEqual(body(count.responses[200]).required, ['count']);
 	assert.deepEqual(body(count.responses[200]).properties.count, { type: 'integer', minimum: 0 });
 	for (const operation of [list, detail, download, count]) {

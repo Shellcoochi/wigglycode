@@ -7,6 +7,7 @@ import { useEffect, useState } from 'react';
 import { visitPage, type Application, type Table } from '../../src/application';
 import { autofillFields } from '../../src/formEvents';
 import { assignedValues, dependsOn, lookupProblem } from './formLookups';
+import type { AggregateBucket, AggregateQuery } from '../../src/dashboard';
 import { fieldFor, sampleRows, type Choices, type Row, type Value } from './studio/RecordFields';
 
 export type RecordTask = { table: Table } & (
@@ -79,6 +80,7 @@ export function priceCents(price: Value) {
 export interface Records {
 	list(table: Table, query: string, signal: AbortSignal, fields?: readonly string[]): Promise<Row[]>;
 	count(table: Table, signal: AbortSignal): Promise<number>;
+	aggregate(table: Table, query: AggregateQuery, signal: AbortSignal): Promise<AggregateBucket[]>;
 	exportRows(table: Table, query: string, signal: AbortSignal): Promise<Row[]>;
 	detail(table: Table, id: number, signal: AbortSignal): Promise<Row>;
 	history(table: Table, id: number, signal: AbortSignal): Promise<HistoryEntry[]>;
@@ -133,11 +135,34 @@ function matches(row: Row, filters: URLSearchParams) {
 			if (!Object.values(row).some(field => field !== null && String(typeof field === 'boolean' ? Number(field) : field).toLowerCase().includes(text))) {
 				return false;
 			}
+		} else if (key === '$null') {
+			if (row[value] !== null) { return false; }
 		} else if (row[key] === null || String(row[key]) !== value) {
 			return false;
 		}
 	}
 	return true;
+}
+
+/** Preview mirrors SQLite. COUNT includes every record, numeric functions skip null operands. */
+export function previewSummary(rows: Row[], { group, op, field, filters }: AggregateQuery): AggregateBucket[] {
+	const conditions = new URLSearchParams(filters);
+	const buckets = Map.groupBy(rows.filter(row => matches(row, conditions)), row => row[group]);
+	if (buckets.size > 200) { throw new Error('分组超过 200 项，请缩小筛选范围或更换分组字段'); }
+	return [...buckets].map(([key, items]) => {
+		if (typeof key === 'string' && new Blob([key]).size > 1024) {
+			throw new Error('分组值超过 1024 字节，请改用较短的分组字段');
+		}
+		const count = items.length;
+		if (op === 'count') { return { key, count, value: count }; }
+		const values = items.map(row => row[field!]).filter(value => typeof value === 'number');
+		if (!values.length) { return { key, count, value: null }; }
+		const result = values.reduce((a, b) => op === 'max' ? Math.max(a, b) : op === 'min' ? Math.min(a, b) : a + b);
+		const value = op === 'avg' ? result / values.length : result;
+		if (!Number.isFinite(value)) { throw new Error('统计值超出数值范围'); }
+		return { key, count, value };
+	}).sort((a, b) => ((b.value ?? -Infinity) - (a.value ?? -Infinity)) ||
+		(a.key === b.key ? 0 : a.key === null || b.key !== null && a.key < b.key ? -1 : 1));
 }
 
 /**
@@ -148,7 +173,7 @@ export function previewRecords(app: Application): Records & { initialRows: Choic
 	const repeated = new Set<string>();
 	for (const page of app.site?.pages ?? []) {
 		visitPage(page.components[0], node => {
-			if (node.props?.['data-view'] === 'cards') { repeated.add(node.props['data-collection'] as string); }
+			if (node.props?.['data-view'] === 'cards' || node.props?.['data-view'] === 'chart') { repeated.add(node.props['data-collection'] as string); }
 		});
 	}
 	const tables = new Map(app.tables.map(table => [table.id, sampleRows(table, repeated.has(table.id))]));
@@ -218,13 +243,19 @@ export function previewRecords(app: Application): Records & { initialRows: Choic
 		initialRows: Object.fromEntries(tables),
 		async list(table, query, _signal, fields) {
 			const filters = new URLSearchParams(query);
-			const rows = tables.get(table.id)!.filter(row => matches(row, filters));
+			const before = filters.get('$before');
+			const limit = filters.get('$limit');
+			filters.delete('$before');
+			filters.delete('$limit');
+			let rows = tables.get(table.id)!.filter(row => (!before || row.id < Number(before)) && matches(row, filters));
+			if (limit) { rows = rows.sort((a, b) => b.id - a.id).slice(0, Number(limit)); }
 			if (!fields) { return rows; }
 			return rows.map(row => ({
 				id: row.id, createdAt: row.createdAt, ...Object.fromEntries(fields.map(id => [id, row[id]]))
 			}));
 		},
 		async count(table) { return tables.get(table.id)!.length; },
+		async aggregate(table, query) { return previewSummary(tables.get(table.id)!, query); },
 		exportRows(table, query, signal) { return this.list(table, query, signal); },
 		async detail(table, id) {
 			return tables.get(table.id)!.find(row => row.id === id)!;

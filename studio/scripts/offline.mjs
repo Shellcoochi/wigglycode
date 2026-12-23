@@ -10,7 +10,7 @@ import { spawnSync } from 'node:child_process';
  * transport processes remain separate even when new test files are added to the tree.
  */
 const suites = [
-	'access', 'accessPanel', 'application', 'applicationAI', 'checkApplication', 'applicationView', 'cardDelivery', 'dataProjection', 'debugSample', 'desktop', 'deploymentStatus', 'deploymentView',
+	'access', 'accessPanel', 'application', 'applicationAI', 'checkApplication', 'applicationView', 'cardDelivery', 'dashboard', 'dataProjection', 'debugSample', 'desktop', 'deploymentStatus', 'deploymentView',
 	'designArchive', 'editHistory', 'embeddedRecords', 'flowDesigner', 'flowView', 'formBuilder', 'formEditor', 'formEvents', 'fulfillment', 'layoutSettings', 'openApi', 'pageAI', 'pageDocument', 'pageMove', 'pageWorkspace', 'projectImport', 'recordScope',
 	'releaseUpgrade', 'remoteStatus', 'responsive', 'sharedComponents', 'shop', 'site', 'siteAI', 'sourceEditor', 'standalone',
 	'starters', 'storefrontView', 'studioDeployment', 'validation', 'validationRunner', 'venueFlow', 'workflow'
@@ -18,6 +18,7 @@ const suites = [
 const groups = [
 	suites.map(name => 'test/' + name + '.test.mjs'),
 	['--test-name-pattern=^(生成前检查|重复生成|单独导出|拒绝覆盖)', 'test/generation.test.mjs'],
+	['--test-name-pattern=^接口清单区分新增', 'test/delivery.test.mjs'],
 	['--test-name-pattern=^预览只读', 'test/server.test.mjs']
 ];
 for (const group of groups) {

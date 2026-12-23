@@ -1,0 +1,64 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+.site-chart {
+	container-type: inline-size;
+	width: 100%;
+	min-width: 0;
+	border: 1px solid var(--border);
+	border-radius: 14px;
+	padding: clamp(12px, 2vw, 24px);
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 12px;
+	background: white;
+	font-variant-numeric: tabular-nums;
+}
+.chart-controls, .chart-entry {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 8px 16px;
+}
+.chart-controls { color: var(--color-muted-foreground); }
+.chart-controls h3 { margin-right: auto; color: var(--color-foreground); }
+.chart-controls button, .site-chart [role="alert"] button { color: var(--site-accent); font-weight: 600; }
+.chart-controls button:hover { text-decoration: underline; }
+.chart-entry {
+	width: 100%;
+	text-align: left;
+	min-height: 46px;
+	border-radius: 6px;
+	padding: 10px 8px;
+	overflow-wrap: anywhere;
+}
+.chart-entry > * { min-width: 0; }
+.chart-entry > :first-child { color: var(--site-accent); flex: 1; }
+.chart-entry strong { max-width: 40%; text-align: right; }
+.chart-entry small { min-width: 4em; text-align: right; }
+.chart-groups[data-bars=true] .chart-entry > :first-child { flex: 0 0 24%; }
+.chart-groups[data-bars=false] .chart-entry { border-bottom: 1px solid var(--border); border-radius: 0; }
+.chart-entry:is(:hover, :focus-visible) { background: color-mix(in srgb, var(--site-accent) 6%, white); }
+.chart-track {
+	flex: 1;
+	position: relative;
+	height: 13px;
+	background: color-mix(in srgb, var(--site-accent) 7%, white);
+	border-radius: 4px;
+}
+.chart-track > span { position: absolute; height: 100%; border-radius: inherit; background: var(--site-accent); }
+.chart-track[data-signed=true]::after {
+	content: "";
+	position: absolute;
+	left: 50%;
+	top: -3px;
+	bottom: -3px;
+	border-left: 1px solid currentColor;
+}
+@container (width < 480px) {
+	.chart-groups[data-bars=true] .chart-entry > :first-child { flex: 1; }
+	.chart-track { order: 1; flex-basis: 100%; height: 9px; }
+	.chart-entry { column-gap: 8px; }
+}

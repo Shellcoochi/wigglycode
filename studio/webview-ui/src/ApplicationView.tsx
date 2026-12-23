@@ -383,7 +383,7 @@ function PortalPage({ page, selectPage, app, forms, records, samples, viewport }
 		const target = (event.target as Element).closest<HTMLButtonElement>('button[data-page]');
 		if (target?.dataset.page && !event.defaultPrevented) { selectPage(target.dataset.page); }
 	}}>
-		<CollectionContext.Provider value={{ app, open, data: data?.rows, totals: data?.totals, error, refresh, allowed: (target, action) => can(account, target, action) && (action !== 'update' || pageFor(app, target).fields.length > 0) }}>
+		<CollectionContext.Provider value={{ app, open, records, samples, revision, data: data?.rows, totals: data?.totals, error, refresh, allowed: (target, action) => can(account, target, action) && (action !== 'update' || pageFor(app, target).fields.length > 0) }}>
 			<SafeRenderer schema={components} components={collectionComponents} {...bindings} />
 		</CollectionContext.Provider>
 		{dialogs}

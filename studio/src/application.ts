@@ -10,6 +10,7 @@ import { validateWorkflow, workflowSchema } from './workflow';
 import { findNode, identifier as pageId, pageSchema, routePath, parseValue, validatePage, type DesignerNode } from './pageModel';
 import { syncShared, validateShared } from './sharedComponents';
 import { fieldFor } from './recordFields';
+import { aggregations } from './dashboard';
 import { buttonActions, cardPage, heading as headingStyle, section, sitePage, text, siteBlock } from './site';
 
 const identifier = /^[a-zA-Z][a-zA-Z0-9_]*$/;
@@ -100,7 +101,8 @@ function validateSite(app: Application): void {
 	const ids = app.site.pages.map(item => item.meta.id);
 	distinct(ids, '网站页面');
 	const routes = new Set([...ids, ...app.pages.map(item => tablePageId(item.tableId))]);
-	const fixedProps = [...buttonActions, 'data-collection', 'data-view', 'data-group', 'data-field', 'data-label', 'data-columns', 'data-favorites'];
+	const chartProps = ['data-drill', 'data-measure', 'data-operation', 'data-chart'];
+	const fixedProps = [...buttonActions, ...chartProps, 'data-collection', 'data-view', 'data-group', 'data-field', 'data-label', 'data-columns', 'data-favorites'];
 	function inspect(node: DesignerNode, card?: DesignerNode) {
 		if (fixedProps.some(prop => node.bindings?.[prop])) {
 			throw new Error('页面链接与数据区块须使用固定的目标 · ' + node.title);
@@ -113,6 +115,9 @@ function validateSite(app: Application): void {
 		const collection = node.props?.['data-collection'];
 		const view = node.props?.['data-view'];
 		const group = node.props?.['data-group'];
+		if (view !== 'chart' && chartProps.some(key => node.props?.[key] !== undefined)) {
+			throw new Error('仅聚合图表可以配置统计方式和下钻 · ' + node.title);
+		}
 		const favorites = node.props?.['data-favorites'];
 		if (favorites !== undefined && (view !== 'shop' || favorites !== true)) {
 			throw new Error('仅商品橱窗可以筛选会员收藏');
@@ -145,11 +150,24 @@ function validateSite(app: Application): void {
 		}
 		const table = app.tables.find(item => item.id === collection);
 		if (!table || node.id === 'root' || node.componentName !== 'Container' || !repeatsRecords(node) && node.children?.length
-			|| (view !== 'cards' && view !== 'metric' && view !== 'board' && !(view === 'shop' && table.catalog))) {
+			|| (view !== 'cards' && view !== 'metric' && view !== 'board' && view !== 'chart' && !(view === 'shop' && table.catalog))) {
 			throw new Error('请检查数据区块的关联表和展示方式 · ' + node.title);
 		}
-		if (view === 'board' ? !table.fields.some(field => field.id === group) : group !== undefined) {
+		if ((view === 'board' || view === 'chart') ? !table.fields.some(field => field.id === group) : group !== undefined) {
 			throw new Error('请检查分组字段 · ' + node.title);
+		}
+		if (view === 'chart') {
+			const drill = node.props!['data-drill'];
+			const measure = node.props!['data-measure'];
+			const operation = node.props!['data-operation'];
+			const chart = node.props!['data-chart'];
+			if (drill !== undefined && (drill === group || !table.fields.some(field => field.id === drill))) {
+				throw new Error('下钻字段须与分组字段不同且属于当前表 · ' + node.title);
+			}
+			if ((chart !== 'bars' && chart !== 'table') || typeof operation !== 'string' || !Object.hasOwn(aggregations, operation) ||
+				(operation === 'count' ? measure !== undefined : !table.fields.some(field => field.id === measure && field.type === 'number'))) {
+				throw new Error('请检查图表类型、统计方式和数字字段 · ' + node.title);
+			}
 		}
 	}
 	for (const item of app.site.pages) {
@@ -345,6 +363,12 @@ export function referencesFor(app: Application, tableId: string, fieldId: string
 			if (node.props?.['data-collection'] === tableId && node.props['data-group'] === fieldId) {
 				result.push(item.meta.name + ' · 看板分组');
 			}
+			if (node.props?.['data-collection'] === tableId && node.props['data-drill'] === fieldId) {
+				result.push(item.meta.name + ' · 看板下钻');
+			}
+			if (node.props?.['data-collection'] === tableId && node.props['data-measure'] === fieldId) {
+				result.push(item.meta.name + ' · 看板统计');
+			}
 			if (card?.props?.['data-collection'] === tableId && node.props?.['data-field'] === fieldId) {
 				result.push(item.meta.name + ' · 数据卡片 · ' + node.title);
 			}
@@ -414,8 +438,10 @@ export function renameField(app: Application, tableId: string, from: string, to:
 	selected.id = parseValue(key, to);
 	for (const item of result.site?.pages ?? []) {
 		visitPage(item.components[0], (node, card) => {
-			if (node.props?.['data-collection'] === tableId && node.props['data-group'] === from) {
-				node.props['data-group'] = to;
+			if (node.props?.['data-collection'] === tableId) {
+				for (const key of ['data-group', 'data-drill', 'data-measure']) {
+					if (node.props[key] === from) { node.props[key] = to; }
+				}
 			}
 			if (card?.props?.['data-collection'] === tableId && node.props?.['data-field'] === from) {
 				node.props['data-field'] = to;

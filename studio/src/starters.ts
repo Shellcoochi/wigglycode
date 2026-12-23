@@ -79,12 +79,14 @@ export function salesBoard(): Application {
 			{ id: 'due', label: '预计交付', type: 'datetime', required: false, unique: false }
 		]
 	};
+	const progress = insetCollection('chart', orders, 'stage');
+	Object.assign(progress.props!, { 'data-operation': 'sum', 'data-measure': 'amount', 'data-drill': 'owner' });
 	const dashboard = sitePage('overview', '销售总览', [
 		section('overview', '销售总览', [
 			text('headline', '主标题', '销售总览', { fontSize: 30, fontWeight: 600, color: '#192d4e' }, 'h1'),
 			group('totals', '记录总数', [insetCollection('metric', customers), insetCollection('metric', orders)], { gap: 16 }, true),
 			text('heading', '区块标题', '订单进度', { fontSize: 22, fontWeight: 600, color: '#192d4e' }, 'h2'),
-			insetCollection('board', orders, 'stage')
+			progress
 		])
 	]);
 	const home: Grant = { pageId: dashboard.meta.id, actions: ['view'] };

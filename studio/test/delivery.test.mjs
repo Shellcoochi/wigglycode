@@ -86,7 +86,7 @@ test('接口清单区分新增、局部修改和可空字段，仅启用状态�
 	assert.equal(schemas['Patch.customers'].properties.id, undefined);
 	assert.equal(schemas['Record.followups'].properties.customerId.minimum, 1);
 	const endpoint = spec.paths['/api/customers'];
-	assert.deepEqual(endpoint.get.parameters.map(p => p.name), ['q', 'id', 'createdAt', 'code', 'name', 'phone', 'active', '$select']);
+	assert.deepEqual(endpoint.get.parameters.map(p => p.name), ['q', 'id', 'createdAt', 'code', 'name', 'phone', 'active', '$null', '$select', '$limit', '$before']);
 	assert.ok(endpoint.post.responses[201]);
 	assert.ok(spec.paths['/api/customers/{id}/disable'].post);
 	assert.equal(spec.paths['/api/followups/{id}/disable'], undefined);

@@ -10,6 +10,7 @@ import { bindCollection, buttonActions, cardDetail, cardField, collectionViews }
 import { changeLayout, layoutStyle, type Device } from '../../../src/pageLayout';
 import { SharedPanel } from './SharedPanel';
 import { LayoutSettings } from './LayoutSettings';
+import { aggregations } from '../../../src/dashboard';
 import { Input } from '../components/ui/input';
 import { NumberSetter } from '../components/web-designer/setter/number-setter';
 import type { NodePatch } from '../components/web-designer/types';
@@ -206,6 +207,47 @@ function CardAppearance({ style, patch }: { style: NonNullable<DesignerNode['sty
 	</details>;
 }
 
+/** Update measure and operation atomically so undo never restores an invalid pair. */
+function ChartSettings({ node, table, locked, patch }: { node: DesignerNode; table: Table; locked: boolean; patch: ChangeProperties }) {
+	const props = node.props!;
+	const group = String(props['data-group']);
+	const drill = String(props['data-drill'] ?? '');
+	const measure = props['data-measure'];
+	const numbers = table.fields.filter(field => field.type === 'number');
+	return <>
+		<label>图表类型<select value={String(props['data-chart'])} disabled={locked}
+			onChange={event => patch({ props: { 'data-chart': event.target.value } })}>
+			<option value="bars">条形图</option><option value="table">汇总表</option>
+		</select></label>
+		<label>分组字段<select value={group} disabled={locked} onChange={event => {
+			const id = event.target.value;
+			patch({ props: { 'data-group': id, ...(id === drill && { 'data-drill': group }) } });
+		}}>
+			{table.fields.map(field => <option key={field.id} value={field.id}>{field.label}</option>)}
+		</select></label>
+		<label>统计方式<select value={String(props['data-operation'])} disabled={locked} onChange={event => {
+			const operation = event.target.value;
+			if (operation === 'count') { patch({ props: { 'data-operation': operation } }, ['data-measure']); }
+			else { patch({ props: { 'data-operation': operation, 'data-measure': measure ?? numbers[0].id } }); }
+		}}>
+			{Object.entries(aggregations).map(([id, name]) => <option key={id} value={id} disabled={id !== 'count' && !numbers.length}>{name}</option>)}
+		</select></label>
+		{measure && <label>数值字段<select value={String(measure)} disabled={locked}
+			onChange={event => patch({ props: { 'data-measure': event.target.value } })}>
+			{numbers.map(field => <option key={field.id} value={field.id}>{field.label}</option>)}
+		</select></label>}
+		{!numbers.length && <small>在数据表中添加数字字段后，可统计合计、平均值和极值。</small>}
+		<label>点击分组后<select value={drill} disabled={locked} onChange={event => {
+			if (event.target.value) { patch({ props: { 'data-drill': event.target.value } }); }
+			else { patch({}, ['data-drill']); }
+		}}>
+			<option value="">查看明细</option>
+			{table.fields.filter(field => field.id !== group).map(field => <option key={field.id} value={field.id}>按{field.label}下钻</option>)}
+		</select></label>
+		<small>选择分组后{drill ? '继续分组，再点一次' : ''}查看该组记录。每层最多 200 组。</small>
+	</>;
+}
+
 /** Changing a card's source or switching away from cards discards its child layout. Confirm before committing. */
 function CollectionSettings({ app, page, node, device, locked, commit, patch, addField, addDetail }: {
 	app: Application; page: PageSchema; node: DesignerNode; device: Device; commit: (page: PageSchema) => void;
@@ -261,6 +303,7 @@ function CollectionSettings({ app, page, node, device, locked, commit, patch, ad
 			</select></label>
 			<small>在权限中为会员勾选「下单」后，会员可以加购、收藏并查看自己的收藏。</small>
 		</>}
+		{view === 'chart' && <ChartSettings node={node} table={table} locked={locked} patch={patch} />}
 		{view === 'board' && <label>按字段分组<select disabled={locked} value={String(node.props!['data-group'])}
 			onChange={event => commit(bindCollection(page, node.id, view, table, event.target.value))}>
 			{table.fields.map(field => <option key={field.id} value={field.id}>{field.label}</option>)}

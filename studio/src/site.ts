@@ -213,14 +213,15 @@ export function siteBlock(kind: 'feature' | 'gallery' | 'heading' | 'paragraph' 
 	}
 }
 
-export const collectionViews = { cards: '数据卡片', metric: '统计指标', board: '分组看板', shop: '商品橱窗' } as const;
+export const collectionViews = { cards: '数据卡片', metric: '统计指标', chart: '聚合图表', board: '分组看板', shop: '商品橱窗' } as const;
 type View = keyof typeof collectionViews;
 
 function collectionProps(view: View, table: Table, groupId = table.fields[0].id) {
 	if (view === 'shop' && !table.catalog) { throw new Error('商品橱窗只能绑定商品表'); }
 	return {
 		'data-collection': table.id, 'data-view': view,
-		...(view === 'board' ? { 'data-group': groupId } : {})
+		...(view === 'board' || view === 'chart' ? { 'data-group': groupId } : {}),
+		...(view === 'chart' ? { 'data-operation': 'count', 'data-chart': 'bars' } : {})
 	};
 }
 
@@ -365,7 +366,7 @@ export function bindCollection(page: PageSchema, id: string, view: View, table: 
 	if (node.props['data-view'] !== view || node.props['data-collection'] !== table.id || fieldIds !== undefined) {
 		node.children = collectionContents(view, table, fieldIds);
 	}
-	delete node.props['data-group'];
+	for (const key of ['data-group', 'data-drill', 'data-measure', 'data-operation', 'data-chart']) { delete node.props[key]; }
 	Object.assign(node.props, props);
 	node.title = collectionViews[view];
 	next.meta.updatedAt = new Date().toISOString();

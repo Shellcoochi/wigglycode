@@ -6,7 +6,9 @@
 import { createContext, useContext, type ComponentProps, type CSSProperties, type ReactNode } from 'react';
 import { visitPage, type Application, type Table } from '../../src/application';
 import type { PageSchema } from '../../src/pageModel';
-import { editableRecord, priceCents, type RecordTask } from './applicationRecords';
+import { editableRecord, priceCents, type Records, type RecordTask } from './applicationRecords';
+import { DashboardChart } from './DashboardChart';
+import type { AggregateQuery } from '../../src/dashboard';
 import { Button } from './components/web-designer/material/button/button';
 import { Container } from './components/web-designer/material/container/container';
 import { Text } from './components/web-designer/material/text/text';
@@ -42,6 +44,8 @@ export function collectionQueries(app: Application, page: PageSchema) {
 		if (typeof id !== 'string') { return; }
 		const view = props!['data-view'];
 		if (view === 'metric') { counts.add(id); return; }
+		// Charts fetch only aggregate buckets until a specific branch is opened.
+		if (view === 'chart') { return; }
 		const fields = columns(id);
 		const table = tableFor(app, id);
 		if (view === 'board') {
@@ -59,6 +63,9 @@ export function collectionQueries(app: Application, page: PageSchema) {
 
 interface CollectionSource {
 	app: Application;
+	records: Records;
+	samples?: Choices;
+	revision: number;
 	data?: Choices;
 	totals?: Record<string, number>;
 	error?: string;
@@ -71,7 +78,11 @@ export const CollectionContext = createContext<CollectionSource | undefined>(und
 
 interface Binding {
 	'data-collection': string;
-	'data-view': 'metric' | 'cards' | 'board' | 'shop';
+	'data-view': 'metric' | 'cards' | 'board' | 'shop' | 'chart';
+	'data-chart'?: 'bars' | 'table';
+	'data-operation'?: AggregateQuery['op'];
+	'data-drill'?: string;
+	'data-measure'?: string;
 	'data-group'?: string;
 	'data-columns'?: number;
 	'data-favorites'?: boolean;
@@ -138,9 +149,15 @@ function CardButton(props: ComponentProps<typeof Button> & {
 
 /** Keep record titles, dates, status labels and relation captions identical to the business list. */
 function Collection(props: Binding) {
-	const { app, data, totals, error, open, refresh } = useContext(CollectionContext)!;
+	const { app, data, totals, error, open, refresh, records, samples, revision } = useContext(CollectionContext)!;
 	const table = tableFor(app, props['data-collection']);
 	const view = props['data-view'];
+	if (view === 'chart') {
+		return <DashboardChart key={JSON.stringify([table.id, props['data-group'], props['data-drill'], props['data-measure'], props['data-operation']])}
+			app={app} table={table} open={open} records={records} sample={samples?.[table.id]} revision={revision}
+			group={props['data-group']!} drill={props['data-drill']} field={props['data-measure']}
+			op={props['data-operation']!} bars={props['data-chart'] === 'bars'} />;
+	}
 	if (error) {
 		return <div role="alert" className="issue">{error} <ActionButton icon="refresh" onClick={refresh}>重新加载</ActionButton></div>;
 	}

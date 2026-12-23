@@ -336,7 +336,7 @@ const systemFields = [{ id: 'id', type: 'reference' }, { id: 'createdAt', type: 
  * downstream predicates, including free text and aggregate filters, see exactly this relation.
  * A caller may further narrow the response without losing the system identifiers.
  */
-function queryRows(database, table, session, { search, fields, id, aggregate }) {
+function queryRows(database, table, session, { search, fields, id, countOnly, summary, limit, before }) {
 	const grant = tableGrant(session, table.id);
 	const readable = [...systemFields, ...table.fields.filter(field => !grant?.readFields || grant.readFields.includes(field.id))];
 	const requireField = key => {
@@ -360,7 +360,15 @@ function queryRows(database, table, session, { search, fields, id, aggregate }) 
 		filters.push('id = ?');
 		values.push(id);
 	}
+	if (before !== undefined) {
+		filters.push('id < ?');
+		values.push(before);
+	}
 	for (const [key, text] of search ?? []) {
+		if (key === '$null') {
+			filters.push(identifier(requireField(text).id) + ' IS NULL');
+			continue;
+		}
 		if (key === 'q') {
 			// instr treats percent and underscore as literal user text.
 			filters.push('(' + readable.map(field => 'instr(lower(' + identifier(field.id) + '), lower(?)) > 0').join(' OR ') + ')');
@@ -373,21 +381,75 @@ function queryRows(database, table, session, { search, fields, id, aggregate }) 
 	}
 	const where = filters.length ? ' WHERE ' + filters.join(' AND ') : '';
 	const from = ' FROM (' + source + ')' + where;
-	if (aggregate) { return database.prepare('SELECT count(*) AS total' + from).get(...values).total; }
+	if (countOnly) { return database.prepare('SELECT count(*) AS total' + from).get(...values).total; }
+	if (summary) {
+		const dimension = requireField(summary.group);
+		const metric = summary.field === null ? undefined : requireField(summary.field);
+		if (systemFields.includes(dimension) || metric && metric.type !== 'number') {
+			throw new RequestError(400, '请按业务字段分组，数值统计须使用数字字段');
+		}
+		const measure = metric ? summary.op + '(' + identifier(metric.id) + ')' : 'count(*)';
+		// Positional grouping avoids collisions with business fields called key, count or value.
+		const sql = 'SELECT ' + identifier(dimension.id) + ' AS key, count(*) AS count, ' + measure +
+			' AS value' + from + ' GROUP BY 1 ORDER BY 3 DESC, 1 LIMIT 201';
+		// Both drill keys travel in a GET URL. Check byte length before buffering further text groups.
+		const rows = [];
+		for (const row of database.prepare(sql).iterate(...values)) {
+			if (rows.length === 200) { throw new RequestError(422, '分组超过 200 项，请缩小筛选范围或更换分组字段'); }
+			if (typeof row.key === 'string' && Buffer.byteLength(row.key) > 1024) {
+				throw new RequestError(422, '分组值超过 1024 字节，请改用较短的分组字段');
+			}
+			if (dimension.type === 'boolean' && row.key !== null) { row.key = row.key === 1; }
+			if (row.value !== null && !Number.isFinite(row.value)) { throw new RequestError(422, '统计值超出数值范围'); }
+			rows.push(row);
+		}
+		return rows;
+	}
 	const projected = readable.filter(field => !fields || systemFields.includes(field) || fields.includes(field.id));
-	const query = database.prepare('SELECT ' + projected.map(field => identifier(field.id)).join(', ') + from + ' ORDER BY id DESC');
+	const names = projected.map(field => identifier(field.id));
+	const query = database.prepare('SELECT ' + names.join(', ') + from + ' ORDER BY id DESC' + (limit ? ' LIMIT ?' : ''));
+	if (limit) { values.push(limit); }
 	if (id !== undefined) { return fromRow(table, query.get(...values)); }
 	return query.all(...values).map(row => fromRow(table, row));
 }
 
-/** Lists and downloads share the same projection and query predicates. */
+/** Extract reserved controls once. Repeated business predicates remain valid filters. */
+function option(search, key) {
+	if (search.getAll(key).length > 1) { throw new RequestError(400, '查询参数重复 · ' + key); }
+	const value = search.get(key);
+	search.delete(key);
+	return value;
+}
+
+/** Lists and downloads share projection and cursor semantics. Unpaged requests retain the full result. */
 export function list(database, table, search, session, fields) {
-	return queryRows(database, table, session, { search, fields });
+	const filters = new URLSearchParams(search);
+	function positive(key, max) {
+		const value = option(filters, key);
+		if (value === null) { return; }
+		if (!/^[1-9]\d*$/.test(value) || Number(value) > max) { throw new RequestError(400, '分页参数无效 · ' + key); }
+		return Number(value);
+	}
+	const limit = positive('$limit', 200);
+	const before = positive('$before', Number.MAX_SAFE_INTEGER);
+	return queryRows(database, table, session, { search: filters, fields, limit, before });
 }
 
 /** Count on the server so a metric never needs a full set of records. */
 export function count(database, table, search, session) {
-	return queryRows(database, table, session, { search, aggregate: true });
+	return queryRows(database, table, session, { search, countOnly: true });
+}
+
+/** Only the fixed SQL operation names below may enter the aggregate expression. */
+export function aggregate(database, table, search, session) {
+	const filters = new URLSearchParams(search);
+	const group = option(filters, '$group');
+	const op = option(filters, '$op');
+	const field = option(filters, '$field');
+	if (!group || !['count', 'sum', 'avg', 'max', 'min'].includes(op) || (op === 'count' ? field !== null : !field)) {
+		throw new RequestError(400, '请检查分组字段、统计方式和数值字段');
+	}
+	return queryRows(database, table, session, { search: filters, summary: { group, op, field } });
 }
 
 /** A missing record and one outside the caller's scope have the same response. */

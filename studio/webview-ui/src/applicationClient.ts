@@ -8,6 +8,7 @@ import type { Application, Table } from '../../src/application';
 import type { PageSchema } from '../../src/pageModel';
 import type { HistoryEntry, Order, Records } from './applicationRecords';
 import type { Row } from './studio/RecordFields';
+import type { AggregateBucket } from '../../src/dashboard';
 
 export type Account = { grants: Grant[] } & (
 	| { guest: true }
@@ -58,6 +59,13 @@ export async function openSession(token: string, lifetime: AbortSignal, expired:
 			return request<Row[]>(pathFor(table) + (params.size ? '?' + params : ''), { signal });
 		},
 		count: async (table, signal) => (await request<{ count: number }>(pathFor(table) + '/count', { signal })).count,
+		aggregate(table, { group, op, field, filters }, signal) {
+			const params = new URLSearchParams(filters);
+			params.set('$group', group);
+			params.set('$op', op);
+			if (field) { params.set('$field', field); }
+			return request<AggregateBucket[]>(pathFor(table) + '/aggregate?' + params, { signal });
+		},
 		exportRows: (table, query, signal) => request<Row[]>(pathFor(table) + '/export' + (query ? '?' + query : ''), { signal }),
 		detail: (table, id, signal) => request<Row>(pathFor(table) + '/' + id, { signal }),
 		history: (table, id, signal) => request<HistoryEntry[]>(pathFor(table) + '/' + id + '/history', { signal }),

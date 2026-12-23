@@ -7,6 +7,7 @@ import { accessSchema } from './access';
 import { editableField, tablePageId, type Application, type Field, type Table } from './application';
 import { autofillFields } from './formEvents';
 import { fieldFor } from './recordFields';
+import { aggregations } from './dashboard';
 
 const positiveInteger = { type: 'integer', minimum: 1, maximum: Number.MAX_SAFE_INTEGER };
 const generated = { id: positiveInteger, createdAt: { type: 'string', format: 'date-time' } };
@@ -188,7 +189,9 @@ function filters(table: Table) {
 	return [
 		{ in: 'query', name: 'q', description: '在所有可读字段中按字面值搜索，不受返回字段选择影响', schema: text },
 		...Object.entries(generated).map(([name, schema]) => ({ in: 'query', name, schema })),
-		...table.fields.map(field => ({ in: 'query', name: field.id, description: field.label, schema: fieldType(field) }))
+		...table.fields.map(field => ({ in: 'query', name: field.id, description: field.label, schema: fieldType(field) })),
+		{ in: 'query', name: '$null', style: 'form', explode: true, description: '筛选值为 null 的可读字段，可重复指定',
+			schema: { type: 'array', items: { type: 'string', enum: table.fields.map(field => field.id) } } }
 	];
 }
 
@@ -265,7 +268,10 @@ export function openApi(app: Application) {
 		const rows = response('按 ID 降序排列的可见记录', { type: 'array', items: row });
 		const conditions = filters(table);
 		const select = projection(table);
-		const parameters = [...conditions, select];
+		const parameters = [...conditions, select,
+			{ in: 'query', name: '$limit', schema: { ...positiveInteger, maximum: 200 }, description: '限制返回条数，省略时返回全部' },
+			{ in: 'query', name: '$before', schema: positiveInteger, description: '按 ID 倒序翻页，仅返回 ID 小于此游标的记录' }
+		];
 		const path = '/api/' + table.id;
 		const operation = (action: string, label: string) => ({
 			operationId: table.id + '.' + action, tags: [table.id], summary: label + table.name
@@ -287,6 +293,24 @@ export function openApi(app: Application) {
 				responses: {
 					200: response('符合筛选条件的可见记录数', complete({ count: { type: 'integer', minimum: 0 } })),
 					...readErrors
+				}
+			}
+		};
+		const measures = table.fields.filter(field => field.type === 'number').map(field => field.id);
+		paths[path + '/aggregate'] = {
+			get: {
+				...operation('aggregate', '分组统计'), ...(publicRead && optionalToken),
+				description: '按可读字段分组。count 统计行数，其他方式须提供数字字段并忽略空值。只返回可见范围内的分组键、记录数和统计值。',
+				parameters: [...conditions,
+					{ in: 'query', name: '$group', required: true, schema: { type: 'string', enum: table.fields.map(field => field.id) } },
+					{ in: 'query', name: '$op', required: true, schema: { type: 'string', enum: measures.length ? Object.keys(aggregations) : ['count'] } },
+					...(measures.length ? [{ in: 'query', name: '$field', description: 'count 时省略，其他统计方式必填', schema: { type: 'string', enum: measures } }] : [])
+				],
+				responses: {
+					200: response('按统计值降序排列的分组', { type: 'array', maxItems: 200, items: complete({
+						key: { type: ['string', 'number', 'boolean', 'null'] }, count: positiveInteger, value: { type: ['number', 'null'] }
+					}) }),
+					...readErrors, 422: failure('分组超过 200 项、分组值超过 1024 字节或统计值超出范围')
 				}
 			}
 		};
