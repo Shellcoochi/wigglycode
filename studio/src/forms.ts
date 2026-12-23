@@ -83,7 +83,14 @@ function reorderFields(nodes: DesignerNode[], current: string[], previous: strin
 export function checkBindings(page: PageSchema, fields: string[]): void {
 	const remaining = new Set(fields);
 	let submits = 0;
+	/** Projection uses the saved properties. Rendering may resolve presentation bindings only. */
 	function inspect(node: DesignerNode): void {
+		for (const property of ['data-field', 'data-action']) {
+			const binding = node.bindings?.[property];
+			if (binding && binding.type !== 'static') {
+				throw new Error(page.meta.name + ' · 表单字段和提交动作必须使用固定绑定 · ' + node.id);
+			}
+		}
 		const key = node.props?.['data-field'];
 		if (key !== undefined && (node.componentName !== 'TextInput' || typeof key !== 'string' || !remaining.delete(key))) {
 			throw new Error(page.meta.name + ' · 输入绑定无效或重复 ' + node.id);

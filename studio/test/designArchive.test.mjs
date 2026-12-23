@@ -10,6 +10,7 @@ import { test } from 'node:test';
 const require = createRequire(import.meta.url);
 const { customerApp, emptyApp } = require('../out/application.js');
 const { exportDesign, materialize, parseDesign, parseDesignArchive, portable } = require('../out/forms.js');
+const { findNode } = require('../out/pageModel.js');
 
 /** The connection is private. Its identifier and the components referring to it are design data. */
 function independent(id) {
@@ -110,5 +111,21 @@ test('独立页面校验数据绑定，表单完整检查输入和提交按钮',
 		root.children = root.children.filter(node => node.id !== id);
 		assert.throws(() => parseDesignArchive({ format: 'wiggly-design/2', app: design.app, pages: Object.values(design.forms) }), /输入绑定/);
 		assert.throws(() => exportDesign(design, []), /输入绑定/);
+	}
+});
+
+test('表单允许绑定提示文本，字段和提交动作在生成、导入与导出时保持固定', () => {
+	for (const [nodeId, property] of [['input_name', 'data-field'], ['submit', 'data-action']]) {
+		const design = materialize(customerApp());
+		const page = design.forms.customers;
+		page.variables.push({ id: 'hint', name: 'hint', type: 'string', defaultValue: '填写姓名' });
+		const node = findNode(nodeId, page.components);
+		const binding = { type: 'variable', variablePath: 'hint' };
+		node.bindings = { [nodeId === 'submit' ? 'children' : 'placeholder']: binding };
+		assert.deepEqual(parseDesign(exportDesign(design, [])), design);
+		node.bindings[property] = binding;
+		assert.throws(() => materialize(design.app, design.forms), /固定绑定/);
+		assert.throws(() => exportDesign(design, []), /固定绑定/);
+		assert.throws(() => parseDesign({ format: 'wiggly-design/2', app: design.app, pages: Object.values(design.forms) }), /固定绑定/);
 	}
 });
