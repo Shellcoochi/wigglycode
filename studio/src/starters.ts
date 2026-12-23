@@ -239,3 +239,76 @@ export function storefront(): Application {
 		}
 	});
 }
+
+/** The directory is maintained per organization. A typed staff number is never used for authorization. */
+export function venueBooking(): Application {
+	const employees: Table = {
+		id: 'employees', name: '员工名册', x: 432, y: 48,
+		fields: [
+			{ id: 'staffNo', label: '工号', type: 'text', required: true, unique: true },
+			{ id: 'department', label: '部门', type: 'text', required: true, unique: false },
+			{ id: 'limit', label: '预约人数上限', type: 'number', required: true, unique: false }
+		]
+	};
+	const pageId = tablePageId('bookings');
+	const directory = tablePageId(employees.id);
+	const staff: Role = {
+		id: crypto.randomUUID(), name: '申请人', grants: [
+			{ pageId, scope: 'own', actions: ['view', 'open', 'create', 'update'], writeFields: ['staffNo', 'purpose', 'people', 'startsAt'] },
+			{ pageId: directory, scope: 'organization', actions: ['view'], readFields: ['staffNo', 'department', 'limit'] }
+		]
+	};
+	const manager: Role = {
+		id: crypto.randomUUID(), name: '主管',
+		grants: [{ pageId, scope: 'organization', actions: ['view', 'open'], writeFields: ['reason'] }]
+	};
+	const admin: Role = {
+		id: crypto.randomUUID(), name: '行政', grants: [
+			{ pageId, scope: 'organization', actions: ['view', 'open'], writeFields: ['room'] },
+			{ pageId: directory, scope: 'organization', actions: ['view', 'open', 'create', 'update'] }
+		]
+	};
+	const bookings: Table = {
+		id: 'bookings', name: '场地申请', x: 48, y: 48,
+		fields: [
+			{ id: 'staffNo', label: '工号', type: 'text', required: true, unique: false },
+			{ id: 'department', label: '部门', type: 'text', required: true, unique: false },
+			{ id: 'purpose', label: '活动名称', type: 'text', required: true, unique: false },
+			{ id: 'people', label: '参加人数', type: 'number', required: true, unique: false },
+			{ id: 'startsAt', label: '预约时间', type: 'datetime', required: true, unique: false },
+			{ id: 'reason', label: '退回原因', type: 'text', multiline: true, required: false, unique: false },
+			{ id: 'room', label: '分配场地', type: 'text', required: false, unique: false },
+			{ id: 'status', label: '办理状态', type: 'text', required: false, unique: false }
+		],
+		form: {
+			lookups: [{
+				field: 'staffNo', tableId: employees.id, match: 'staffNo',
+				assign: [{ source: 'department', target: 'department' }],
+				checks: [{ field: 'people', operator: 'lte', source: 'limit', message: '参加人数超出员工名册中的预约上限' }]
+			}],
+			success: { action: 'detail', message: '已保存申请，可在详情中提交审批' }
+		},
+		workflow: {
+			fieldId: 'status', initial: '草稿', nodeOnly: ['reason', 'room'],
+			transitions: [
+				{ id: 'submit', name: '提交审批', from: '草稿', to: '待审批', roleId: staff.id, handler: 'owner' },
+				{ id: 'return', name: '退回', from: '待审批', to: '待调整', roleId: manager.id, handler: 'organization',
+					fields: ['reason'], required: ['reason'] },
+				{ id: 'resubmit', name: '调整时间并重提', from: '待调整', to: '待审批', roleId: staff.id, handler: 'owner',
+					fields: ['startsAt'], required: ['startsAt'] },
+				{ id: 'approve', name: '通过', from: '待审批', to: '待分配', roleId: manager.id, handler: 'organization' },
+				{ id: 'assign', name: '分配场地', from: '待分配', to: '已分配', roleId: admin.id, handler: 'organization',
+					fields: ['room'], required: ['room'] }
+			]
+		}
+	};
+	const roles = [staff, manager, admin];
+	return validateApplication({
+		version: 1, name: '场地申请', rules: [], tables: [bookings, employees],
+		pages: [
+			{ ...defaultPage(bookings), display: '{{purpose}}', columns: ['department', 'startsAt', 'people', 'status', 'room'], filters: ['status', 'department'] },
+			defaultPage(employees)
+		],
+		access: { roles, organizations: ['总部', '分部'].map(name => ({ id: crypto.randomUUID(), name, roleIds: roles.map(role => role.id) })) }
+	});
+}
