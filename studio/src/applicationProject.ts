@@ -32,9 +32,17 @@ export async function snapshot(root: string) {
 		if (id.startsWith('form_')) { forms[id.slice('form_'.length)] = page; }
 	}
 
+	/** Save or restore the same validated name in both documents without replacing the deployment identity. */
+	async function commitDesign(documents: Map<string, ProjectDocument | undefined>, design: Design, order: string[]) {
+		const application = validateApplication(design.app);
+		documents.set('project.json', parseValue(manifestSchema, { ...manifest, name: application.name, pages: order }));
+		documents.set('application.json', application);
+		await commit(documents);
+	}
+
 	/** Retain unmodified pages, including any connection settings excluded from the imported archive. */
 	async function save(design: Design, incoming?: ReturnType<typeof planImport>): Promise<void> {
-		const documents = new Map<string, ProjectDocument>();
+		const documents = new Map<string, ProjectDocument | undefined>();
 		const order = incoming ? [...incoming.order] : [...manifest.pages];
 		for (const value of incoming ? incoming.changes : Object.values(design.forms)) {
 			const page = validatePage(value);
@@ -42,9 +50,7 @@ export async function snapshot(root: string) {
 			if (!incoming && !order.includes(id)) { order.push(id); }
 			documents.set(pageFile(id), page);
 		}
-		documents.set('project.json', parseValue(manifestSchema, { ...manifest, pages: order }));
-		documents.set('application.json', validateApplication(design.app));
-		await commit(documents);
+		await commitDesign(documents, design, order);
 	}
 
 	/** The canvas can change only the component tree of an existing page, never local connections. */
@@ -67,9 +73,7 @@ export async function snapshot(root: string) {
 			if (!order.includes(id)) { documents.set(pageFile(id), undefined); }
 		}
 		for (const page of previous) { documents.set(pageFile(page.meta.id), validatePage(page)); }
-		documents.set('project.json', parseValue(manifestSchema, { ...manifest, pages: order }));
-		documents.set('application.json', validateApplication(design.app));
-		await commit(documents);
+		await commitDesign(documents, design, order);
 	}
 
 	return {

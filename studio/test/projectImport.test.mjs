@@ -52,6 +52,19 @@ async function project(t, initial = emptyApp()) {
 	return { file, read, write, capture: () => snapshot(root.path) };
 }
 
+test('空白工程改名后保存与撤销同步工程清单，保留部署标识', async t => {
+	const { read, capture } = await project(t);
+	const initial = await capture();
+	const manifest = () => JSON.parse(read('project.json'));
+	await initial.save(initial.prepare({ ...initial.app, name: '青溪园区服务' }));
+	const saved = await capture();
+	assert.equal(manifest().name, '青溪园区服务');
+	assert.equal(saved.projectId, initial.projectId);
+	await saved.restore(initial, initial.pages);
+	assert.equal(manifest().name, initial.app.name);
+	assert.equal(manifest().id, initial.projectId);
+});
+
 function importPages(state, pages) {
 	const incoming = archive(pages);
 	return state.save(incoming.design, planImport(state.pages, incoming.pages));
