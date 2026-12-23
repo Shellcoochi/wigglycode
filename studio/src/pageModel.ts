@@ -125,9 +125,13 @@ const nodeSchema: z.ZodType<DesignerNode> = editable.extend({
 	children: z.lazy(() => z.array(nodeSchema)).optional()
 });
 
+/** Hash paths are public addresses. Editor links always keep the stable page ID. */
+export const routePath = z.string().regex(/^[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*$/, '路径仅支持字母、数字、下划线和短横线，分段请用 /');
+
 export const pageSchema = z.object({
 	meta: z.object({
 		id: identifier, name: label, version: z.literal('1.0.0'),
+		path: routePath.optional(), hideNavigation: z.boolean().optional(),
 		header: z.enum(['hidden', 'shared']).optional(),
 		description: z.string().optional(), createdAt: z.string().optional(), updatedAt: z.string().optional()
 	}).strict(),

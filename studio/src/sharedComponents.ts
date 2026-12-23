@@ -5,6 +5,7 @@
 
 import type { Application } from './application';
 import type { DesignerNode, PageSchema } from './pageModel';
+import { buttonActions } from './site';
 
 type Item = { page: PageSchema; node: DesignerNode };
 
@@ -115,7 +116,7 @@ export function instantiate(source: DesignerNode, id: string, previous?: Designe
 		if (old && local) {
 			if (local.title !== old.title) { child.title = local.title; }
 			child.props = overlay(old.props, local.props, master.props, [
-				['data-field', 'data-label', 'children'], ['data-detail', 'data-page', 'data-shop-action']
+				['data-field', 'data-label', 'children'], [...buttonActions]
 			]);
 			child.style = overlay(old.style, local.style, master.style);
 			delete child.breakpoints;

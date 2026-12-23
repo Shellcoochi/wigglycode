@@ -8,7 +8,6 @@
 .access-panel .organization { mask-image: url("lucide-static/icons/network.svg"); }
 .access-panel .lock { mask-image: url("lucide-static/icons/lock.svg"); }
 .access-panel .unlock { mask-image: url("lucide-static/icons/lock-open.svg"); }
-.access-panel .check-all { mask-image: url("lucide-static/icons/check-check.svg"); }
 .access-panel .copy { mask-image: url("lucide-static/icons/copy.svg"); }
 
 .studio .access-panel { container-type: inline-size; max-width: 1080px; margin: 0 auto; padding: clamp(16px, 3vw, 36px); }
@@ -38,7 +37,19 @@
 }
 .access-list button:hover { background: var(--studio-list-hoverBackground); }
 .access-list button[aria-pressed="true"] { color: var(--link); background: var(--tint); font-weight: 600; }
-.access-detail h3 { overflow-wrap: anywhere; }
+.access-detail :is(h3, strong, label) { overflow-wrap: anywhere; }
+.access-detail h4 { font-size: 13px; font-weight: 600; }
+.studio .access-detail h4 + small { margin-top: -10px; }
+.grant-table { padding: 12px 14px; border: 1px solid var(--line); border-radius: 8px; }
+.studio .access-detail .grant-table.stack { gap: 10px; }
+.studio .access-detail .table-access { color: var(--foreground); }
+.studio .access-detail .scope-select { display: flex; align-items: center; gap: 8px; margin-left: auto; color: var(--quiet); }
+.grant-options { display: flex; flex-wrap: wrap; gap: 10px 20px; }
+.grant-options input, .table-access input { flex: none; }
+.grant-options label:has(input:disabled) { color: var(--quiet); cursor: default; }
+.grant-fields { border-top: 1px solid var(--line); padding-top: 10px; }
+.grant-fields > small { display: block; margin-block: 8px; }
+.grant-fields th:first-child { width: 100%; white-space: normal; overflow-wrap: anywhere; }
 .access-matrix { overflow: auto; border: 1px solid var(--line); border-radius: 6px; }
 .access-matrix table { width: 100%; text-align: center; font-size: 13px; }
 .access-matrix :is(td, th) { padding: 10px 12px; min-width: 64px; white-space: nowrap; }
@@ -50,7 +61,7 @@
 .access-matrix td span { color: var(--quiet); }
 .access-matrix input { width: 15px; height: 15px; vertical-align: middle; }
 .access-matrix input:disabled { opacity: .4; }
-.access-matrix small { margin-left: 8px; }
+.access-matrix small { display: inline-block; margin-left: 8px; font-weight: normal; }
 .access-fields { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(168px, 100%), 1fr)); }
 .access-fields :is(input, select) { min-width: 0; }
 .access-command { border-top: 1px solid var(--line); padding-top: 12px; }
@@ -59,5 +70,7 @@
 @container (max-width: 610px) {
 	.access-layout { grid-template-columns: minmax(0, 1fr); gap: 16px; }
 	.access-list { flex-direction: row; flex-wrap: wrap; }
+	.studio .access-detail .scope-select { width: 100%; }
+	.grant-fields .access-matrix th:first-child { min-width: 88px; }
 	.studio .access-list button { width: auto; max-width: 100%; }
 }

@@ -4,7 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { useRef, useState, type PointerEvent, type ReactNode } from 'react';
-import { defaultPage, referencesFor, renameField, setFieldLabel, type Application, type Field, type Table } from '../../../src/application';
+import { appendField, defaultPage, referencesFor, renameField, setFieldLabel, tableGrants, type Application, type Field, type Table } from '../../../src/application';
 import { productTable } from '../../../src/starters';
 import { Input } from '../components/ui/input';
 import { ActionButton, Dialog, Icon, TablePicker, nextId, type Editor } from './controls';
@@ -31,7 +31,7 @@ function saveField(app: Application, table: Table, original: Field | undefined, 
 		if (original.label !== field.label) { setFieldLabel(result, target, target.fields[index], field.label); }
 		target.fields[index] = field;
 	} else {
-		target.fields.push(field);
+		appendField(result, target, field);
 		page.columns.push(field.id);
 		if (field.type === 'reference' || field.type === 'boolean') {
 			page.filters.push(field.id);
@@ -102,10 +102,12 @@ export function ModelDialog({ app, action, commit, close }: {
 }) {
 	const table = action.kind === 'create' ? undefined : action.table;
 	const original = action.kind === 'field' || action.kind === 'drop' ? action.field : undefined;
+	const readers = action.kind === 'field' && !original ? tableGrants(app, action.table.id) : [];
+	const creators = readers.some(({ grant }) => grant.actions.includes('create'));
 	const [name, setName] = useState(table?.name ?? '');
 	const [tableId, setTableId] = useState(table?.id ?? nextId('table', app.tables));
 	const [field, setField] = useState<Field>(original ?? {
-		id: nextId('field', table?.fields ?? []), type: 'text', label: '', required: true, unique: false
+		id: nextId('field', table?.fields ?? []), type: 'text', label: '', required: !creators, unique: false
 	});
 	const [active, setActive] = useState(!!original && original.id === table?.activeFieldId);
 	const [catalog, setCatalog] = useState(!!table?.catalog);
@@ -126,6 +128,11 @@ export function ModelDialog({ app, action, commit, close }: {
 				for (const key of ['fields', 'columns', 'filters'] as const) {
 					page[key] = page[key].filter(value => value !== original.id);
 				}
+				// Preserve an empty grant as an explicit denial, even if the last allowed field was removed.
+				for (const { grant } of tableGrants(result, id)) {
+					if (grant.readFields) { grant.readFields = grant.readFields.filter(value => value !== original.id); }
+					if (grant.writeFields) { grant.writeFields = grant.writeFields.filter(value => value !== original.id); }
+				}
 			} else {
 				result.tables = result.tables.filter(item => item.id !== id);
 				result.pages = result.pages.filter(item => item.tableId !== id);
@@ -134,7 +141,7 @@ export function ModelDialog({ app, action, commit, close }: {
 			commit(result);
 		};
 		return <Dialog title={original ? '删除字段' : '删除数据表'} close={close} onConfirm={remove} danger confirm="删除">
-			<p>确定从设计中移除「{original?.label ?? name}」？{!original && '对应的页面与写入规则也会移除。'}</p>
+			<p>确定从设计中移除「{original?.label ?? name}」？{original ? '关联的字段权限也会移除。' : '对应的页面与写入规则也会移除。'}</p>
 			{uses.length > 0 && <p>相关引用：{uses.join('、')}</p>}
 			<small>请先解除其他表、规则和表达式中的引用。变更数据库前请预检迁移。</small>
 		</Dialog>;
@@ -201,6 +208,8 @@ export function ModelDialog({ app, action, commit, close }: {
 				}} />作为启用状态</label>}
 			</div>
 			{active && <small>新记录默认启用。停用操作由系统处理，此字段不出现在编辑表单内。</small>}
+			{readers.length > 0 && <small>新字段默认对已有角色隐藏，请在「角色权限」中授权。
+				{creators && !active && '如需必填，请先保存为选填，允许能新增记录的角色填写后再改为必填。'}</small>}
 			{uses.length > 0 && <aside>修改标识将同步更新 {uses.length} 处引用<p>{uses.join('、')}</p></aside>}
 		</>}
 	</Dialog>;

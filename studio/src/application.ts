@@ -6,10 +6,10 @@
 import { z } from 'zod';
 import { accessSchema, validateAccess } from './access';
 import { validateWorkflow, workflowSchema } from './workflow';
-import { findNode, identifier as pageId, pageSchema, parseValue, validatePage, type DesignerNode } from './pageModel';
+import { findNode, identifier as pageId, pageSchema, routePath, parseValue, validatePage, type DesignerNode } from './pageModel';
 import { syncShared, validateShared } from './sharedComponents';
 import { fieldFor } from './recordFields';
-import { cardPage, heading as headingStyle, section, sitePage, text, siteBlock } from './site';
+import { buttonActions, cardPage, heading as headingStyle, section, sitePage, text, siteBlock } from './site';
 
 const identifier = /^[a-zA-Z][a-zA-Z0-9_]*$/;
 const key = z.string().regex(identifier, '标识以字母开头，仅允许字母、数字和下划线');
@@ -27,7 +27,7 @@ const rule = z.object({
 	id: key, tableId: key, referenceId: key, activeFieldId: key, message: label, enabled: z.boolean()
 }).strict();
 const page = z.object({
-	tableId: key, title: label, fields: z.array(key), columns: z.array(key).min(1, '请选择列表列'),
+	tableId: key, title: label, path: routePath.optional(), fields: z.array(key), columns: z.array(key).min(1, '请选择列表列'),
 	filters: z.array(key), display: z.string(), refresh: z.boolean(), errorMode: z.enum(['inline', 'toast']).optional()
 }).strict();
 /** A site owns its navigation order. Only record pages require a table. */
@@ -99,7 +99,7 @@ function validateSite(app: Application): void {
 	const ids = app.site.pages.map(item => item.meta.id);
 	distinct(ids, '网站页面');
 	const routes = new Set([...ids, ...app.pages.map(item => tablePageId(item.tableId))]);
-	const fixedProps = ['data-page', 'data-collection', 'data-view', 'data-group', 'data-field', 'data-label', 'data-detail', 'data-columns', 'data-shop-action', 'data-favorites'];
+	const fixedProps = [...buttonActions, 'data-collection', 'data-view', 'data-group', 'data-field', 'data-label', 'data-columns', 'data-favorites'];
 	function inspect(node: DesignerNode, card?: DesignerNode) {
 		if (fixedProps.some(prop => node.bindings?.[prop])) {
 			throw new Error('页面链接与数据区块须使用固定的目标 · ' + node.title);
@@ -120,6 +120,19 @@ function validateSite(app: Application): void {
 		if (action !== undefined && (card?.props?.['data-view'] !== 'shop' || node.componentName !== 'Button'
 			|| action !== 'cart' && action !== 'favorite' || link !== undefined || node.props?.['data-detail'] !== undefined)) {
 			throw new Error('商品操作只能放在商品橱窗内，且不能同时绑定其他动作 · ' + node.title);
+		}
+		const create = node.props?.['data-create'];
+		const edit = node.props?.['data-edit'];
+		if (create !== undefined || edit !== undefined) {
+			if (node.componentName !== 'Button' || buttonActions.filter(key => node.props?.[key] !== undefined).length !== 1) {
+				throw new Error('表单操作只能绑定到按钮，且不能同时绑定其他动作 · ' + node.title);
+			}
+			if (create !== undefined && !app.tables.some(table => table.id === create)) {
+				throw new Error('请为新增表单选择已有数据表 · ' + node.title);
+			}
+			if (edit !== undefined && (!card || edit !== true)) {
+				throw new Error('编辑当前记录的按钮须放在数据卡片内 · ' + node.title);
+			}
 		}
 		const columns = node.props?.['data-columns'];
 		if (columns !== undefined && (!repeatsRecords(node) || typeof columns !== 'number' || !Number.isInteger(columns) || columns < 1 || columns > 4)) {
@@ -226,6 +239,10 @@ export function validateApplication(input: unknown): Application {
 	const byId = new Map(app.tables.map(t => [t.id, t]));
 	distinct(app.tables.map(t => t.id), '数据表');
 	distinct(app.pages.map(p => p.tableId), '页面');
+	distinct([
+		...(app.site?.pages ?? []).map(page => page.meta.path ?? page.meta.id),
+		...app.pages.map(page => page.path ?? tablePageId(page.tableId))
+	], '页面路径');
 	distinct(app.rules.map(r => r.id), '规则');
 	for (const t of app.tables) {
 		if (/^(?:schema$|sqlite_|constructor$|prototype$|toString$)/i.test(t.id)) {
@@ -282,13 +299,31 @@ export function validateApplication(input: unknown): Application {
 			throw new Error(`${p.title}.display · ${error.message}`);
 		}
 	}
-	validateAccess(app, tablePageId, distinct);
+	validateAccess(app, tablePageId, distinct, editableField);
 	return app;
 }
 
 /** Lifecycle fields are written by dedicated, authorized operations, never by form submission. */
 export function editableField(table: Table, id: string) {
 	return id !== table.activeFieldId && id !== table.workflow?.fieldId;
+}
+
+/** Schema edits affect every role that reads the table, including those without a list route. */
+export function tableGrants(app: Application, tableId: string) {
+	const pageId = tablePageId(tableId);
+	return (app.access?.roles ?? []).flatMap(role => {
+		const grant = role.grants.find(item => item.pageId === pageId);
+		return grant ? [{ role, grant }] : [];
+	});
+}
+
+/** Freeze the existing read set before a manual or AI edit extends the schema.
+ * A grant that read all previous fields must not silently acquire access to a new one. */
+export function appendField(app: Application, table: Table, field: Field) {
+	for (const { grant } of tableGrants(app, table.id)) {
+		grant.readFields ??= table.fields.map(item => item.id);
+	}
+	table.fields.push(field);
 }
 
 export function defaultPage(t: Table): AppPage {
@@ -326,6 +361,10 @@ export function referencesFor(app: Application, tableId: string, fieldId: string
 		if (displayFields(p.display).includes(parseValue(key, fieldId))) {
 			result.push(p.title + ' · 显示表达式');
 		}
+	}
+	for (const { role, grant } of tableGrants(app, tableId)) {
+		if (grant.readFields?.includes(fieldId)) { result.push(role.name + ' · 字段读取权限'); }
+		if (grant.writeFields?.includes(fieldId)) { result.push(role.name + ' · 字段写入权限'); }
 	}
 	for (const r of app.rules) {
 		if (r.tableId === tableId && r.referenceId === fieldId || r.activeFieldId === fieldId && ruleParent(app, r) === tableId) {
@@ -382,6 +421,10 @@ export function renameField(app: Application, tableId: string, from: string, to:
 		p.columns = p.columns.map(replace);
 		p.filters = p.filters.map(replace);
 		p.display = interpolate(p.display, id => '{{' + replace(id) + '}}');
+	}
+	for (const { grant } of tableGrants(result, tableId)) {
+		if (grant.readFields) { grant.readFields = grant.readFields.map(replace); }
+		if (grant.writeFields) { grant.writeFields = grant.writeFields.map(replace); }
 	}
 	for (const r of result.rules) {
 		if (ruleParent(app, r) === tableId) { r.activeFieldId = replace(r.activeFieldId); }
@@ -494,7 +537,7 @@ export function applyApplicationOperations(base: Application, input: unknown) {
 				const fields = op.fields.map(id => fieldFor(table, id).label);
 				app.site ??= { pages: [], accent: '#136e65', footer: '' };
 				app.site.pages.push(cardPage(op.name, table, op.fields, op.id));
-				summary.push(`新建卡片页「${op.name}」 · ${table.name}（${fields.join('、')}），提供完整记录详情入口`);
+				summary.push(`新建卡片页「${op.name}」 · ${table.name}（${fields.join('、')}），可按角色权限查看记录详情`);
 				break;
 			}
 			case 'setPageText': {
@@ -524,7 +567,7 @@ export function applyApplicationOperations(base: Application, input: unknown) {
 				const t = app.tables.find(t => t.id === op.tableId);
 				const p = app.pages.find(p => p.tableId === op.tableId);
 				if (!t || !p) { throw new Error('找不到表 · ' + op.tableId); }
-				t.fields.push(op.field);
+				appendField(app, t, op.field);
 				p.fields.push(op.field.id);
 				p.columns.push(op.field.id);
 				if (op.filter) { p.filters.push(op.field.id); }

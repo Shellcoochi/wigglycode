@@ -4,7 +4,8 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { useState } from 'react';
-import { tablePageId, type Application, type Table } from '../../../src/application';
+import { readableFields, requiredWorkflowFields, writableFields } from '../../../src/access';
+import { appendField, editableField, tablePageId, validateApplication, type Application, type Table } from '../../../src/application';
 import { participants, type Workflow } from '../../../src/workflow';
 import { Input } from '../components/ui/input';
 import { ActionButton, Dialog, Icon, nextId, type Editor } from './controls';
@@ -18,23 +19,42 @@ type Props = Pick<Editor, 'app' | 'update'> & { table: Table };
 function withWorkflow(app: Application, table: Table, flow?: Workflow, label?: string) {
 	const next = structuredClone(app);
 	const target = next.tables.find(item => item.id === table.id)!;
+	const pageId = tablePageId(table.id);
 	if (!flow) {
+		// Preserve the effective write set when the state column becomes an ordinary text field.
+		for (const role of participants(next, pageId)) {
+			const grant = role.grants.find(item => item.pageId === pageId)!;
+			if (grant.actions.includes('update') || grant.actions.includes('create')) {
+				grant.writeFields = writableFields(target, grant, editableField);
+			}
+		}
 		delete target.workflow;
-		return next;
+		return validateApplication(next);
 	}
 	if (!target.workflow) {
 		const page = next.pages.find(item => item.tableId === table.id)!;
-		if (!target.fields.some(field => field.id === flow.fieldId)) {
-			target.fields.push({ id: flow.fieldId, label: label!, type: 'text', required: false, unique: false });
+		const fresh = !target.fields.some(field => field.id === flow.fieldId);
+		if (fresh) {
+			appendField(next, target, { id: flow.fieldId, label: label!, type: 'text', required: false, unique: false });
+		}
+		// A new state column is visible only to the roles that need it. Existing values
+		// may contain business data, so changing the binding must never expose those fields.
+		for (const role of participants(next, pageId)) {
+			const grant = role.grants.find(item => item.pageId === pageId)!;
+			if (fresh && requiredWorkflowFields({ ...target, workflow: flow }, grant, role.id).has(flow.fieldId)) {
+				grant.readFields!.push(flow.fieldId);
+			}
+			if (grant.writeFields) { grant.writeFields = grant.writeFields.filter(id => id !== flow.fieldId); }
 		}
 		page.fields = page.fields.filter(id => id !== flow.fieldId);
 		if (!page.columns.includes(flow.fieldId)) { page.columns.push(flow.fieldId); }
 		if (!page.filters.includes(flow.fieldId)) { page.filters.push(flow.fieldId); }
 	}
 	target.workflow = flow;
-	return next;
+	return validateApplication(next);
 }
 
+/** An unassigned operation is kept in the dialog until its role and destination are complete. */
 function operation(from: string, existing: Transition[]): Transition {
 	return { id: nextId('step', existing), from, to: '', name: '', roleId: '' };
 }
@@ -50,14 +70,20 @@ function WorkflowDialog({ app, table, update, edit, close }: Props & { edit: Edi
 		const prior = flow?.transitions ?? [];
 		return edit.kind === 'add' ? [...prior, operation(edit.from, prior)] : prior;
 	});
-	const roles = participants(app, tablePageId(table.id));
+	const pageId = tablePageId(table.id);
+	const roles = participants(app, pageId).map(role => {
+		const grant = role.grants.find(item => item.pageId === pageId)!;
+		const read = readableFields(table, grant);
+		const missing = table.fields.filter(field => (field.id === table.activeFieldId || field.id === fieldId) && !read.includes(field.id));
+		return { ...role, missing: missing.map(field => field.label).join('、') };
+	});
 	if (edit.kind === 'remove') {
 		return <Dialog title="移除流程？" confirm="移除流程" danger close={close} onConfirm={() => {
 			update(withWorkflow(app, table));
 			close();
 		}}>
 			<p>「{table.name}」将不再受流转规则限制。已具备编辑权限的角色可以修改任意状态下的记录。</p>
-			<p>状态字段和已有数据将保留。再次创建流程时，可以重新选择该字段。</p>
+			<p>保留状态字段和已有数据，原有写入权限不变。再次创建流程时，可以重新选择该字段。</p>
 		</Dialog>;
 	}
 	const focus = edit.kind === 'add' ? steps.at(-1)?.id : edit.focus;
@@ -93,6 +119,8 @@ function WorkflowDialog({ app, table, update, edit, close }: Props & { edit: Edi
 		<small>{flow
 			? '调整状态名称不会改写已有记录。请保留这些记录仍需使用的流转路径。'
 			: '状态由流程维护，显示在列表和筛选项中。复用已有字段会保留其值，并从编辑表单中移除此字段。'}</small>
+		{fieldId === freshId && <small>新状态字段仅授权流转处理人和可编辑、停用此表记录的角色查看。</small>}
+		{roles.some(role => role.missing) && <small>灰色角色缺少字段读取权限，请先到「权限」中勾选相应字段。</small>}
 		<div className="workflow-steps">
 			<datalist id="workflow-states">{[...states].map(state => <option key={state} value={state} />)}</datalist>
 			{steps.map((step, index) => <fieldset key={step.id} className="workflow-step" aria-label={'第 ' + (index + 1) + ' 条流转'}>
@@ -103,7 +131,9 @@ function WorkflowDialog({ app, table, update, edit, close }: Props & { edit: Edi
 					onChange={event => patch(index, { to: event.target.value })} /></label>
 				<label>执行角色<select required value={step.roleId} onChange={event => patch(index, { roleId: event.target.value })}>
 					<option disabled value="">选择成员角色</option>
-					{roles.map(role => <option key={role.id} value={role.id}>{role.name}</option>)}
+					{roles.map(role => <option key={role.id} value={role.id} disabled={!!role.missing}>
+						{role.name}{role.missing && ' · 需可读' + role.missing}
+					</option>)}
 				</select></label>
 				<ActionButton icon="trash" variant="ghost" title={'删除第 ' + (index + 1) + ' 条流转'} disabled={steps.length === 1}
 					onClick={() => setSteps(steps.filter(item => item !== step))} />

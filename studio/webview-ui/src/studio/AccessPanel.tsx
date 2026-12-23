@@ -4,14 +4,18 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { useState } from 'react';
-import type { Access, AccessAction, Grant, Organization, Role } from '../../../src/access';
-import { tablePageId, type Application } from '../../../src/application';
+import { actionIssue, organizationPath, publicGrant, readableFields, requiredWorkflowFields, writableFields,
+	type Access, type AccessAction, type Grant, type Organization, type Role } from '../../../src/access';
+import { editableField, tablePageId, validateApplication, type Application, type Table } from '../../../src/application';
+import { tableFor } from './RecordFields';
 import { Input } from '../components/ui/input';
 import { ActionButton, Dialog, Icon, type Editor } from './controls';
 import './access.css';
 
 const tabs = { roles: '角色权限', organizations: '组织管理', members: '成员令牌' } as const;
-const labels = { view: '查看', create: '新增', update: '编辑', disable: '停用', order: '下单', manageOrders: '查看全部订单' } as const;
+const labels = {
+	view: '查看数据', open: '打开管理页', export: '导出', create: '新增', update: '编辑', disable: '停用', order: '下单', manageOrders: '查看全部订单'
+} as const;
 const actions = Object.keys(labels) as AccessAction[];
 const orderAction = (action: AccessAction) => action === 'order' || action === 'manageOrders';
 type Entity = 'roles' | 'organizations';
@@ -26,6 +30,7 @@ function initialAccess(): Access {
 	};
 }
 
+/** Destructive changes require confirmation and keep any validation error in the dialog. */
 function ChangeDialog({ change, close, confirm }: { change: Change; close: () => void; confirm: (name: string) => void }) {
 	const [name, setName] = useState(change.kind === 'rename' ? change.item.name : '');
 	if (change.kind === 'disable') {
@@ -45,57 +50,150 @@ function ChangeDialog({ change, close, confirm }: { change: Change; close: () =>
 	</Dialog>;
 }
 
-/** Read permissions are explicit prerequisites. Removing read also removes writes to the same page. */
-function Grants({ app, role, save }: { app: Application; role: Role; save: (grants: Grant[]) => void }) {
-	const hasCatalog = app.tables.some(table => table.catalog);
-	const columns = hasCatalog ? actions : actions.filter(action => !orderAction(action));
-	const pages = [
-		...(app.site?.pages.map(page => ({ id: page.meta.id, title: page.meta.name, table: undefined })) ?? []),
-		...app.pages.map(page => ({
-			id: tablePageId(page.tableId), title: page.title, table: app.tables.find(table => table.id === page.tableId)
-		}))
-	];
-	if (!pages.length) { return <p>先在页面设计中添加页面，再分配操作权限。</p>; }
+/** Add or remove one explicit permission, retaining the order of the other choices. */
+function checked<T>(values: T[], value: T, include: boolean): T[] {
+	return include ? [...values, value] : values.filter(item => item !== value);
+}
 
-	function toggle(pageId: string, enabled: AccessAction[], action: AccessAction, checked: boolean) {
-		const rest = role.grants.filter(grant => grant.pageId !== pageId);
-		if (action === 'view' && !checked) { save(rest); return; }
-		save([...rest, { pageId, actions: checked ? [...enabled, action] : enabled.filter(value => value !== action) }]);
-	}
-	const grantAllViews = () => save(pages.map(page =>
-		role.grants.find(grant => grant.pageId === page.id) ?? { pageId: page.id, actions: ['view'] }
-	));
+type GrantEditor = { app: Application; role: Role; save: (grants: Grant[]) => void };
+
+/** Start with a snapshot of the currently usable fields. A new column must be granted separately.
+ * References become available once the linked table has been authorized. */
+function TableGrant({ app, role, table, save }: GrantEditor & { table: Table }) {
+	const pageId = tablePageId(table.id);
+	const grant = role.grants.find(item => item.pageId === pageId);
+	const guest = role.id === app.access!.publicRoleId;
+	const available = new Set(role.grants.map(item => item.pageId));
+	const allowed = table.fields.filter(field => !field.reference || field.reference === table.id || available.has(tablePageId(field.reference)));
+	const toggleTable = (enabled: boolean) => save(enabled
+		? [...role.grants, { pageId, actions: ['view'], readFields: allowed.map(field => field.id) }]
+		: role.grants.filter(item => item.pageId !== pageId));
+	const heading = <label className="table-access">
+		<input type="checkbox" aria-label={table.name + ' · 查看数据'} checked={!!grant} onChange={event => toggleTable(event.target.checked)} />
+		<strong>{table.name}</strong>查看数据
+	</label>;
+	if (!grant) { return <section className="grant-table">{heading}</section>; }
+	const change = (patch: Partial<Grant>) => save(role.grants.map(item => item === grant ? { ...grant, ...patch } : item));
+	const read = readableFields(table, grant);
+	const write = writableFields(table, grant, editableField);
+	const writing = grant.actions.includes('create') || grant.actions.includes('update');
+	const scope = grant.scope ?? 'all';
+	const operations = actions.filter(action => action !== 'view' && (action !== 'disable' || table.activeFieldId) &&
+		(!orderAction(action) || table.catalog));
+	const reasons = new Map(operations.map(action => [action, actionIssue(table, grant, action, editableField)]));
+	const workflow = requiredWorkflowFields(table, grant, role.id);
+	const hasEditor = app.pages.find(item => item.tableId === table.id)!.fields.some(id => write.includes(id));
+	const scopeHelp = scope === 'all' ? '包括没有归属的历史记录。' : '按创建时的成员和组织判断。无归属的历史记录不可见。';
+
+	/** Re-enabling a previously hidden field does not restore a discarded write permission. */
+	const changeRead = (id: string, enabled: boolean) => {
+		const readFields = checked(read, id, enabled);
+		const patch: Partial<Grant> = { readFields };
+		if (writing || grant.writeFields) { patch.writeFields = write.filter(value => readFields.includes(value)); }
+		change(patch);
+	};
+
+	return <section className="grant-table stack">
+		<div className="row">{heading}
+			{!guest && <label className="scope-select">记录范围
+				<select aria-label={table.name + ' · 记录范围'} value={scope}
+					onChange={event => change({ scope: event.target.value as Grant['scope'] })}>
+					<option value="all">全部记录</option>
+					<option value="own">本人创建</option>
+					<option value="organization">本组织</option>
+					<option value="subtree">本组织及下级</option>
+				</select>
+			</label>}
+		</div>
+		{guest ? <small>访客可查看全部记录中的已授权字段，不能进入管理页、写入或导出。</small> : <>
+			<small>{scopeHelp}取消查看数据会移除本表的所有授权。</small>
+			{grant.actions.includes('update') && !hasEditor && <small>表单中没有可写字段，页面不显示编辑按钮。请调整表单或字段权限。</small>}
+			<div className="grant-options">
+				{operations.map(action => <label key={action}>
+					<input type="checkbox" aria-label={table.name + ' · ' + labels[action]} checked={grant.actions.includes(action)}
+						disabled={!!reasons.get(action)} onChange={event => change({ actions: checked(grant.actions, action, event.target.checked) })} />
+					{labels[action]}
+				</label>)}
+			</div>
+			{[...new Set(reasons.values())].map(reason => reason && <small key={reason}>{reason}</small>)}
+		</>}
+		<details className="grant-fields" open={guest}>
+			<summary>字段权限 · 可读 {read.length} / {table.fields.length}{writing && ' · 可写 ' + write.length}</summary>
+			<small>编号和创建时间始终可读。{!guest && '字段可写权限在启用新增或编辑后生效。'}</small>
+			<div className="access-matrix">
+				<table aria-label={table.name + '的字段权限'}>
+					<thead><tr><th scope="col">字段</th><th scope="col">可读</th>{!guest && <th scope="col">可写</th>}</tr></thead>
+					<tbody>{table.fields.map(field => {
+						const id = field.id;
+						const visible = read.includes(id);
+						const missing = !allowed.includes(field);
+						const mutable = editableField(table, id);
+						const required = mutable && field.required && grant.actions.includes('create');
+						const flow = workflow.get(id);
+						const disable = id === table.activeFieldId && grant.actions.includes('disable');
+						const order = table.catalog && grant.actions.some(orderAction) &&
+							(id === table.activeFieldId || Object.values(table.catalog).includes(id));
+						const note = missing ? '先授权查看' + tableFor(app, field.reference!).name
+							: flow ? flow : order ? '订单操作须可见' : disable ? '停用操作须可见'
+								: !mutable ? '状态由专用操作修改' : required ? '新增必填' : '';
+						return <tr key={id}>
+							<th scope="row">{field.label}{note && <small>{note}</small>}</th>
+							<td><input type="checkbox" aria-label={field.label + ' · 可读'} checked={visible} disabled={missing || required || !!flow || order || disable}
+								onChange={event => changeRead(id, event.target.checked)} /></td>
+							{!guest && <td>{mutable ? <input type="checkbox" aria-label={field.label + ' · 可写'}
+								checked={write.includes(id)} disabled={!visible || required}
+								onChange={event => change({ writeFields: checked(write, id, event.target.checked) })} />
+								: <span aria-label="由状态操作控制">—</span>}</td>}
+						</tr>;
+					})}</tbody>
+				</table>
+			</div>
+		</details>
+	</section>;
+}
+
+/** Access to a site page conveys no data rights, even if a block on the page uses a table. */
+function Grants({ app, role, save }: GrantEditor) {
+	const pages = app.site?.pages ?? [];
+	if (!pages.length && !app.tables.length) { return <p>请先添加网站页面或数据表，再分配权限。</p>; }
 	return <>
-		<div className="row">
-			<small className="grow">{role.id === app.access!.publicRoleId
-				? '未登录访客正在使用此角色。若要分配写入权限，请先为访客选择其他角色或要求登录。'
-				: '先授权查看，才能分配写入权限。取消查看会同时移除该页的写入权限。'}</small>
-			<ActionButton variant="ghost" icon="check-all" disabled={role.grants.length === pages.length} onClick={grantAllViews}>允许查看全部</ActionButton>
-		</div>
-		<div className="access-matrix">
-			<table aria-label={role.name + '的页面权限'}>
-				<thead><tr><th scope="col">页面</th>{columns.map(action => <th scope="col" key={action}>{labels[action]}</th>)}</tr></thead>
-				<tbody>{pages.map(page => {
-					const enabled = role.grants.find(grant => grant.pageId === page.id)?.actions ?? [];
-					return <tr key={page.id}>
-						<th scope="row"><span>{page.title}</span><small>{page.table?.catalog ? '商品表' : page.table ? '业务页' : '网页'}</small></th>
-						{columns.map(action => {
-							const supported = action === 'view' || page.table && (action !== 'disable' || page.table.activeFieldId)
-								&& (!orderAction(action) || page.table.catalog);
-							const disabled = action !== 'view' && !enabled.includes('view');
-							return <td key={action}>{supported
-								? <input type="checkbox" aria-label={page.title + ' · ' + labels[action]} disabled={disabled}
-									checked={enabled.includes(action)} onChange={event => toggle(page.id, enabled, action, event.target.checked)} />
-								: <span aria-label="不适用">—</span>}</td>;
-						})}
-					</tr>;
-				})}</tbody>
-			</table>
-		</div>
-		{hasCatalog && <small>下单和查看全部订单是两项独立权限。管理商品需另行授予新增、编辑或停用权限。</small>}
+		{pages.length > 0 && <>
+			<h4>网站页面</h4>
+			<div className="grant-options">
+				{pages.map(({ meta }) => <label key={meta.id}>
+					<input type="checkbox" aria-label={meta.name + ' · 查看页面'} checked={role.grants.some(item => item.pageId === meta.id)}
+						onChange={event => save(event.target.checked ? [...role.grants, { pageId: meta.id, actions: ['view'] }]
+							: role.grants.filter(item => item.pageId !== meta.id))} />
+					{meta.name}
+				</label>)}
+			</div>
+		</>}
+		{app.tables.length > 0 && <>
+			<h4>数据表</h4>
+			<small>网站中的数据区块需要「查看数据」。要进入该表的管理列表，还需勾选「打开管理页」。新增字段需另行授权。</small>
+			{app.tables.map(table => <TableGrant key={table.id} app={app} table={table} role={role} save={save} />)}
+		</>}
 	</>;
 }
 
+/** A parent controls the subtree scope. Role assignment remains local to each organization. */
+function ParentOrganization({ organizations, item, change }: {
+	organizations: Organization[]; item: Organization; change: (organization: Organization) => void;
+}) {
+	const byId = new Map(organizations.map(org => [org.id, org]));
+	const candidates = organizations.filter(org => !organizationPath(byId, org).has(item.id));
+	return <label>上级组织<select aria-label="上级组织" value={item.parentId ?? ''} onChange={event => {
+		const next = { ...item };
+		if (event.target.value) { next.parentId = event.target.value; }
+		else { delete next.parentId; }
+		change(next);
+	}}>
+		<option value="">无上级</option>
+		{candidates.map(org => <option key={org.id} value={org.id}>{org.name}</option>)}
+	</select></label>;
+}
+
+/** Copy only deployment commands. The resulting member token never enters the designer. */
 function Command({ label, command }: { label: string; command: string }) {
 	const [result, setResult] = useState('');
 	return <div className="access-command">
@@ -149,6 +247,7 @@ function Members({ access, organization, role, select }: {
 	</section>;
 }
 
+/** Edit role policy, organization membership and token commands without changing the active application session. */
 export function AccessPanel({ app, update }: Pick<Editor, 'app' | 'update'>) {
 	const [tab, setTab] = useState<keyof typeof tabs>('roles');
 	const [roleId, setRole] = useState<string>();
@@ -160,7 +259,7 @@ export function AccessPanel({ app, update }: Pick<Editor, 'app' | 'update'>) {
 		return <section className="access-panel access-start stack">
 			<Icon name="shield" />
 			<h2>谁可以访问这个应用？</h2>
-			<p>当前应用可公开访问。启用后，可为每个角色分配页面和操作权限，并在组织中选择可分配的角色。也可以指定一个只读角色，开放部分页面给未登录访客。</p>
+			<p>当前应用允许匿名读写和导出。启用后，可为每个角色配置页面、表操作、记录范围和字段权限，再给组织分配角色。也可以指定一个只读角色，开放部分页面给未登录访客。</p>
 			<ActionButton icon="lock" variant="default" onClick={() => update({ ...app, access: initialAccess() })}>启用访问控制</ActionButton>
 			<small>初始角色没有页面权限。保存并发布后，设置才会应用到部署环境。</small>
 		</section>;
@@ -174,15 +273,16 @@ export function AccessPanel({ app, update }: Pick<Editor, 'app' | 'update'>) {
 		setError('');
 		if (entity === 'roles') { setRole(id); } else { setOrg(id); }
 	};
-	// Validation errors from a dependent page belong next to the matrix, not in the status bar.
+	/** Validate before the workbench consumes errors so failed dependency edits stay visible here. */
 	function commit(next: Access) {
 		try {
-			update({ ...app, access: next });
+			update(validateApplication({ ...app, access: next }));
 			setError('');
 		} catch (err) {
 			setError(err.message);
 		}
 	}
+	/** Apply a role or organization change as a single undo step across all assignments. */
 	function confirm(action: Change, name: string) {
 		const next = structuredClone(app);
 		const policy = next.access!;
@@ -202,10 +302,13 @@ export function AccessPanel({ app, update }: Pick<Editor, 'app' | 'update'>) {
 				if (policy.publicRoleId === action.item.id) { delete policy.publicRoleId; }
 				for (const org of policy.organizations) { org.roleIds = org.roleIds.filter(id => id !== action.item.id); }
 			} else {
+				if (policy.organizations.some(value => value.parentId === action.item.id)) {
+					throw new Error('请先为下级组织更换上级，或将其设为无上级。');
+				}
 				policy.organizations = policy.organizations.filter(value => value.id !== action.item.id);
 			}
 		}
-		update(next);
+		update(validateApplication(next));
 		setError('');
 		setChange(undefined);
 	}
@@ -227,9 +330,9 @@ export function AccessPanel({ app, update }: Pick<Editor, 'app' | 'update'>) {
 			}}>
 				<option value="">要求登录</option>
 				{roles.map(item => <option key={item.id} value={item.id}
-					disabled={item.grants.some(grant => grant.actions.some(action => action !== 'view'))}>{item.name}</option>)}
+					disabled={!item.grants.every(publicGrant)}>{item.name}</option>)}
 			</select></label>
-			<small className="grow">只能选择只读角色。授权查看业务页会公开整张表及详情中的所有字段。</small>
+			<small className="grow">只能选择只读、记录范围为全部的角色。开放页面后，请单独核对该角色的可读字段。</small>
 		</div>}
 		{tab === 'members' ? <Members access={access} organization={organization} role={role} select={select} /> :
 			<div className="access-layout">
@@ -248,9 +351,12 @@ export function AccessPanel({ app, update }: Pick<Editor, 'app' | 'update'>) {
 						</div>
 						{error && <p className="error" role="alert">{error}</p>}
 						{tab === 'roles'
-							? <Grants app={app} role={role} save={grants => commit({ ...access, roles: roles.map(item => item === role ? { ...item, grants } : item) })} />
+							? <Grants key={role.id} app={app} role={role} save={grants => commit({ ...access, roles: roles.map(item => item === role ? { ...item, grants } : item) })} />
 							: <>
-								<p>勾选此组织可分配的角色。每个成员使用一个角色。组织之间共享业务数据。</p>
+								<ParentOrganization organizations={organizations} item={organization} change={next => commit({
+									...access, organizations: organizations.map(item => item === organization ? next : item)
+								})} />
+								<p>上级组织的成员仅在授权「本组织及下级」时可访问下级记录。每个组织分别分配角色。</p>
 								{!roles.length && <small>请先在「角色权限」中新增角色。</small>}
 								{roles.map(item => <label key={item.id}>
 									<input type="checkbox" checked={organization.roleIds.includes(item.id)} onChange={event => {

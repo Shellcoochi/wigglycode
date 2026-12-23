@@ -11,6 +11,9 @@ type Site = NonNullable<Application['site']>;
 type Style = NonNullable<DesignerNode['style']>;
 type Scene = 'lake' | 'court' | 'forest' | 'bridge' | 'camp';
 
+/** A button owns one action. Changing it must replace the entire binding, including in an instance. */
+export const buttonActions = ['data-page', 'data-detail', 'data-shop-action', 'data-create', 'data-edit'] as const;
+
 /** Original, self-contained illustrations travel with the design archive and the offline build. */
 function illustration(scene: Scene) {
 	const artwork = {
@@ -151,7 +154,7 @@ export function picture(id: string, alt: string, scene: Scene, style: Style = {}
 
 function button(id: string, label: string, destination: string): DesignerNode {
 	return {
-		id, title: '导航按钮', componentName: 'Button', props: { children: label, 'data-page': destination },
+		id, title: label, componentName: 'Button', props: { children: label, 'data-page': destination },
 		style: { backgroundColor: 'var(--site-accent)', color: '#ffffff', height: 42, paddingInline: 24, borderRadius: 22 }
 	};
 }
@@ -239,6 +242,17 @@ export function cardDetail(): DesignerNode {
 	};
 }
 
+/** Creation picks a fixed table. An edit always follows the current card, including after rebinding. */
+export function recordFormButton(target: Table | 'edit'): DesignerNode {
+	const title = target === 'edit' ? '编辑记录' : '新增' + target.name;
+	return {
+		id: crypto.randomUUID(), title, componentName: 'Button',
+		props: target === 'edit' ? { children: title, 'data-edit': true, variant: 'outline' }
+			: { children: title, 'data-create': target.id },
+		style: target === 'edit' ? { borderRadius: 8 } : { backgroundColor: 'var(--site-accent)', color: '#ffffff', borderRadius: 8 }
+	};
+}
+
 /** Seed an independent item layout once. Later table or admin list changes must not expose new fields. */
 function cardContents(table: Table, fieldIds: string[] = table.fields.map(field => field.id)): DesignerNode[] {
 	const contents = fieldIds.map((id, index) => {
@@ -315,7 +329,7 @@ export function cardBindings(card: DesignerNode, source: Table) {
 	return bindings;
 }
 
-/** Remap by node ID in one edit. Detail actions already resolve their row from the enclosing card. */
+/** Remap by node ID in one edit. Detail and edit actions resolve their row from the enclosing card. */
 export function changeCardSource(page: PageSchema, id: string, source: Table, target: Table, mapping: ReadonlyMap<string, string>) {
 	const next = structuredClone(page);
 	const card = findNode(id, next.components);
