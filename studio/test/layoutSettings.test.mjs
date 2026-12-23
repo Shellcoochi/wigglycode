@@ -92,13 +92,18 @@ function canvas(t, style) {
 	}
 	const edits = [];
 	const dispose = window.handles(target, change => edits.push(structuredClone(change)));
-	const pointer = (element, type, x, y, shiftKey = false) => {
-		const event = new view.MouseEvent('pointer' + type, { clientX: x, clientY: y, shiftKey, bubbles: true, cancelable: true });
+	const pointer = (element, type, x, y, shiftKey = false, altKey = false) => {
+		const event = new view.MouseEvent('pointer' + type, { clientX: x, clientY: y, shiftKey, altKey, bubbles: true, cancelable: true });
 		Object.defineProperty(event, 'pointerId', { value: 1 });
 		element.dispatchEvent(event);
 	};
+	const key = (element, type, value, options) => {
+		const event = new element.ownerDocument.defaultView.KeyboardEvent('key' + type, { key: value, bubbles: true, cancelable: true, ...options });
+		element.dispatchEvent(event);
+		return event.defaultPrevented;
+	};
 	const grip = which => doc.querySelector('[data-grip="' + which + '"]');
-	return { doc, view, target, other, pointer, grip, edits, dispose, captures };
+	return { doc, host: window.document, view, target, other, pointer, key, grip, edits, dispose, captures };
 }
 
 test('缩放手柄同步预览重复项，松手只提交一次且保留原约束', t => {
@@ -164,5 +169,113 @@ test('向锚点拖动时，尺寸限制同时约束定位偏移', t => {
 	pointer(grip('nw'), 'down', 30, 20);
 	pointer(doc, 'up', 0, 76);
 	assert.deepEqual(edits, [{ width: 130, left: 10, height: 30, top: 42 }]);
+	dispose();
+});
+
+test('重复微调和同时按住两个方向键只提交一次，保留原锚点和全部卡片的实时预览', t => {
+	const { doc, target, other, key, edits, dispose } = canvas(t,
+		'width:120px;height:60px;position:absolute;right:20px;bottom:8px');
+	const before = target.style.cssText;
+	assert.ok(key(target, 'down', 'ArrowRight'));
+	assert.equal(other.style.right, '19px');
+	key(target, 'down', 'ArrowRight', { repeat: true });
+	key(target, 'down', 'ArrowUp', { shiftKey: true });
+	key(target, 'up', 'ArrowRight');
+	assert.equal(target.style.right, '18px');
+	assert.equal(target.style.bottom, '18px');
+	const readout = doc.querySelector('.layout-handles output');
+	assert.equal(readout.hidden, false);
+	assert.equal(readout.textContent, '距右 18 px · 距下 18 px');
+	assert.deepEqual(edits, []);
+	key(target, 'up', 'ArrowUp');
+	assert.deepEqual(edits, [{ right: 18, bottom: 18 }]);
+	assert.equal(target.style.cssText, before);
+	assert.equal(other.style.cssText, before);
+	assert.equal(readout.hidden, true);
+	dispose();
+});
+
+test('图层可直接微调，输入、菜单、弹窗和现有快捷键保留键盘焦点', t => {
+	const { doc, host, target, key, edits, dispose } = canvas(t, 'width:120px;height:60px;position:absolute;left:10px;top:5px');
+	const layer = host.createElement('button');
+	layer.dataset.pageNode = 'heading';
+	host.body.append(layer);
+	for (const source of [doc, host]) {
+		const controls = source.createElement('div');
+		controls.innerHTML = '<input><select></select><textarea></textarea><div contenteditable="true"><span></span></div><div role="menu"><button></button></div>';
+		source.body.append(controls);
+		for (const element of controls.querySelectorAll('input, select, textarea, span, button')) {
+			assert.equal(key(element, 'down', 'ArrowRight'), false);
+		}
+		const dialog = source.createElement('dialog');
+		source.body.append(dialog);
+		dialog.showModal();
+		assert.equal(key(target, 'down', 'ArrowDown'), false);
+		assert.equal(key(layer, 'down', 'ArrowDown'), false);
+		dialog.close();
+	}
+	for (const modifier of ['isComposing', 'metaKey', 'ctrlKey', 'altKey']) {
+		assert.equal(key(layer, 'down', 'ArrowUp', { [modifier]: true }), false);
+	}
+	key(layer, 'down', 'ArrowLeft', { shiftKey: true });
+	key(layer, 'up', 'ArrowLeft');
+	assert.deepEqual(edits, [{ left: 0 }]);
+	dispose();
+	assert.equal(key(layer, 'down', 'ArrowLeft'), false);
+	assert.equal(key(target, 'down', 'ArrowLeft'), false);
+});
+
+test('微调取消、反向回到原点、窗口失焦和卸载都不写历史', t => {
+	const { target, view, key, edits, dispose } = canvas(t, 'width:120px;height:60px;position:absolute;left:10px;top:5px');
+	const before = target.style.cssText;
+	key(target, 'down', 'ArrowUp');
+	assert.ok(key(target, 'down', 'Escape'));
+	key(target, 'down', 'ArrowUp', { repeat: true });
+	key(target, 'up', 'ArrowUp');
+	assert.equal(target.style.cssText, before);
+	key(target, 'down', 'ArrowUp');
+	key(target, 'down', 'ArrowDown');
+	key(target, 'up', 'ArrowUp');
+	key(target, 'up', 'ArrowDown');
+	key(target, 'down', 'ArrowLeft');
+	view.dispatchEvent(new view.Event('blur'));
+	key(target, 'up', 'ArrowLeft');
+	key(target, 'down', 'ArrowRight');
+	dispose();
+	assert.equal(target.style.cssText, before);
+	key(target, 'up', 'ArrowRight');
+	assert.deepEqual(edits, []);
+});
+
+test('自由拖动展示父容器与同级元素对齐线，Alt 暂停吸附，缩放手柄不吸附', t => {
+	const { doc, view, target, pointer, grip, edits, dispose } = canvas(t,
+		'width:120px;height:60px;position:absolute;left:30px;top:20px');
+	const parent = target.parentElement;
+	parent.getBoundingClientRect = () => new view.DOMRect(0, 0, 400, 240);
+	const sibling = doc.createElement('div');
+	sibling.dataset.rendererId = 'title';
+	sibling.getBoundingClientRect = () => new view.DOMRect(48, 36, 160, 90);
+	parent.append(sibling);
+	const x = doc.querySelector('[data-guide=x]');
+	const y = doc.querySelector('[data-guide=y]');
+	pointer(target, 'down', 50, 40);
+	pointer(doc, 'move', 65, 53);
+	assert.equal(x.hidden || y.hidden, false);
+	assert.equal(x.style.left, '48px');
+	assert.equal(y.style.top, '36px');
+	assert.equal(target.style.left, '48px');
+	assert.equal(target.style.top, '36px');
+	pointer(doc, 'move', 65, 53, false, true);
+	assert.equal(x.hidden && y.hidden, true);
+	assert.equal(target.style.left, '45px');
+	pointer(doc, 'up', 65, 53, false, true);
+	assert.deepEqual(edits, [{ left: 45, top: 33 }]);
+	pointer(target, 'down', 50, 40);
+	pointer(doc, 'up', 22, 198);
+	assert.deepEqual(edits.at(-1), { left: 0, top: 180 });
+	assert.equal(x.hidden && y.hidden, true);
+	pointer(grip('nw'), 'down', 30, 20);
+	pointer(doc, 'up', 45, 33);
+	assert.deepEqual(edits.at(-1), { width: 105, height: 47, left: 45, top: 33 });
 	dispose();
 });
