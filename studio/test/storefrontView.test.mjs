@@ -4,31 +4,13 @@
  *--------------------------------------------------------------------------------------------*/
 
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
-import { JSDOM } from 'jsdom';
 import { materialize } from '../out/forms.js';
 import { storefront } from '../out/starters.js';
 import { issueMember } from '../runtime/access.mjs';
 import { endpoint } from './http.mjs';
-
-/** Use the emitted runtime with real requests routed in memory, including the login and logout flow. */
-function openStore(t, api) {
-	const { window } = new JSDOM('<div id="root"></div>', { runScripts: 'outside-only', url: 'https://offline.invalid/' });
-	t.after(() => window.close());
-	window.scrollTo = () => {};
-	window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
-	window.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
-	window.HTMLDialogElement.prototype.close = function () { this.open = false; };
-	window.fetch = async (path, { method = 'GET', headers, body }) => {
-		const token = headers.get('authorization')?.replace(/^Bearer /, '');
-		const status = method === 'POST' && path.endsWith('/orders') ? 201 : 200;
-		return Response.json(await api(path, status, token, method, body && JSON.parse(body)), { status });
-	};
-	window.eval(readFileSync(new URL('../webview-dist/app.js', import.meta.url), 'utf8'));
-	return window.document;
-}
+import { openApp } from './emittedApp.mjs';
 
 /** Give each test an independent catalog and member, so another client can change the same favorites. */
 async function createStore(database) {
@@ -50,7 +32,7 @@ async function createStore(database) {
 
 /** Exercise the same guest-to-member transition before interacting with a product. */
 async function signIn(t, api, buyer) {
-	const document = openStore(t, api);
+	const document = openApp(t, api);
 	const find = selector => document.querySelector(selector);
 	const button = text => [...document.querySelectorAll('button')].find(node => node.textContent === text);
 	const third = '[data-record-id="1"]';

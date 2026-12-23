@@ -6,44 +6,63 @@
 import { createContext, useContext, type ComponentProps, type CSSProperties, type ReactNode } from 'react';
 import { visitPage, type Application, type Table } from '../../src/application';
 import type { PageSchema } from '../../src/pageModel';
-import { priceCents, type RecordTask } from './applicationRecords';
+import { editableRecord, priceCents, type RecordTask } from './applicationRecords';
 import { Button } from './components/web-designer/material/button/button';
 import { Container } from './components/web-designer/material/container/container';
 import { Text } from './components/web-designer/material/text/text';
 import { money, ProductAction, Shop } from './Shop';
 import { ActionButton } from './studio/controls';
-import { caption, fieldFor, pageFor, tableFor, valueOf, type Choices, type Row } from './studio/RecordFields';
+import { caption, captionFields, fieldFor, pageFor, tableFor, valueOf, type Choices, type Row } from './studio/RecordFields';
 
-/** Collect only the tables on the current page, once each, including displayed foreign keys. */
-export function collectionTables(app: Application, page: PageSchema): Set<string> {
-	const ids = new Set<string>();
-	visitPage(page.components[0], (node, card) => {
-		// Cards own their field selection, including fields nested inside layout containers.
-		const field = node.props?.['data-field'];
-		if (card && typeof field === 'string') {
-			const table = tableFor(app, card.props!['data-collection'] as string);
-			const { reference } = fieldFor(table, field);
-			if (reference) { ids.add(reference); }
+/** Merge the fields used by cards on this page. Metrics never request rows.
+ * A reference only adds its caption fields, without following references recursively. */
+export function collectionQueries(app: Application, page: PageSchema) {
+	const rows = new Map<string, Set<string>>();
+	const counts = new Set<string>();
+	function columns(id: string) {
+		if (!rows.has(id)) { rows.set(id, new Set(['id'])); }
+		return rows.get(id)!;
+	}
+	function include(table: Table, id: string) {
+		columns(table.id).add(id);
+		const { reference } = fieldFor(table, id);
+		if (reference) {
+			for (const key of captionFields(app, tableFor(app, reference))) { columns(reference).add(key); }
 		}
-		const id = node.props?.['data-collection'];
-		if (typeof id === 'string') {
-			ids.add(id);
-			if (node.props?.['data-view'] === 'board') {
-				const table = tableFor(app, id);
-				const visible = new Set([...pageFor(app, table).columns, node.props?.['data-group']]);
-				for (const field of table.fields) {
-					if (field.reference && visible.has(field.id)) { ids.add(field.reference); }
-				}
-			}
+	}
+	visitPage(page.components[0], (node, card) => {
+		const props = node.props;
+		if (card) {
+			const table = tableFor(app, card.props!['data-collection'] as string);
+			const field = props?.['data-field'];
+			if (typeof field === 'string') { include(table, field); }
+			if (props?.['data-edit'] && table.workflow) { columns(table.id).add(table.workflow.fieldId); }
+		}
+		const id = props?.['data-collection'];
+		if (typeof id !== 'string') { return; }
+		const view = props!['data-view'];
+		if (view === 'metric') { counts.add(id); return; }
+		const fields = columns(id);
+		const table = tableFor(app, id);
+		if (view === 'board') {
+			for (const key of captionFields(app, table)) { fields.add(key); }
+			for (const key of pageFor(app, table).columns) { include(table, key); }
+			include(table, props!['data-group'] as string);
+		}
+		if (view === 'shop') {
+			for (const key of Object.values(table.catalog!)) { fields.add(key); }
+			if (table.activeFieldId) { fields.add(table.activeFieldId); }
 		}
 	});
-	return ids;
+	return { rows, counts };
 }
 
 interface CollectionSource {
 	app: Application;
 	data?: Choices;
+	totals?: Record<string, number>;
 	error?: string;
+	allowed: (table: Table, action: 'create' | 'update') => boolean;
 	open: (task: RecordTask) => void;
 	refresh: () => void;
 }
@@ -94,28 +113,42 @@ function CardText(props: ComponentProps<typeof Text> & { 'data-field'?: string; 
 	</Text>;
 }
 
-/** A detail action is local to this instance. Ordinary page links keep their delegated navigation. */
-function CardButton(props: ComponentProps<typeof Button> & { 'data-detail'?: boolean; 'data-shop-action'?: 'cart' | 'favorite' }) {
+/** A create button can stand alone. Edit and detail always use this copy's record, never the first row. */
+function CardButton(props: ComponentProps<typeof Button> & {
+	'data-detail'?: boolean; 'data-shop-action'?: 'cart' | 'favorite'; 'data-create'?: string; 'data-edit'?: boolean;
+}) {
+	const source = useContext(CollectionContext)!;
 	const card = useContext(CardContext);
+	const create = props['data-create'];
+	if (create) {
+		const table = tableFor(source.app, create);
+		if (!source.allowed(table, 'create')) { return null; }
+		return <Button {...props} type="button" aria-haspopup="dialog" onClick={() => source.open({ action: 'create', table })} />;
+	}
+	if (props['data-edit']) {
+		const { table, row, open } = card!;
+		if (!source.allowed(table, 'update') || !editableRecord(table, row)) { return null; }
+		return <Button {...props} type="button" aria-haspopup="dialog" onClick={() => open({ action: 'update', table, id: row.id })} />;
+	}
 	const action = props['data-shop-action'];
 	if (action) { return <ProductAction {...props} table={card!.table} row={card!.row} action={action} />; }
 	if (!props['data-detail']) { return <Button {...props} />; }
-	return <Button {...props} type="button" onClick={() => openCardDetail(card!)} />;
+	return <Button {...props} type="button" aria-haspopup="dialog" onClick={() => openCardDetail(card!)} />;
 }
 
 /** Keep record titles, dates, status labels and relation captions identical to the business list. */
 function Collection(props: Binding) {
-	const { app, data, error, open, refresh } = useContext(CollectionContext)!;
+	const { app, data, totals, error, open, refresh } = useContext(CollectionContext)!;
 	const table = tableFor(app, props['data-collection']);
 	const view = props['data-view'];
 	if (error) {
 		return <div role="alert" className="issue">{error} <ActionButton icon="refresh" onClick={refresh}>重新加载</ActionButton></div>;
 	}
 	if (!data) { return <p className="muted">正在加载{table.name}…</p>; }
-	const rows = data[table.id];
 	if (view === 'metric') {
-		return <div className="site-metric"><span>{table.name}</span><strong>{rows.length}</strong></div>;
+		return <div className="site-metric"><span>{table.name}</span><strong>{totals![table.id]}</strong></div>;
 	}
+	const rows = data[table.id];
 	if (view === 'cards' || view === 'shop') {
 		const style = { '--card-columns': props['data-columns'] } as CSSProperties;
 		// The shop controls visibility and checkout. Its item tree is identical to every other card.

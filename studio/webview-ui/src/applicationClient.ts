@@ -52,7 +52,13 @@ export async function openSession(token: string, lifetime: AbortSignal, expired:
 		request<Application>('/api/schema'), request<Record<string, PageSchema>>('/forms.json')
 	]);
 	const records: Records = {
-		list: (table, query, signal) => request<Row[]>(pathFor(table) + (query ? '?' + query : ''), { signal }),
+		list(table, query, signal, fields) {
+			const params = new URLSearchParams(query);
+			if (fields) { params.set('$select', fields.join(',')); }
+			return request<Row[]>(pathFor(table) + (params.size ? '?' + params : ''), { signal });
+		},
+		count: async (table, signal) => (await request<{ count: number }>(pathFor(table) + '/count', { signal })).count,
+		exportRows: (table, query, signal) => request<Row[]>(pathFor(table) + '/export' + (query ? '?' + query : ''), { signal }),
 		detail: (table, id, signal) => request<Row>(pathFor(table) + '/' + id, { signal }),
 		history: (table, id, signal) => request<HistoryEntry[]>(pathFor(table) + '/' + id + '/history', { signal }),
 		transition: (table, id, transitionId) => request<Row>(pathFor(table) + '/' + id + '/transitions/' + transitionId, { method: 'POST' }),

@@ -49,7 +49,9 @@ export function priceCents(price: Value) {
 
 /** The list, relationship picker and dialog share a single data source for a complete session. */
 export interface Records {
-	list(table: Table, query: string, signal: AbortSignal): Promise<Row[]>;
+	list(table: Table, query: string, signal: AbortSignal, fields?: readonly string[]): Promise<Row[]>;
+	count(table: Table, signal: AbortSignal): Promise<number>;
+	exportRows(table: Table, query: string, signal: AbortSignal): Promise<Row[]>;
 	detail(table: Table, id: number, signal: AbortSignal): Promise<Row>;
 	history(table: Table, id: number, signal: AbortSignal): Promise<HistoryEntry[]>;
 	transition(table: Table, id: number, transitionId: string): Promise<Row>;
@@ -128,10 +130,16 @@ export function previewRecords(app: Application): Records & { initialRows: Choic
 	}
 	return {
 		initialRows: Object.fromEntries(tables),
-		async list(table, query) {
+		async list(table, query, _signal, fields) {
 			const filters = new URLSearchParams(query);
-			return tables.get(table.id)!.filter(row => matches(row, filters));
+			const rows = tables.get(table.id)!.filter(row => matches(row, filters));
+			if (!fields) { return rows; }
+			return rows.map(row => ({
+				id: row.id, createdAt: row.createdAt, ...Object.fromEntries(fields.map(id => [id, row[id]]))
+			}));
 		},
+		async count(table) { return tables.get(table.id)!.length; },
+		exportRows(table, query, signal) { return this.list(table, query, signal); },
 		async detail(table, id) {
 			return tables.get(table.id)!.find(row => row.id === id)!;
 		},

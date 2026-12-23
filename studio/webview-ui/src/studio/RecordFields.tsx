@@ -4,7 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import type { ComponentProps } from 'react';
-import { renderDisplay, type Application, type Field, type Table } from '../../../src/application';
+import { displayFields, renderDisplay, type Application, type Field, type Table } from '../../../src/application';
 import { TextInput } from '../components/web-designer/material/text-input/text-input';
 
 export { fieldFor } from '../../../src/recordFields';
@@ -57,6 +57,13 @@ export function sampleRows(table: Table, repeat: boolean): Row[] {
 	});
 }
 
+/** Include all candidate text fields because empty captions fall through to the next text field. */
+export function captionFields(app: Application, table: Table): string[] {
+	const { display } = pageFor(app, table);
+	return ['id', ...(display ? displayFields(display).filter(id => id !== 'id') :
+		table.fields.filter(field => field.type === 'text').map(field => field.id))];
+}
+
 /** The same expression identifies a row in the list, foreign-key picker and linked records. */
 export function caption(app: Application, table: Table, row: Row) {
 	const { display } = pageFor(app, table);
@@ -89,6 +96,7 @@ interface InputSpec {
 	field: Field;
 	choices: Choices;
 	filter?: boolean;
+	editing?: boolean;
 	initial?: Value;
 	props?: ComponentProps<typeof TextInput> & { 'data-renderer-id'?: string; multiline?: boolean };
 }
@@ -99,8 +107,10 @@ function localDateTime(value: string) {
 	return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, -1);
 }
 
-export function FieldInput({ app, table, field, choices, initial, filter, props }: InputSpec) {
-	const required = field.required && !filter;
+export function FieldInput({ app, table, field, choices, initial, filter, editing, props }: InputSpec) {
+	// A stored mandatory reference is null only when the parent is out of scope.
+	const masked = editing && field.reference && field.required && initial === null;
+	const required = field.required && !filter && !masked;
 	const label = field.id === table.activeFieldId ? '状态' : field.label;
 	const name = field.id;
 	const value = String(initial ?? '');
@@ -110,7 +120,7 @@ export function FieldInput({ app, table, field, choices, initial, filter, props 
 		const related = field.reference && tableFor(app, field.reference);
 		const active = field.id === table.activeFieldId;
 		return <select {...common} defaultValue={value}>
-			<option value="">{filter ? '全部' : '请选择'}{label}</option>
+			<option value="">{masked ? '保留原关联' : filter ? '全部' : '请选择'}{label}</option>
 			{related ? choices[related.id].map(row => {
 				const disabled = related.activeFieldId && !row[related.activeFieldId];
 				return <option key={row.id} value={row.id}>{caption(app, related, row)}{disabled && '（已停用）'}</option>;

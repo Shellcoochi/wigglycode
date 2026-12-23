@@ -32,7 +32,7 @@ buildSync({
 			import { FieldInput } from './webview-ui/src/studio/RecordFields';
 			import { ShoppingSession } from './webview-ui/src/Shop';
 			export { changeQuantity, reviewOrder } from './webview-ui/src/Shop';
-			export { collectionTables } from './webview-ui/src/Collections';
+			export { collectionQueries } from './webview-ui/src/Collections';
 			export { availableTransitions, previewRecords } from './webview-ui/src/applicationRecords';
 			export { openSession } from './webview-ui/src/applicationClient';
 			export const render = (app, pageId, mode, account) => {
@@ -42,7 +42,7 @@ buildSync({
 			};
 			export const blocks = (app, page, data, actions = [], guest = false) => renderToStaticMarkup(
 				<ShoppingSession records={{}} login={guest ? () => {} : undefined} allowed={(_, action) => actions.includes(action)}>
-					<CollectionContext.Provider value={{ app, data }}>
+					<CollectionContext.Provider value={{ app, data, totals: Object.fromEntries(Object.entries(data).map(([id, rows]) => [id, rows.length])) }}>
 						<SafeRenderer schema={page.components} components={collectionComponents} />
 					</CollectionContext.Provider>
 				</ShoppingSession>
@@ -52,7 +52,7 @@ buildSync({
 	},
 	platform: 'node', bundle: true, jsx: 'automatic', outfile, loader: { '.css': 'empty' }
 });
-const { render, blocks, fieldMarkup, previewRecords, availableTransitions, collectionTables,
+const { render, blocks, fieldMarkup, previewRecords, availableTransitions, collectionQueries,
 	openSession, changeQuantity, reviewOrder } = createRequire(import.meta.url)(outfile);
 
 test('门户不需要数据表，设计、预览和运行端的导航、图片与正文逐页一致', () => {
@@ -106,12 +106,13 @@ test('门户卡片与看板共享绑定表和关联表，统计指标不加载�
 	const [customers, followups] = app.tables;
 	const page = portalTemplate().pages[0];
 	const children = page.components[0].children = [collectionBlock('metric', followups)];
-	assert.deepEqual([...collectionTables(app, page)], ['followups']);
+	assert.equal(collectionQueries(app, page).rows.size, 0);
+	assert.deepEqual([...collectionQueries(app, page).counts], ['followups']);
 	children.push(
 		{ ...collectionBlock('board', followups, 'customerId'), id: 'board' },
 		{ ...collectionBlock('cards', followups), id: 'cards' }
 	);
-	assert.deepEqual([...collectionTables(app, page)], ['followups', 'customers']);
+	assert.deepEqual([...collectionQueries(app, page).rows.keys()], ['followups', 'customers']);
 	const store = previewRecords(app);
 	const data = { customers: await store.list(customers, ''), followups: await store.list(followups, '') };
 	const html = blocks(app, page, data);
@@ -131,7 +132,8 @@ test('同表两份卡片分别按自己的字段加载关联，重复单元保�
 	owners.id = 'owners';
 	page.components[0].children = [summary, owners];
 	// The admin list has a foreign key that neither card uses yet.
-	assert.deepEqual([...collectionTables(app, page)], ['followups']);
+	assert.deepEqual([...collectionQueries(app, page).rows.get('followups')], ['id', 'content', 'owner']);
+	assert.equal(collectionQueries(app, page).rows.size, 1);
 	app.pages[1].columns = ['owner'];
 	const relation = cardField(followups.fields.find(field => field.id === 'customerId'));
 	relation.props['data-detail'] = true;
@@ -140,7 +142,7 @@ test('同表两份卡片分别按自己的字段加载关联，重复单元保�
 	const link = siteBlock('button', page.meta.id);
 	summary.children.push(group('related', '关联客户', [heading, relation, link]));
 	summary.props['data-columns'] = 2;
-	assert.deepEqual([...collectionTables(app, page)], ['followups', 'customers']);
+	assert.deepEqual([...collectionQueries(app, page).rows.keys()], ['followups', 'customers']);
 	const design = validateApplication(app);
 	const store = previewRecords(design);
 	const data = { customers: await store.list(customers, ''), followups: await store.list(followups, '') };
@@ -189,7 +191,7 @@ test('重复预览的样例遵守唯一约束，保存任一行不会与其他�
 test('受保护的应用先登录，令牌仅进入请求头，读取和写入均受会话约束', async () => {
 	const app = customerApp();
 	const member = { name: '林清', organization: '客户部', role: '跟进专员' };
-	const grants = [{ pageId: tablePageId('customers'), actions: ['view'] }];
+	const grants = [{ pageId: tablePageId('customers'), actions: ['view', 'open'] }];
 	const lifetime = new AbortController();
 	const requests = [];
 	const send = async (path, options) => {
@@ -240,7 +242,8 @@ test('访客登录入口保留，门户不展示数据表导航，无门户时�
 	assert.doesNotMatch(home, /href="#\/table:|退出登录/);
 	assert.match(home, /data-collection="customers"/);
 	const list = render(customerApp(), '', undefined, client.account);
-	assert.match(list, /aria-label="业务页面"/);
+	assert.match(list, /当前角色没有可访问的页面/);
+	assert.match(render(client.app, tablePageId('customers'), undefined, client.account), /找不到该页面/);
 	assert.doesNotMatch(list, /新增客户/);
 });
 

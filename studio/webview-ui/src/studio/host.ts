@@ -4,6 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 
+import { downloadJson } from '../download';
 import { emptyApp, type Application } from '../../../src/application';
 import { exportDesign, materialize, parseDesignArchive } from '../../../src/forms';
 import type { DesktopBridge, HostMessage, Status, StudioMessage } from '../../../src/protocol';
@@ -72,11 +73,7 @@ function fileHost(): Host {
 	function download(app: Application) {
 		const { design, pages } = parseDesignArchive(archive);
 		const next = exportDesign(materialize(app, design.forms, design.app), pages);
-		const link = document.createElement('a');
-		link.download = app.name + '.wiggly.json';
-		link.href = URL.createObjectURL(new Blob([JSON.stringify(next, null, 2)], { type: 'application/json' }));
-		link.click();
-		setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+		downloadJson(app.name + '.wiggly.json', next);
 		archive = next;
 		announce();
 		status('ok', '已请求下载设计包，请在浏览器下载列表中确认。');

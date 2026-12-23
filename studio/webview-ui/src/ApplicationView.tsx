@@ -11,7 +11,8 @@ import { deviceAt, layoutTree, type Device } from '../../src/pageLayout';
 import type { PageSchema } from '../../src/pageModel';
 import type { Account } from './applicationClient';
 import { availableTransitions, editableRecord, previewRecords, useQuery, type HistoryEntry, type Records, type RecordTask as Task } from './applicationRecords';
-import { CollectionContext, collectionComponents, collectionTables } from './Collections';
+import { CollectionContext, collectionComponents, collectionQueries } from './Collections';
+import { downloadJson } from './download';
 import { Button } from './components/ui/button';
 import { Input } from './components/ui/input';
 import { Toaster } from './components/ui/sonner';
@@ -20,7 +21,7 @@ import { TextInput } from './components/web-designer/material/text-input/text-in
 import { getBindingContext, SafeRenderer } from './components/web-designer/renderer';
 import { ProductAction, ShoppingSession } from './Shop';
 import { ActionButton, Icon } from './studio/controls';
-import { caption, dateFormat, fieldFor, FieldInput, pageFor, tableFor, valueOf, type Choices, type Value } from './studio/RecordFields';
+import { caption, captionFields, dateFormat, fieldFor, FieldInput, pageFor, tableFor, valueOf, type Choices, type Value } from './studio/RecordFields';
 
 type Design = { app: Application; forms: Record<string, PageSchema> };
 
@@ -59,14 +60,17 @@ function hasStorefront(app: Application, table: Table) {
 	});
 }
 
-function referencedTables(table: Table) {
-	return new Set(table.fields.flatMap(field => field.reference ? [field.reference] : []));
+function referencedTables(table: Table, fields?: string[]) {
+	return new Set(table.fields.flatMap(field => field.reference && (!fields || fields.includes(field.id)) ? [field.reference] : []));
 }
 
 async function choicesFor(records: Records, app: Application, signal: AbortSignal, keys: ReadonlySet<string>): Promise<Choices> {
-	return Object.fromEntries(await Promise.all([...keys].map(async id =>
-		[id, await records.list(tableFor(app, id), '', signal)] as const
-	)));
+	return Object.fromEntries(await Promise.all([...keys].map(async id => {
+		const table = tableFor(app, id);
+		const fields = new Set(captionFields(app, table));
+		if (table.activeFieldId) { fields.add(table.activeFieldId); }
+		return [id, await records.list(table, '', signal, [...fields])] as const;
+	})));
 }
 
 function Issue({ page, error }: { page: AppPage; error?: string }) {
@@ -93,29 +97,37 @@ interface LayoutProps extends Design {
 	table: Table;
 	choices: Choices;
 	initial?: Record<string, Value>;
+	editing: boolean;
 	submit: (record: Record<string, Value>) => void;
 	busy: boolean;
 }
 
 /** Only explicitly bound materials participate in the API request. Preserve the user's node layout and bindings. */
-function RecordForm({ app, forms, table, initial, choices, submit, busy }: LayoutProps) {
+function RecordForm({ app, forms, table, initial, choices, editing, submit, busy }: LayoutProps) {
 	const schema = forms[table.id];
 	const context = useMemo(() => getBindingContext(schema), [schema]);
 	const components = useMemo(() => ({
 		TextInput(props: ComponentProps<typeof TextInput> & { 'data-field'?: string }) {
 			const id = props['data-field'];
 			return id ? <FieldInput app={app} table={table} choices={choices} field={fieldFor(table, id)}
-				props={props} initial={initial?.[id]} /> : <TextInput {...props} />;
+				props={props} initial={initial?.[id]} editing={editing} /> : <TextInput {...props} />;
 		},
 		Button(props: ComponentProps<typeof FormButton> & { 'data-action'?: string }) {
 			return <FormButton {...props} type={props['data-action'] === 'submit' ? 'submit' : 'button'} />;
 		}
-	}), [app, table, choices, initial]);
+	}), [app, table, choices, initial, editing]);
 	function save(event: FormEvent<HTMLFormElement>) {
 		event.preventDefault();
 		const data = new FormData(event.currentTarget);
-		// The validated binding excludes both workflow and enablement fields.
-		submit(Object.fromEntries(pageFor(app, table).fields.map(id => [id, decode(fieldFor(table, id), data.get(id), initial?.[id])])));
+		// PATCH only changes the edited values. A masked reference reads as null and
+		// must retain its real key when the user edits another field.
+		const record: Record<string, Value> = {};
+		for (const id of pageFor(app, table).fields) {
+			if (!data.has(id)) { continue; }
+			const value = decode(fieldFor(table, id), data.get(id), initial?.[id]);
+			if (!editing || value !== initial?.[id]) { record[id] = value; }
+		}
+		submit(record);
 	}
 	return <form className="record-form" onSubmit={save}>
 		<fieldset disabled={busy}>
@@ -159,7 +171,7 @@ function RecordDialog({ app, forms, records, task, open, close, refresh, revisio
 	const { data, error } = useQuery(useCallback(async signal => {
 		const links = task.action === 'detail' ? app.tables.filter(child => can(account, child, 'view')).flatMap(child => child.fields
 			.filter(field => field.reference === table.id)
-			.map(async field => ({ child, field, rows: await records.list(child, field.id + '=' + task.id, signal) }))) : [];
+			.map(async field => ({ child, field, rows: await records.list(child, field.id + '=' + task.id, signal, captionFields(app, child)) }))) : [];
 		const [row, choices, related, history] = await Promise.all([
 			task.action === 'create' ? undefined : records.detail(table, task.id, signal),
 			choicesFor(records, app, signal, referencedTables(table)), Promise.all(links),
@@ -204,11 +216,11 @@ function RecordDialog({ app, forms, records, task, open, close, refresh, revisio
 		<div className="dialog-body">
 			{!data && !error && <p className="muted">正在加载…</p>}
 			{data && (action === 'create' || action === 'update') &&
-				<RecordForm app={app} forms={forms} table={table} choices={data.choices}
+				<RecordForm app={app} forms={forms} table={table} choices={data.choices} editing={action === 'update'}
 					initial={task.action === 'create' ? task.initial : row} busy={busy} submit={save} />}
 			{data && row && action === 'detail' && <fieldset disabled={busy}>
 				<div className="identity"><h3>{caption(app, table, row)}</h3>
-					{!selected && editableRecord(table, row) && can(account, table, 'update') &&
+					{!selected && page.fields.length > 0 && editableRecord(table, row) && can(account, table, 'update') &&
 						<ActionButton icon="edit" onClick={() => open({ action: 'update', table, id: row.id })}>编辑</ActionButton>}
 				</div>
 				{steps.length > 0 && <div className="flow-actions">
@@ -229,7 +241,7 @@ function RecordDialog({ app, forms, records, task, open, close, refresh, revisio
 				{data.history && <Timeline entries={data.history} />}
 				{data.related.map(({ child, field, rows }) => <section className="related" key={child.id + '.' + field.id}>
 					<header><h3>{child.name} <small>{rows.length}</small></h3>
-						{can(account, child, 'create') && <ActionButton icon="add" onClick={() => open({ action: 'create', table: child, initial: { [field.id]: row.id } })}>
+						{can(account, child, 'create') && pageFor(app, child).fields.includes(field.id) && <ActionButton icon="add" onClick={() => open({ action: 'create', table: child, initial: { [field.id]: row.id } })}>
 							新增{child.name}
 						</ActionButton>}
 					</header>
@@ -250,7 +262,7 @@ function RecordDialog({ app, forms, records, task, open, close, refresh, revisio
 	</dialog>;
 }
 
-/** Related dialogs and page-level refresh follow the same policy for cards and tables. */
+/** Refresh all blocks in a composition together. Only a standalone list can opt out of auto-refresh. */
 function useRecordDialogs({ app, forms, records, preview }: Design & DataView, table?: Table) {
 	const [revision, setRevision] = useState(0);
 	const [stack, setStack] = useState<Task[]>(() => preview?.form && table ? [{ table, action: 'create' }] : []);
@@ -261,25 +273,52 @@ function useRecordDialogs({ app, forms, records, preview }: Design & DataView, t
 		open={open} refresh={refresh} revision={revision} close={saved => {
 		setStack(items => items.slice(0, -1));
 		if (preview?.form && stack.length === 1) { preview.closeForm?.(); }
-		if (saved && pageFor(app, current.table).refresh) { refresh(); }
+		if (saved && (!table || pageFor(app, current.table).refresh)) { refresh(); }
 	}} /> : <Toaster position="top-center" />;
 	return { dialogs, open, refresh, revision };
+}
+
+/** Export the applied filters. A page change or a new search cancels a pending download. */
+function ExportRecords({ table, records, query }: { table: Table; records: Records; query: string }) {
+	const [busy, setBusy] = useState(false);
+	const pending = useRef<AbortController | undefined>(undefined);
+	useEffect(() => () => pending.current?.abort(), []);
+	async function save() {
+		const controller = new AbortController();
+		pending.current = controller;
+		setBusy(true);
+		try {
+			const rows = await records.exportRows(table, query, controller.signal);
+			if (!controller.signal.aborted) { downloadJson(table.name + '.json', rows); }
+		} catch (error) {
+			if (!controller.signal.aborted) { toast.error(error.message); }
+		} finally {
+			if (!controller.signal.aborted) { setBusy(false); }
+		}
+	}
+	return <ActionButton icon="cloud-download" variant="ghost" title="按当前筛选导出可读字段（JSON）" disabled={busy}
+		onClick={save}>{busy ? '导出中…' : '导出数据'}</ActionButton>;
 }
 
 function RecordList({ app, forms, records, preview, page }: Design & DataView & { page: AppPage }) {
 	const table = tableFor(app, page.tableId);
 	const account = useContext(AccountContext);
 	const create = can(account, table, 'create');
-	const update = can(account, table, 'update');
+	const update = page.fields.length > 0 && can(account, table, 'update');
 	const disable = can(account, table, 'disable');
 	const [query, setQuery] = useState('');
 	const { dialogs, open, refresh, revision } = useRecordDialogs({ app, forms, records, preview }, table);
 	const { data, error } = useQuery(useCallback(async signal => {
+		const fields = new Set(['id', ...page.columns]);
+		if (page.display) { captionFields(app, table).forEach(id => fields.add(id)); }
+		if (table.activeFieldId) { fields.add(table.activeFieldId); }
+		if (table.workflow) { fields.add(table.workflow.fieldId); }
 		const [rows, choices] = await Promise.all([
-			records.list(table, query, signal), choicesFor(records, app, signal, referencedTables(table))
+			records.list(table, query, signal, [...fields]),
+			choicesFor(records, app, signal, referencedTables(table, [...page.columns, ...page.filters]))
 		]);
 		return { rows, choices };
-	}, [app, table, records, query, revision]));
+	}, [app, table, page, records, query, revision]));
 	const columns = page.columns.map(id => fieldFor(table, id));
 
 	function search(event: FormEvent<HTMLFormElement>) {
@@ -304,6 +343,7 @@ function RecordList({ app, forms, records, preview, page }: Design & DataView & 
 				{data && page.filters.map(id => <FieldInput key={id} app={app} table={table} field={fieldFor(table, id)} filter choices={data.choices}
 					initial={new URLSearchParams(query).get(id)} />)}
 				<Button type="submit" variant="secondary">查询</Button>
+				{!preview && can(account, table, 'export') && <ExportRecords key={query} table={table} records={records} query={query} />}
 				{query && <Button type="reset" variant="ghost">清除筛选</Button>}
 				<ActionButton icon="refresh" title="刷新列表" variant="ghost" size="icon" onClick={refresh} />
 			</form>
@@ -351,6 +391,7 @@ type ViewProps = Design & (
 
 /** Bind only declared page buttons. Never interpret design text as a URL or a script. */
 function PortalPage({ page, selectPage, app, forms, records, samples, viewport }: Design & DataView & { page: PageSchema; samples?: Choices; viewport?: number } & Pick<Navigation, 'selectPage'>) {
+	const account = useContext(AccountContext);
 	// The editor supplies its logical viewport. A published site follows its own browser window.
 	const [device, setDevice] = useState<Device>('desktop');
 	useLayoutEffect(() => {
@@ -363,18 +404,28 @@ function PortalPage({ page, selectPage, app, forms, records, samples, viewport }
 	const active = viewport === undefined ? device : deviceAt(viewport);
 	const components = useMemo(() => layoutTree(page.components, active), [page, active]);
 	const bindings = useMemo(() => getBindingContext(page), [page]);
-	const tables = useMemo(() => collectionTables(app, page), [app, page]);
+	const tables = useMemo(() => collectionQueries(app, page), [app, page]);
 	const { dialogs, open, refresh, revision } = useRecordDialogs({ app, forms, records });
-	const { data, error } = useQuery(useCallback(signal => choicesFor(records, app, signal, tables), [app, records, tables, revision]), samples);
+	const snapshot = useMemo(() => samples && ({
+		rows: samples, totals: Object.fromEntries([...tables.counts].map(id => [id, samples[id].length]))
+	}), [samples, tables]);
+	const { data, error } = useQuery(useCallback(async signal => {
+		const [rows, totals] = await Promise.all([
+			Promise.all([...tables.rows].map(async ([id, fields]) =>
+				[id, await records.list(tableFor(app, id), '', signal, [...fields])] as const)),
+			Promise.all([...tables.counts].map(async id => [id, await records.count(tableFor(app, id), signal)] as const))
+		]);
+		return { rows: Object.fromEntries(rows), totals: Object.fromEntries(totals) };
+	}, [app, records, tables, revision]), snapshot);
 	return <main className="site-content" onClick={event => {
 		// Canvas clicks come from another Window, so a parent-realm instanceof check would fail.
 		const target = (event.target as Element).closest<HTMLButtonElement>('button[data-page]');
 		if (target?.dataset.page && !event.defaultPrevented) { selectPage(target.dataset.page); }
 	}}>
-		<CollectionContext.Provider value={{ app, open, data, error, refresh }}>
+		<CollectionContext.Provider value={{ app, open, data: data?.rows, totals: data?.totals, error, refresh, allowed: (target, action) => can(account, target, action) && (action !== 'update' || pageFor(app, target).fields.length > 0) }}>
 			<SafeRenderer schema={components} components={collectionComponents} {...bindings} />
 		</CollectionContext.Provider>
-		{tables.size > 0 && dialogs}
+		{dialogs}
 	</main>;
 }
 
@@ -383,7 +434,7 @@ function PortalPage({ page, selectPage, app, forms, records, samples, viewport }
  * The canvas cannot supply a live record transport, even for a linked business page.
  */
 export function ApplicationView({ app, forms, preview, navigation, records: supplied, account, login, logout }: ViewProps) {
-	const { pageId, selectPage } = preview ?? navigation;
+	const { pageId, selectPage: navigate } = preview ?? navigation;
 	const mode = preview?.mode;
 	const { records, samples } = useMemo(() => {
 		if (supplied) { return { records: supplied }; }
@@ -391,21 +442,21 @@ export function ApplicationView({ app, forms, preview, navigation, records: supp
 		return { records, samples: mode === 'design' ? records.initialRows : undefined };
 	}, [app, mode, supplied]);
 	const site = app.site;
-	// Guest cards still need the table schema and column bindings, without adding management links.
+	// Record bindings also serve embedded cards. Only an explicit route grant opens management.
 	const guest = account && 'guest' in account;
-	const tableLinks = !account || !site?.pages.length ? app.pages : app.pages.filter(item => {
-		if (guest) { return false; }
-		const actions = account.grants.find(grant => grant.pageId === tablePageId(item.tableId))?.actions;
-		return actions && (!actions.includes('order') || actions.some(action => action !== 'view' && action !== 'order'));
-	});
+	const tableLinks = app.pages.filter(item => can(account, tableFor(app, item.tableId), 'open'));
 	const links = [
-		...(site?.pages ?? []).map(item => ({ id: item.meta.id, title: item.meta.name })),
-		...tableLinks.map(item => ({ id: tablePageId(item.tableId), title: item.title }))
+		...(site?.pages ?? []).map(({ meta }) => ({ id: meta.id, title: meta.name, path: meta.path ?? meta.id, hidden: meta.hideNavigation })),
+		...tableLinks.map(item => ({ id: tablePageId(item.tableId), title: item.title, path: item.path ?? tablePageId(item.tableId), hidden: false }))
 	];
 	const home = links[0]?.id;
-	const current = pageId || home;
+	const current = !pageId ? home : preview ? pageId : links.find(link => link.path === pageId)?.id;
 	const content = site?.pages.find(item => item.meta.id === current);
-	const page = app.pages.find(item => tablePageId(item.tableId) === current);
+	const page = tableLinks.find(item => tablePageId(item.tableId) === current);
+	function selectPage(id: string) {
+		const link = links.find(item => item.id === id);
+		if (link) { navigate(preview ? link.id : link.path); }
+	}
 	const frame = useRef<HTMLDivElement>(null);
 	useLayoutEffect(() => {
 		frame.current!.ownerDocument.defaultView!.scrollTo(0, 0);
@@ -420,7 +471,7 @@ export function ApplicationView({ app, forms, preview, navigation, records: supp
 		</>}
 	</div>;
 	if (!home) {
-		return <div className="entry" ref={frame}><section><h2>还没有页面</h2>{controls}</section></div>;
+		return <div className="entry" ref={frame}><section><h2>{account ? '当前角色没有可访问的页面' : '还没有页面'}</h2>{controls}</section></div>;
 	}
 	const body = <AccountContext.Provider value={account}>
 		<ShoppingSession designing={mode === 'design'} key={mode} records={records} login={guest ? login : undefined}
@@ -444,7 +495,7 @@ export function ApplicationView({ app, forms, preview, navigation, records: supp
 						{site.header?.brand || app.name}
 					</button>
 					<nav aria-label="网站导航">
-						{links.map(link => <a key={link.id} href={'#/' + link.id} aria-current={link.id === current ? 'page' : undefined}
+						{links.filter(link => !link.hidden).map(link => <a key={link.id} href={'#/' + link.path} aria-current={link.id === current ? 'page' : undefined}
 							onClick={event => {
 								if (!preview && (event.metaKey || event.ctrlKey || event.shiftKey)) { return; }
 								event.preventDefault();
@@ -463,7 +514,7 @@ export function ApplicationView({ app, forms, preview, navigation, records: supp
 	return <div className="workspace" ref={frame}>
 		<aside>
 			<div className="brand"><span><Icon name="layers" /></span>{app.name}</div>
-			<nav aria-label="业务页面">{app.pages.map(item =>
+			<nav aria-label="业务页面">{tableLinks.map(item =>
 				<button key={item.tableId} aria-current={item === page ? 'page' : undefined} onClick={() => selectPage(tablePageId(item.tableId))}>
 					<Icon name={tableFor(app, item.tableId).fields.some(field => field.reference) ? 'note' : 'table'} />
 					{item.title}

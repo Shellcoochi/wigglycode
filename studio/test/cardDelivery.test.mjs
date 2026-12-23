@@ -36,7 +36,9 @@ function layoutArticles(app) {
 	const authors = collectionBlock('cards', articles, undefined, ['author']);
 	authors.id = 'authors';
 	authors.props['data-columns'] = 2;
-	home.components[0].children.push(authors);
+	home.meta.path = 'journal/home';
+	internal.meta.path = 'staff/help';
+	home.components[0].children.push(authors, collectionBlock('metric', articles));
 	app.site.pages = [home, internal];
 }
 
@@ -89,9 +91,19 @@ test('卡片经保存、重开、跨工程导入和生成后保留独立排版�
 			title: '游记' + number, category: '栏目' + number, author: '作者' + number, body: '正文' + number
 		});
 	}
-	const document = loadGuestPage(t, files, api);
+	const paths = [];
+	const document = loadGuestPage(t, files, (path, status) => {
+		paths.push(path);
+		return api(path, status);
+	});
 	await t.waitFor(() => assert.equal(document.querySelectorAll('.site-card-item').length, 6, document.body.textContent));
 	assert.doesNotMatch(document.querySelector('nav').textContent, /编辑指南/);
+	assert.equal(document.querySelector('nav a').hash, '#/journal/home');
+	assert.equal(document.querySelector('.site-metric strong').textContent, '3');
+	assert.equal(paths.filter(path => path === '/api/articles/count').length, 1);
+	const lists = paths.filter(path => path.startsWith('/api/articles?'));
+	assert.equal(lists.length, 1);
+	assert.equal(new URL(lists[0], document.URL).searchParams.get('$select'), 'id,category,title,author');
 	const [headline, author] = document.querySelectorAll('[data-record-id="2"]');
 	assert.equal(headline.querySelector('[data-renderer-id="story"] [data-field="title"]').textContent, '游记2');
 	assert.equal(headline.querySelector('[data-page], [data-field="author"]'), null);
