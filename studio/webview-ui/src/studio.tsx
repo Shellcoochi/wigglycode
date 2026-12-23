@@ -25,7 +25,7 @@ import { PageWorkspace, type Layouts } from './studio/PageWorkspace';
 import { AccessPanel } from './studio/AccessPanel';
 import { Workflows } from './studio/Workflow';
 import { Model } from './studio/Model';
-import { ActionButton, Dialog, Icon, type Action, type Editor, type Status } from './studio/controls';
+import { ActionButton, Dialog, Icon, StudioMark, type Action, type Editor, type Status } from './studio/controls';
 import './styles.css';
 import './studio/studio.css';
 import './studio/ai.css';
@@ -341,10 +341,7 @@ function Studio() {
 	return <div className="studio workbench">
 		{!template && !host.home && <header className="top" inert={busy}>
 			<button className="project" onClick={() => rename(app.name)} title="修改应用名称">
-				<svg viewBox="0 0 32 32" width="28" height="28" aria-hidden="true">
-					<defs><linearGradient id="brand"><stop stopColor="#29bffc"/><stop offset="1" stopColor="#9762ff"/></linearGradient></defs>
-					<path fill="none" stroke="url(#brand)" strokeWidth="3.6" strokeLinecap="round" strokeLinejoin="round" d="M3 11l5 11L19 7m-5 13 2 4L29 7M8 16l5-8"/>
-				</svg>
+				<StudioMark />
 				<strong>{app.name}</strong>{dirty && <span className="unsaved" title="有未保存的修改" />}
 			</button>
 			{!isPreview ? <nav>{(Object.keys(tabs) as (keyof typeof tabs)[]).map(index =>

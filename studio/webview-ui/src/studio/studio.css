@@ -26,6 +26,7 @@
 .material-icon.close { mask-image: url("lucide-static/icons/x.svg"); }
 .material-icon.add { mask-image: url("lucide-static/icons/plus.svg"); }
 .material-icon.new-file { mask-image: url("lucide-static/icons/file-plus.svg"); }
+.material-icon.person { mask-image: url("lucide-static/icons/user-round.svg"); }
 .material-icon.table { mask-image: url("lucide-static/icons/table.svg"); }
 .material-icon.key { mask-image: url("lucide-static/icons/key.svg"); }
 .material-icon.link { mask-image: url("lucide-static/icons/link.svg"); }
@@ -113,7 +114,6 @@
 .studio .starts button:hover { border-color: var(--link); background: var(--tint); }
 .studio .starts .material-icon { width: 26px; height: 26px; color: var(--link); margin-block: 4px 14px; }
 .studio .starts p { margin-top: 6px; font-size: 12px; }
-.studio .start-actions { justify-content: center; padding-bottom: 20px; }
 
 .studio .model-layout { display: grid; grid-template-columns: minmax(0, 1fr) clamp(264px, 28vw, 340px); height: 100%; }
 .studio .diagram { display: flex; flex-direction: column; }

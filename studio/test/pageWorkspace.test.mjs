@@ -321,6 +321,8 @@ test('桌面首页可直接创建自由页面或从表开始，两个入口都�
 		}
 	}, bundle, stylesheet, 'file:///studio.html?view=home');
 	await window.renderStudio();
+	assert.equal(find('.start-examples').open, false);
+	assert.equal(find('.start-actions').querySelectorAll('button').length, 3);
 	await click('新建空白应用');
 	assert.equal(created.site.pages[0].components[0].children.length, 0);
 	assert.equal(created.tables.length, 0);

@@ -4,7 +4,6 @@
  *--------------------------------------------------------------------------------------------*/
 
 .access-panel .shield { mask-image: url("lucide-static/icons/shield.svg"); }
-.access-panel .person { mask-image: url("lucide-static/icons/user-round.svg"); }
 .access-panel .organization { mask-image: url("lucide-static/icons/network.svg"); }
 .access-panel .lock { mask-image: url("lucide-static/icons/lock.svg"); }
 .access-panel .unlock { mask-image: url("lucide-static/icons/lock-open.svg"); }

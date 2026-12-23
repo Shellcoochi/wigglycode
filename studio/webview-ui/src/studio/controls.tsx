@@ -25,6 +25,14 @@ export interface Selection {
 	select: (tableId: string) => void;
 }
 
+/** The start page and the open project's title use the same application mark. */
+export function StudioMark() {
+	return <svg viewBox="0 0 32 32" width="28" height="28" aria-hidden="true">
+		<defs><linearGradient id="brand"><stop stopColor="#29bffc"/><stop offset="1" stopColor="#9762ff"/></linearGradient></defs>
+		<path fill="none" stroke="url(#brand)" strokeWidth="3.6" strokeLinecap="round" strokeLinejoin="round" d="M3 11l5 11L19 7m-5 13 2 4L29 7M8 16l5-8"/>
+	</svg>;
+}
+
 export function Icon({ name }: { name: string }) {
 	return <span className={'material-icon ' + name} aria-hidden="true" />;
 }

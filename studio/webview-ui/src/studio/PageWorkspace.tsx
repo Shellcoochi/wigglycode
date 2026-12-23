@@ -23,7 +23,7 @@ import { CardFields, initialCards } from './DataCards';
 import { PageLayers } from './PageLayers';
 import { PagePalette, pageEditing, type PageEditing } from './PagePalette';
 import { PageDrag } from './pageMove';
-import { ActionButton, Dialog, Icon, type Editor } from './controls';
+import { ActionButton, Dialog, Icon, StudioMark, type Editor } from './controls';
 import './workspace.css';
 
 export interface Layouts { version: number; forms?: Forms; error?: string }
@@ -337,33 +337,46 @@ export function PageWorkspace({ app, update, send, scopeRef, base, layouts, temp
 			{editing && <SelectionPath editing={editing} />}
 		</div> : <div className="work-start">
 			<div className="row start-brand">
-				<strong>WigglyCode</strong><small>可视化开发平台</small><div className="grow" />
+				{host.home && <><StudioMark /><strong>WigglyCode</strong><small>可视化开发平台</small></>}
+				<div className="grow" />
+				{host.desktop && !host.home && <ActionButton icon="sparkle" onClick={() => send('ai')}>用 AI 创建</ActionButton>}
 				{host.home && new URLSearchParams(location.search).get('back') === '1' && <ActionButton icon="close" variant="ghost" onClick={() => host.postMessage({ command: 'closeHome' })}>返回设计</ActionButton>}
 				{host.desktop && !host.home && <ActionButton icon="home" onClick={() => send('showHome')}>应用与模板</ActionButton>}
 				{host.home ? <ActionButton icon="folder-opened" onClick={() => host.postMessage({ command: 'openProject' })}>打开应用</ActionButton>
 					: <ActionButton icon="folder-opened" onClick={() => send('importDesign')}>导入设计包</ActionButton>}
 			</div>
-			<h1>开始搭建应用</h1>
-			<p>从空白页面自由排版，拖入表单控件生成数据表，或先定义数据模型。</p>
-			<div className="row start-actions">
-				<ActionButton icon="add" variant="default" onClick={() => host.home ? add(blankSitePage('首页')) : show('add')}>
-					{host.home ? '新建空白应用' : '添加页面'}
-				</ActionButton>
-				<ActionButton icon="form-builder" onClick={() => show('form')}>从表单开始</ActionButton>
-				<ActionButton icon="table" onClick={() => show('data')}>从数据表开始</ActionButton>
-				{host.desktop && !host.home && <ActionButton icon="sparkle" onClick={() => send('ai')}>用 AI 创建</ActionButton>}
+			<h1>从空白开始搭建</h1>
+			<p>先选一个起点。进入工作台后，页面、表单和数据都可以继续添加和调整。</p>
+			<div className="start-actions">
+				<button title={host.home ? '新建空白应用' : '添加页面'} onClick={() => host.home ? add(blankSitePage('首页')) : show('add')}>
+					<span className="start-illustration"><Icon name="browser" /></span>
+					<strong>{host.home ? '新建空白应用' : '添加页面'}<Icon name="chevron-right" /></strong>
+					<small>从空白画布开始，拖入标题、图片和按钮，自由安排页面布局。</small>
+				</button>
+				<button title="从表单开始" onClick={() => show('form')}>
+					<span className="start-illustration"><Icon name="form-builder" /></span>
+					<strong>从表单开始<Icon name="chevron-right" /></strong>
+					<small>选择输入控件，设置必填项，自动生成数据表和管理列表。</small>
+				</button>
+				<button title="从数据表开始" onClick={() => show('data')}>
+					<span className="start-illustration"><Icon name="table" /></span>
+					<strong>从数据表开始<Icon name="chevron-right" /></strong>
+					<small>先定义字段和表关系，再把数据接入表单、列表或看板。</small>
+				</button>
 			</div>
-			<h2 className="examples-heading">探索示例应用</h2>
-			<div className="start-options">
-				<button onClick={portal}><Icon name="globe" /><h2>门户网站</h2><small>首页、作品、关于</small></button>
-				<button onClick={() => openTemplate(customerApp())}><Icon name="table" /><h2>客户管理</h2><small>业务表单和关联数据</small></button>
-				<button onClick={() => openTemplate(dataHub())}><Icon name="refresh" /><h2>数据同步</h2><small>门店 CSV、线上 JSON 合并客户</small></button>
-				<button onClick={() => openTemplate(contentStudio())}><Icon name="note" /><h2>内容管理</h2><small>草稿、审核、定时发布与版本历史</small></button>
-				<button onClick={() => openTemplate(salesBoard())}><Icon name="dashboard" /><h2>销售看板</h2><small>指标、分组与订单，成员登录</small></button>
-				<button onClick={() => openTemplate(expenseApproval())}><Icon name="layers" /><h2>费用报销</h2><small>申请、审批、退回与重提</small></button>
-				<button onClick={() => openTemplate(venueBooking())}><Icon name="form-builder" /><h2>场地申请</h2><small>工号回填、主管审批与行政分配</small></button>
-				<button onClick={() => openTemplate(storefront())}><Icon name="package" /><h2>购物商城</h2><small>商品、购物车与会员订单</small></button>
-			</div>
+			<details className="start-examples">
+				<summary>探索示例应用</summary>
+				<div className="start-options">
+					<button onClick={portal}><Icon name="globe" /><h2>门户网站</h2><small>首页、作品、关于</small></button>
+					<button onClick={() => openTemplate(customerApp())}><Icon name="table" /><h2>客户管理</h2><small>业务表单和关联数据</small></button>
+					<button onClick={() => openTemplate(dataHub())}><Icon name="refresh" /><h2>数据同步</h2><small>门店 CSV、线上 JSON 合并客户</small></button>
+					<button onClick={() => openTemplate(contentStudio())}><Icon name="note" /><h2>内容管理</h2><small>草稿、审核、定时发布与版本历史</small></button>
+					<button onClick={() => openTemplate(salesBoard())}><Icon name="dashboard" /><h2>销售看板</h2><small>指标、分组与订单，成员登录</small></button>
+					<button onClick={() => openTemplate(expenseApproval())}><Icon name="layers" /><h2>费用报销</h2><small>申请、审批、退回与重提</small></button>
+					<button onClick={() => openTemplate(venueBooking())}><Icon name="form-builder" /><h2>场地申请</h2><small>工号回填、主管审批与行政分配</small></button>
+					<button onClick={() => openTemplate(storefront())}><Icon name="package" /><h2>购物商城</h2><small>商品、购物车与会员订单</small></button>
+				</div>
+			</details>
 		</div>}
 		{!expanded && current && <div className="page-inspector">
 			{editing && <SiteInspector device={device} key={editing.page.meta.id} editing={editing} openPalette={openPalette} />}

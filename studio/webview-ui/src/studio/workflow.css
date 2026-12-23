@@ -5,7 +5,6 @@
 
 .workflow-panel .git-branch { mask-image: url("lucide-static/icons/git-branch.svg"); }
 .workflow-panel .arrow-right { mask-image: url("lucide-static/icons/arrow-right.svg"); }
-.workflow-panel .person { mask-image: url("lucide-static/icons/user-round.svg"); }
 .workflow-panel .shield { mask-image: url("lucide-static/icons/shield.svg"); }
 .workflow-panel .circle-large { mask-image: url("lucide-static/icons/circle.svg"); }
 .workflow-panel .pass { mask-image: url("lucide-static/icons/circle-check.svg"); }
