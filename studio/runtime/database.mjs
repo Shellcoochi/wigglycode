@@ -38,6 +38,12 @@ function tableSql(table, fields) {
 
 // Design table IDs must start with a letter. These tables cannot be routed as business data.
 const membersSql = 'CREATE TABLE "_wiggly_members" (id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE, organizationId TEXT NOT NULL, roleId TEXT NOT NULL, tokenHash TEXT NOT NULL UNIQUE) STRICT';
+// Ownership is a creation-time fact. Revoking or moving a member does not reassign old records,
+// and an upgrade cannot invent an owner for data created before access control was enabled.
+const ownershipSql = `CREATE TABLE "_wiggly_ownership" (
+	tableId TEXT NOT NULL, recordId INTEGER NOT NULL, memberId TEXT NOT NULL, organizationId TEXT NOT NULL,
+	PRIMARY KEY (tableId, recordId)
+) STRICT`;
 const historySql = `CREATE TABLE "_wiggly_history" (
 	id INTEGER PRIMARY KEY, tableId TEXT NOT NULL, recordId INTEGER NOT NULL,
 	createdAt TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
@@ -102,6 +108,7 @@ export function migrationPlan(database, application) {
 	}
 	const internal = [
 		{ name: '_wiggly_members', sql: membersSql, enabled: application.access },
+		{ name: '_wiggly_ownership', sql: ownershipSql, enabled: application.access },
 		{ name: '_wiggly_history', sql: historySql, enabled: hasWorkflow },
 		{ name: '_wiggly_orders', sql: ordersSql, enabled: hasCatalog },
 		{ name: '_wiggly_favorites', sql: favoritesSql, enabled: hasCatalog }
@@ -184,15 +191,60 @@ function fromRow(table, row) {
 		throw new RequestError(404, table.name + '记录不存在');
 	}
 	for (const field of table.fields) {
-		if (field.type === 'boolean' && row[field.id] !== null) {
+		if (field.type === 'boolean' && Object.hasOwn(row, field.id) && row[field.id] !== null) {
 			row[field.id] = row[field.id] === 1;
 		}
 	}
 	return row;
 }
 
-export function detail(database, table, id) {
-	return fromRow(table, database.prepare('SELECT * FROM ' + identifier(table.id) + ' WHERE id = ?').get(id));
+/** A scoped record may refer to a table whose own grant is more restrictive. */
+function tableGrant(session, tableId) {
+	if (!session?.required) { return; }
+	const grant = session.grants.find(item => item.pageId === 'table:' + tableId && item.actions.includes('view'));
+	if (!grant) { throw new RequestError(403, '当前角色没有数据查看权限'); }
+	return grant;
+}
+
+/**
+ * The caller supplies a qualified SQL expression for the record ID. All policy values come from
+ * the authenticated session, never from a query parameter, form field or client-supplied header.
+ */
+function ownership(session, tableId, recordId, values) {
+	const scope = tableGrant(session, tableId)?.scope;
+	if (scope === undefined || scope === 'all') { return; }
+	if (!session.member) { throw new RequestError(403, '当前数据范围需要登录成员'); }
+	values.push(tableId);
+	let condition;
+	switch (scope) {
+		case 'own':
+			condition = 'owner.memberId = ?';
+			values.push(session.memberId);
+			break;
+		case 'organization':
+			condition = 'owner.organizationId = ?';
+			values.push(session.organizationId);
+			break;
+		case 'subtree':
+			condition = 'owner.organizationId IN (SELECT value FROM json_each(?))';
+			values.push(JSON.stringify(session.allowedOrganizations));
+			break;
+		default: throw new RequestError(403, '未知的数据范围');
+	}
+	return `EXISTS (SELECT 1 FROM _wiggly_ownership owner WHERE owner.tableId = ? AND owner.recordId = ${recordId} AND ${condition})`;
+}
+
+/** Look up an internal row under its own table's policy before evaluating any business rule. */
+function scopedRow(database, tableId, id, session) {
+	const values = [id];
+	const condition = ownership(session, tableId, 'r.id', values);
+	const sql = 'SELECT r.* FROM ' + identifier(tableId) + ' r WHERE r.id = ?' + (condition ? ' AND ' + condition : '');
+	return database.prepare(sql).get(...values);
+}
+
+/** Read the complete candidate for server-side validation only. Never return it to the caller. */
+function previousRow(database, table, id, session) {
+	return Object.freeze(fromRow(table, scopedRow(database, table.id, id, session)));
 }
 
 function sqlValue(value) {
@@ -230,36 +282,79 @@ function filterValue(field, text) {
 	return value;
 }
 
-export function list(database, table, search) {
-	const filters = [];
+const systemFields = [{ id: 'id', type: 'reference' }, { id: 'createdAt', type: 'datetime' }];
+
+/**
+ * First project readable columns and mask foreign keys pointing outside the target scope. All
+ * downstream predicates, including free text and aggregate filters, see exactly this relation.
+ * A caller may further narrow the response without losing the system identifiers.
+ */
+function queryRows(database, table, session, { search, fields, id, aggregate }) {
+	const grant = tableGrant(session, table.id);
+	const readable = [...systemFields, ...table.fields.filter(field => !grant?.readFields || grant.readFields.includes(field.id))];
+	const requireField = key => {
+		const field = readable.find(item => item.id === key);
+		if (field) { return field; }
+		if (table.fields.some(item => item.id === key)) { throw new RequestError(403, '当前角色不能读取此字段'); }
+		throw new RequestError(400, '未知的查询字段 · ' + key);
+	};
+	fields?.forEach(requireField);
 	const values = [];
-	const fields = [...table.fields, { id: 'id', type: 'reference' }, { id: 'createdAt', type: 'datetime' }];
-	for (const [key, text] of search) {
+	const columns = readable.map(field => {
+		const name = identifier(field.id);
+		const column = 'r.' + name;
+		const visible = field.reference && ownership(session, field.reference, column, values);
+		return visible ? 'CASE WHEN ' + visible + ' THEN ' + column + ' END AS ' + name : column;
+	});
+	const scope = ownership(session, table.id, 'r.id', values);
+	const source = 'SELECT ' + columns.join(', ') + ' FROM ' + identifier(table.id) + ' r' + (scope ? ' WHERE ' + scope : '');
+	const filters = [];
+	if (id !== undefined) {
+		filters.push('id = ?');
+		values.push(id);
+	}
+	for (const [key, text] of search ?? []) {
 		if (key === 'q') {
 			// instr treats percent and underscore as literal user text.
-			filters.push('(' + fields.map(field => 'instr(lower(' + identifier(field.id) + '), lower(?)) > 0').join(' OR ') + ')');
-			values.push(...fields.map(() => text));
+			filters.push('(' + readable.map(field => 'instr(lower(' + identifier(field.id) + '), lower(?)) > 0').join(' OR ') + ')');
+			values.push(...readable.map(() => text));
 			continue;
 		}
-		const field = fields.find(field => field.id === key);
-		if (!field) {
-			throw new RequestError(400, '未知的筛选字段 · ' + key);
-		}
+		const field = requireField(key);
 		filters.push(identifier(field.id) + ' = ?');
 		values.push(filterValue(field, text));
 	}
 	const where = filters.length ? ' WHERE ' + filters.join(' AND ') : '';
-	const query = database.prepare('SELECT * FROM ' + identifier(table.id) + where + ' ORDER BY id DESC');
+	const from = ' FROM (' + source + ')' + where;
+	if (aggregate) { return database.prepare('SELECT count(*) AS total' + from).get(...values).total; }
+	const projected = readable.filter(field => !fields || systemFields.includes(field) || fields.includes(field.id));
+	const query = database.prepare('SELECT ' + projected.map(field => identifier(field.id)).join(', ') + from + ' ORDER BY id DESC');
+	if (id !== undefined) { return fromRow(table, query.get(...values)); }
 	return query.all(...values).map(row => fromRow(table, row));
 }
 
+/** Lists and downloads share the same projection and query predicates. */
+export function list(database, table, search, session, fields) {
+	return queryRows(database, table, session, { search, fields });
+}
+
+/** Count on the server so a metric never needs a full set of records. */
+export function count(database, table, search, session) {
+	return queryRows(database, table, session, { search, aggregate: true });
+}
+
+/** A missing record and one outside the caller's scope have the same response. */
+export function detail(database, table, id, session, fields) {
+	return queryRows(database, table, session, { id, fields });
+}
+
 /** Keep the foreign key check independent of optional, designer-configured status rules. */
-function checkReferences(database, application, table, record, previous) {
+function checkReferences(database, application, table, record, previous, changes, session) {
 	for (const field of table.fields) {
-		if (field.type !== 'reference' || record[field.id] === null) {
+		if (field.type !== 'reference' || !Object.hasOwn(changes, field.id) || record[field.id] === null) {
 			continue;
 		}
-		const target = database.prepare('SELECT * FROM ' + identifier(field.reference) + ' WHERE id = ?').get(record[field.id]);
+		const target = scopedRow(database, field.reference, record[field.id], session);
 		if (!target) {
 			throw new RequestError(400, '关联记录不存在 · ' + field.label);
 		}
@@ -338,7 +433,18 @@ function productAmounts(catalog, record) {
 	return { priceCents, stock };
 }
 
-export function write(database, application, table, operation, id, changes, validate) {
+/** Store owner and record in one transaction. Return only the same projection a fresh detail read would allow. */
+export function write(database, application, table, operation, id, changes, validate, session) {
+	if (application.access) {
+		if (!session?.member) { throw new RequestError(403, '写入记录需要登录成员'); }
+		const grant = tableGrant(session, table.id);
+		for (const key of Object.keys(changes)) {
+			if (operation === 'disable' && key === table.activeFieldId) { continue; }
+			if (grant.readFields && !grant.readFields.includes(key) || grant.writeFields && !grant.writeFields.includes(key)) {
+				throw new RequestError(403, '当前角色不能写入此字段');
+			}
+		}
+	}
 	// Status changes must pass the dedicated permission and the custom "disable" validation hook.
 	if (application.access && operation !== 'disable' && table.activeFieldId && Object.hasOwn(changes, table.activeFieldId)) {
 		throw new RequestError(403, '请通过停用操作修改启用状态');
@@ -348,14 +454,14 @@ export function write(database, application, table, operation, id, changes, vali
 		throw new RequestError(403, '流程状态只能通过流转操作修改');
 	}
 	return transaction(database, () => {
-		const previous = operation === 'create' ? undefined : Object.freeze(detail(database, table, id));
+		const previous = operation === 'create' ? undefined : previousRow(database, table, id, session);
 		if (flow && previous && previous[flow.fieldId] !== flow.initial) {
 			throw new RequestError(409, '仅初始状态的记录可编辑或停用');
 		}
 		const input = flow && !previous ? { ...changes, [flow.fieldId]: flow.initial } : changes;
 		const record = candidate(table, previous, input);
 		if (table.catalog) { productAmounts(table.catalog, record); }
-		checkReferences(database, application, table, record, previous);
+		checkReferences(database, application, table, record, previous, changes, session);
 
 		// Custom validation receives the original text, allowing a domain-specific blank-value message.
 		validateChange(validate, { tableId: table.id, operation, record, previous });
@@ -369,11 +475,17 @@ export function write(database, application, table, operation, id, changes, vali
 		const values = table.fields.map(field => sqlValue(record[field.id]));
 		try {
 			if (operation === 'create') {
-				const sql = 'INSERT INTO ' + name + ' (' + fields.join(', ') + ') VALUES (' + fields.map(() => '?').join(', ') + ') RETURNING *';
-				return fromRow(table, database.prepare(sql).get(...values));
+				const sql = 'INSERT INTO ' + name + ' (' + fields.join(', ') + ') VALUES (' + fields.map(() => '?').join(', ') + ') RETURNING id';
+				const created = database.prepare(sql).get(...values);
+				if (application.access) {
+					database.prepare('INSERT INTO _wiggly_ownership (tableId, recordId, memberId, organizationId) VALUES (?, ?, ?, ?)')
+						.run(table.id, created.id, session.memberId, session.organizationId);
+				}
+				return detail(database, table, created.id, session);
 			}
-			const sql = 'UPDATE ' + name + ' SET ' + fields.map(column => column + ' = ?').join(', ') + ' WHERE id = ? RETURNING *';
-			return fromRow(table, database.prepare(sql).get(...values, id));
+			const sql = 'UPDATE ' + name + ' SET ' + fields.map(column => column + ' = ?').join(', ') + ' WHERE id = ?';
+			database.prepare(sql).run(...values, id);
+			return detail(database, table, id, session);
 		} catch (error) {
 			if (error.errcode === 2067) { // SQLITE_CONSTRAINT_UNIQUE
 				throw new RequestError(409, table.name + '的唯一字段值已存在');
@@ -386,7 +498,7 @@ export function write(database, application, table, operation, id, changes, vali
 /** Read the state under the write lock. A concurrent or repeated submission sees the completed transition. */
 export function transition(database, table, id, step, session, validate) {
 	return transaction(database, () => {
-		const previous = Object.freeze(detail(database, table, id));
+		const previous = previousRow(database, table, id, session);
 		const { fieldId } = table.workflow;
 		if (table.activeFieldId && !previous[table.activeFieldId]) {
 			throw new RequestError(409, '已停用的记录不能流转');
@@ -400,20 +512,21 @@ export function transition(database, table, id, step, session, validate) {
 			tableId: table.id, operation: 'transition', previous, record,
 			transition: Object.freeze({ ...step }), member: Object.freeze({ ...member })
 		});
-		const sql = 'UPDATE ' + identifier(table.id) + ' SET ' + identifier(fieldId) + ' = ? WHERE id = ? RETURNING *';
-		const row = database.prepare(sql).get(step.to, id);
+		const sql = 'UPDATE ' + identifier(table.id) + ' SET ' + identifier(fieldId) + ' = ? WHERE id = ?';
+		database.prepare(sql).run(step.to, id);
 		// Snapshot display names so a subsequent role rename cannot rewrite the historical decision.
 		database.prepare(`INSERT INTO _wiggly_history
 			(tableId, recordId, member, organizationId, organization, roleId, role, transitionId, action, "from", "to")
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
 			table.id, id, member.name, organizationId, member.organization, roleId, member.role, step.id, step.name, step.from, step.to
 		);
-		return fromRow(table, row);
+		return detail(database, table, id, session);
 	});
 }
 
-export function history(database, table, id) {
-	detail(database, table, id);
+/** A permitted role may inspect history only for records it can read. */
+export function history(database, table, id, session) {
+	detail(database, table, id, session, []);
 	return database.prepare(`SELECT id, createdAt, member, organization, role, action, "from", "to"
 		FROM _wiggly_history WHERE tableId = ? AND recordId = ? ORDER BY id DESC`).all(table.id, id);
 }
@@ -421,10 +534,12 @@ export function history(database, table, id) {
 /** Read only this member's visible IDs. A disabled item disappears without exposing its data. */
 export function favorites(database, table, session) {
 	const active = table.activeFieldId ? ' AND p.' + identifier(table.activeFieldId) + ' = 1' : '';
+	const values = [session.memberId, table.id];
+	const scope = ownership(session, table.id, 'p.id', values);
 	return database.prepare(`SELECT p.id FROM _wiggly_favorites f
 		JOIN ${identifier(table.id)} p ON p.id = f.productId
-		WHERE f.memberId = ? AND f.tableId = ?${active} ORDER BY p.id`)
-		.all(session.memberId, table.id).map(row => row.id);
+		WHERE f.memberId = ? AND f.tableId = ?${active}${scope ? ' AND ' + scope : ''} ORDER BY p.id`)
+		.all(...values).map(row => row.id);
 }
 
 /** Set the desired state, never toggle on retry. Availability and the resulting set share one transaction. */
@@ -434,8 +549,8 @@ export function setFavorite(database, table, session, input) {
 		throw new RequestError(400, '只允许提交正整数商品标识和布尔值收藏状态');
 	}
 	return transaction(database, () => {
+		const product = previousRow(database, table, productId, session);
 		if (favorite) {
-			const product = detail(database, table, productId);
 			if (table.activeFieldId && !product[table.activeFieldId]) {
 				throw new RequestError(409, '商品已停用');
 			}
@@ -478,12 +593,18 @@ function orderSnapshot(row) {
 	return { ...row, items: JSON.parse(row.items) };
 }
 
+/** A cart is one immutable receipt. Never expose a partial order or a total for invisible lines. */
 export function orders(database, table, session, scope) {
-	const query = 'SELECT ' + orderColumns + ' FROM _wiggly_orders WHERE tableId = ?';
-	const rows = scope === 'all'
-		? database.prepare(query + ' ORDER BY id DESC').all(table.id)
-		: database.prepare(query + ' AND memberId = ? ORDER BY id DESC').all(table.id, session.memberId);
-	return rows.map(orderSnapshot);
+	const values = [table.id];
+	const filters = ['tableId = ?'];
+	if (scope !== 'all') {
+		filters.push('memberId = ?');
+		values.push(session.memberId);
+	}
+	const allowed = ownership(session, table.id, "json_extract(line.value, '$.productId')", values);
+	if (allowed) { filters.push('NOT EXISTS (SELECT 1 FROM json_each(items) line WHERE NOT ' + allowed + ')'); }
+	const sql = 'SELECT ' + orderColumns + ' FROM _wiggly_orders WHERE ' + filters.join(' AND ') + ' ORDER BY id DESC';
+	return database.prepare(sql).all(...values).map(orderSnapshot);
 }
 
 /** Serialize retries, stock deductions and the immutable order snapshot under one SQLite write lock. */
@@ -495,6 +616,8 @@ export function placeOrder(database, table, session, input, validate) {
 			.get(table.id, session.memberId, requestId);
 		if (existing) {
 			const order = orderSnapshot(existing);
+			// A role change can narrow the catalog between submission and retry.
+			for (const item of order.items) { previousRow(database, table, item.productId, session); }
 			if (order.items.length !== lines.size || order.items.some(item => lines.get(item.productId) !== item.quantity)) {
 				throw new RequestError(409, '该请求标识已用于其他订单明细');
 			}
@@ -505,7 +628,7 @@ export function placeOrder(database, table, session, input, validate) {
 		const items = [];
 		let totalCents = 0;
 		for (const [productId, quantity] of lines) {
-			const previous = Object.freeze(detail(database, table, productId));
+			const previous = previousRow(database, table, productId, session);
 			const name = previous[nameField];
 			if (table.activeFieldId && !previous[table.activeFieldId]) {
 				throw new RequestError(409, '商品已停用 · ' + name);

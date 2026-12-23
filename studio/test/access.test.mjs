@@ -76,7 +76,7 @@ test('访客仅能读取公开角色的页面与表，失效令牌和权限不�
 	const home = await api('/api/schema', 200);
 	assert.equal(home.site.pages.length, 1);
 	assert.deepEqual(home.tables.map(table => table.id), ['customers']);
-	assert.deepEqual(Object.keys(await api('/forms.json', 200)), ['customers']);
+	assert.deepEqual(await api('/forms.json', 200), {});
 	await api('/api/customers', 200);
 	await api('/api/followups', 403);
 	await api('/api/customers', 403, undefined, 'POST', {});
@@ -153,7 +153,13 @@ test('页面、表单、嵌套链接与数据区块按角色裁剪，拒绝隐�
 	const forms = await api('/forms.json', 200, editor);
 	assert.deepEqual(Object.keys(forms), ['customers']);
 	assert.ok(!forms.customers.components[0].children.some(node => node.id === hiddenLink.id));
-	assert.deepEqual((await api('/forms.json', 200, reviewer)).customers.components[0].children.at(-1), hiddenLink);
+	assert.deepEqual(await api('/forms.json', 200, reviewer), {});
+	const editorGrants = access.roles[1].grants;
+	editorGrants.push({ pageId: tablePageId('followups'), actions: ['view'] });
+	assert.ok(!(await api('/forms.json', 200, editor)).customers.components[0].children.some(node => node.id === hiddenLink.id));
+	editorGrants.at(-1).actions.push('open');
+	assert.deepEqual((await api('/forms.json', 200, editor)).customers.components[0].children.at(-1), hiddenLink);
+	editorGrants.pop();
 	await api('/api/followups?customerId=1', 403, editor);
 	await api('/api/followups/1', 403, editor);
 	await api('/api/followups', 403, editor, 'POST', {});
@@ -199,7 +205,7 @@ test('未启用权限的门户无需令牌，已有数据库只新增成员表�
 	assert.deepEqual(await api('/forms.json', 200), project.forms);
 	const created = await api('/api/customers', 201, undefined, 'POST', { code: 'A1', name: '春风', active: false });
 	project.app.access = access;
-	assert.equal(migrationPlan(database, project.app).sql.length, 1);
+	assert.equal(migrationPlan(database, project.app).sql.length, 2);
 	migrate(database, project.app);
 	const token = issueMember(database, access, '编辑', 'sales', 'editor');
 	assert.deepEqual(await api('/api/customers/1', 200, token), created);

@@ -6,7 +6,7 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { RequestError } from './database.mjs';
 
-/** Organizations constrain role assignment. They do not partition business records. */
+/** Resolve the current role assignment on every request, including after organization changes. */
 function assignment(access, organizationId, roleId) {
 	const organization = access.organizations.find(item => item.id === organizationId);
 	const role = access.roles.find(item => item.id === roleId);
@@ -41,6 +41,26 @@ export function revokeMember(database, name) {
 	}
 }
 
+/** Only the authenticated member's organization can seed a subtree. Keep IDs off the public session. */
+function descendants(organizations, root) {
+	const result = new Set([root]);
+	const children = new Map();
+	for (const item of organizations) {
+		if (!item.parentId) { continue; }
+		if (!children.has(item.parentId)) { children.set(item.parentId, []); }
+		children.get(item.parentId).push(item.id);
+	}
+	for (const id of result) {
+		for (const child of children.get(id) ?? []) { result.add(child); }
+	}
+	return [...result];
+}
+
+/** Primary keys and creation times are system fields. Business fields follow the allowlist. */
+function readable(grant, id) {
+	return id === 'id' || id === 'createdAt' || !grant.readFields || grant.readFields.includes(id);
+}
+
 function viewPages(grants) {
 	return new Set(grants.filter(grant => grant.actions.includes('view')).map(grant => grant.pageId));
 }
@@ -49,8 +69,14 @@ function viewPages(grants) {
 function checkedGrants(application, role) {
 	const visible = viewPages(role.grants);
 	for (const table of application.tables) {
-		if (visible.has('table:' + table.id) && table.fields.some(field => field.reference && !visible.has('table:' + field.reference))) {
+		const grant = role.grants.find(item => item.pageId === 'table:' + table.id);
+		if (!grant) { continue; }
+		if (table.fields.some(field => field.reference && readable(grant, field.id) && !visible.has('table:' + field.reference))) {
 			throw new RequestError(403, '当前角色缺少关联页面的查看权限');
+		}
+		if (table.catalog && grant.actions.some(action => action === 'order' || action === 'manageOrders') &&
+			[...Object.values(table.catalog), table.activeFieldId].some(id => id && !readable(grant, id))) {
+			throw new RequestError(403, '当前角色缺少商品交易所需的字段权限');
 		}
 	}
 	return role.grants;
@@ -64,7 +90,7 @@ export function authenticate(database, application, authorization) {
 	if (authorization === undefined) {
 		// Only requests without credentials can enter as guests. An invalid token must surface as 401.
 		const guest = application.access.roles.find(item => item.id === application.access.publicRoleId);
-		if (!guest?.grants.length || guest.grants.some(grant => grant.actions.length !== 1 || grant.actions[0] !== 'view')) {
+		if (!guest?.grants.length || guest.grants.some(grant => grant.actions.length !== 1 || grant.actions[0] !== 'view' || grant.writeFields?.length || grant.scope && grant.scope !== 'all')) {
 			return { required: true };
 		}
 		return { required: true, guest: true, grants: checkedGrants(application, guest) };
@@ -79,14 +105,15 @@ export function authenticate(database, application, authorization) {
 	return {
 		required: true, member: { name: member.name, organization: organization.name, role: role.name },
 		memberId: member.id, organizationId: organization.id, roleId: role.id,
+		allowedOrganizations: descendants(application.access.organizations, organization.id),
 		grants: checkedGrants(application, role)
 	};
 }
 
 /** A transition is a separate permission: a reviewer need not have general edit access. */
 export function authorizeWorkflow(session, table, transitionId) {
-	authorize(session, table, 'view');
-	if (!session.member) {
+	const grant = authorize(session, table, 'view');
+	if (!session.member || !readable(grant, table.workflow.fieldId)) {
 		throw new RequestError(403, '仅登录成员可访问流程');
 	}
 	if (transitionId === undefined) { return; }
@@ -97,11 +124,19 @@ export function authorizeWorkflow(session, table, transitionId) {
 	return step;
 }
 
-function visibleTable(table, session) {
-	const workflow = table.workflow;
-	if (!workflow) { return table; }
-	const transitions = workflow.transitions.filter(step => session.member && step.roleId === session.roleId);
-	return { ...table, workflow: { ...workflow, transitions } };
+/** Project field metadata together with lifecycle bindings so clients cannot infer hidden columns. */
+function visibleTable(table, grant, session) {
+	const { workflow, activeFieldId, catalog, ...result } = table;
+	result.fields = table.fields.filter(field => readable(grant, field.id));
+	if (activeFieldId && readable(grant, activeFieldId)) { result.activeFieldId = activeFieldId; }
+	if (catalog && Object.values(catalog).every(id => readable(grant, id)) && (!activeFieldId || result.activeFieldId)) {
+		result.catalog = catalog;
+	}
+	if (workflow && readable(grant, workflow.fieldId)) {
+		const transitions = workflow.transitions.filter(step => session.member && step.roleId === session.roleId);
+		result.workflow = { ...workflow, transitions };
+	}
+	return result;
 }
 
 /** A write grant alone never authorizes reading the returned record. */
@@ -133,47 +168,113 @@ export function authorizeStore(session, table, operation) {
 	return 'own';
 }
 
-/** Remove inaccessible nested actions and live data blocks without mutating another member's layout. */
-function visibleNodes(nodes, pages) {
-	return nodes.filter(node => {
-		const link = node.props?.['data-page'];
-		const table = node.props?.['data-collection'];
-		return (!link || pages.has(link)) && (!table || pages.has('table:' + table));
-	}).map(({ shared, instanceOf, slot, customSlot, ...node }) => {
-		// A projected page is a standalone render tree. Its authoring links can reference
-		// definitions that this member must never receive.
-		return node.children ? { ...node, children: visibleNodes(node.children, pages) } : node;
-	});
+/** The binding model is also used by cards, dialogs and foreign-key labels. Administrative
+ * routes and form inputs have separate grants, even when a website uses the same table. */
+function projection(application, session) {
+	const tables = new Map();
+	const routes = new Set();
+	for (const grant of session.grants) {
+		if (!grant.actions.includes('view')) { continue; }
+		if (!grant.pageId.startsWith('table:') || grant.actions.includes('open')) { routes.add(grant.pageId); }
+	}
+	for (const table of application.tables) {
+		const grant = session.grants.find(item => item.pageId === 'table:' + table.id && item.actions.includes('view'));
+		if (!grant) { continue; }
+		const model = visibleTable(table, grant, session);
+		const fields = new Set(model.fields.map(field => field.id));
+		const writable = new Set();
+		if (grant.actions.includes('create') || grant.actions.includes('update')) {
+			for (const id of fields) {
+				if (id !== table.activeFieldId && id !== table.workflow?.fieldId && (!grant.writeFields || grant.writeFields.includes(id))) {
+					writable.add(id);
+				}
+			}
+		}
+		tables.set(table.id, { model, grant, fields, writable, formFields: new Set(table.fields.map(field => field.id)) });
+	}
+	return { tables, routes };
 }
 
-function visiblePage(page, pages) {
-	return { ...page, components: visibleNodes(page.components, pages) };
+/** Filter before serializing the page. A link requires a route, a collection only requires data.
+ * Never send authoring links to main components owned by a different page. */
+function visibleNodes(nodes, policy, owner, form = false) {
+	const result = [];
+	for (const { shared, instanceOf, slot, customSlot, ...node } of nodes) {
+		const props = node.props ?? {};
+		const link = props['data-page'];
+		if (link && !policy.routes.has(link)) { continue; }
+		const collection = props['data-collection'];
+		const source = collection ? policy.tables.get(collection) : owner;
+		if (collection && (!source || props['data-view'] === 'shop' && !source.model.catalog)) { continue; }
+		if (props['data-group'] && !source.fields.has(props['data-group'])) { continue; }
+		if (props['data-create'] && !policy.tables.get(props['data-create'])?.grant.actions.includes('create')) { continue; }
+		if (props['data-edit'] && !source.grant.actions.includes('update')) { continue; }
+		if ((props['data-shop-action'] || props['data-favorites']) && !source.grant.actions.includes('order')) { continue; }
+		const field = props['data-field'];
+		if (field && !(form ? source.writable.has(field) : readable(source.grant, field))) { continue; }
+		if (node.children) { node.children = visibleNodes(node.children, policy, source, form); }
+		if (form) {
+			const prefix = node.componentName === 'Container' ? 'field_' : node.componentName === 'Text' ? 'label_' : undefined;
+			const group = prefix && node.id.startsWith(prefix) && node.id.slice(prefix.length);
+			if (group && source.formFields.has(group) && !source.writable.has(group)) {
+				// Removing a generated group must not remove other permitted inputs moved into it.
+				if (node.children) { result.push(...node.children); }
+				continue;
+			}
+		}
+		result.push(node);
+	}
+	return result;
 }
 
+/** Discard display expressions atomically when even one placeholder would reference a hidden field. */
+function visibleBinding(page, policy) {
+	const { model, grant, writable } = policy.tables.get(page.tableId);
+	const allowed = id => readable(grant, id);
+	const placeholders = page.display.matchAll(/\{\{\s*(?<id>\w+)\s*\}\}/g);
+	const display = Array.from(placeholders).every(match => allowed(match.groups.id)) ? page.display : '';
+	const open = policy.routes.has(grant.pageId);
+	const columns = page.columns.filter(allowed);
+	return {
+		tableId: page.tableId, title: open ? page.title : model.name,
+		fields: page.fields.filter(id => writable.has(id)), columns: columns.length || display ? columns : ['id'],
+		filters: open ? page.filters.filter(allowed) : [],
+		display, refresh: page.refresh, ...(page.errorMode && { errorMode: page.errorMode }),
+		...(open && page.path && { path: page.path })
+	};
+}
+
+/** The caller gets only authorized business metadata. Server validation rules stay on the server. */
 export function visibleSchema(application, session) {
 	authorize(session);
 	if (!session.required) { return application; }
-	const visible = viewPages(session.grants);
+	const policy = projection(application, session);
 	const schema = {
 		version: application.version, name: application.name,
-		tables: application.tables.filter(table => visible.has('table:' + table.id)).map(table => visibleTable(table, session)),
-		pages: application.pages.filter(page => visible.has('table:' + page.tableId)),
-		rules: application.rules.filter(rule => visible.has('table:' + rule.tableId))
+		tables: Array.from(policy.tables.values(), entry => entry.model),
+		pages: application.pages.filter(page => policy.tables.has(page.tableId)).map(page => visibleBinding(page, policy)),
+		rules: []
 	};
-	const pages = application.site?.pages.filter(page => visible.has(page.meta.id)).map(page => visiblePage(page, visible));
+	const pages = application.site?.pages.filter(page => policy.routes.has(page.meta.id))
+		.map(page => ({ ...page, components: visibleNodes(page.components, policy) }));
 	if (pages?.length) {
-		// A shared header carries presentation only. Navigation comes from the caller's visible pages.
 		const { accent, footer, header } = application.site;
 		schema.site = { accent, footer, ...(header && { header }), pages };
 	}
 	return schema;
 }
 
-export function visibleForms(forms, session) {
+/** Read-only roles can open record details without downloading an administrative edit form. */
+export function visibleForms(forms, session, application) {
 	authorize(session);
 	if (!session.required) { return forms; }
-	const visible = viewPages(session.grants);
-	return Object.fromEntries(Object.entries(forms)
-		.filter(([id]) => visible.has('table:' + id))
-		.map(([id, page]) => [id, visiblePage(page, visible)]));
+	const policy = projection(application, session);
+	const visible = [];
+	for (const [id, page] of Object.entries(forms)) {
+		const source = policy.tables.get(id);
+		if (source && source.grant.actions.some(action => action === 'create' || action === 'update')) {
+			visible.push([id, { ...page, components: visibleNodes(page.components, policy, source, true) }]);
+		}
+	}
+	return Object.fromEntries(visible);
 }

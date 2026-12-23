@@ -8,7 +8,7 @@ import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { backup, DatabaseSync } from 'node:sqlite';
 import { authenticate, authorize, authorizeStore, authorizeWorkflow, issueMember, revokeMember, visibleForms, visibleSchema } from './access.mjs';
-import { detail, favorites, history, list, migrate, migrationPlan, orders, placeOrder, RequestError, schemaSql, setFavorite, transition, write } from './database.mjs';
+import { count, detail, favorites, history, list, migrate, migrationPlan, orders, placeOrder, RequestError, schemaSql, setFavorite, transition, write } from './database.mjs';
 
 const root = import.meta.dirname;
 const directory = process.env.DATA_DIR ?? join(root, 'data');
@@ -16,7 +16,7 @@ const filename = join(directory, 'app.sqlite');
 const assetTypes = new Map([
 	['/index.html', 'text/html'], ['/app.js', 'text/javascript'], ['/app.css', 'text/css']
 ]);
-const recordPath = /^\/api\/(?<tableId>[^/]+)(?:\/(?<store>orders|favorites)|\/(?<recordId>[1-9]\d*)(?:\/(?<action>disable|history|transitions\/(?<transitionId>[a-zA-Z0-9_-]+)))?)?$/;
+const recordPath = /^\/api\/(?<tableId>[^/]+)(?:\/(?<query>count|export)|\/(?<store>orders|favorites)|\/(?<recordId>[1-9]\d*)(?:\/(?<action>disable|history|transitions\/(?<transitionId>[a-zA-Z0-9_-]+)))?)?$/;
 
 function send(response, status, data) {
 	response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' }).end(JSON.stringify(data));
@@ -47,6 +47,17 @@ async function readRecord(request) {
 	return value;
 }
 
+/** $ is outside the field identifier alphabet. A projection cannot shadow an ordinary filter. */
+function projection(search) {
+	if (!search.has('$select')) { return; }
+	const fields = search.get('$select').split(',');
+	if (search.getAll('$select').length !== 1 || fields.includes('') || new Set(fields).size !== fields.length) {
+		throw new RequestError(400, '请指定一次要查询的字段，字段不能为空或重复');
+	}
+	search.delete('$select');
+	return fields;
+}
+
 async function route(request, response, { application, database, validate, version, assets, forms }) {
 	const { pathname, searchParams } = new URL(request.url, 'http://localhost');
 	const method = request.method;
@@ -68,7 +79,7 @@ async function route(request, response, { application, database, validate, versi
 		return send(response, 200, visibleSchema(application, session));
 	}
 	if (method === 'GET' && pathname === '/forms.json') {
-		return send(response, 200, visibleForms(forms, session));
+		return send(response, 200, visibleForms(forms, session, application));
 	}
 	authorize(session);
 	const match = recordPath.exec(pathname)?.groups;
@@ -89,12 +100,17 @@ async function route(request, response, { application, database, validate, versi
 		return send(response, 200, orders(database, table, session, scope));
 	}
 	if (method === 'GET' && !match.action) {
-		authorize(session, table, 'view');
-		return send(response, 200, id ? detail(database, table, id) : list(database, table, searchParams));
+		authorize(session, table, match.query === 'export' ? 'export' : 'view');
+		if (match.query === 'count') {
+			return send(response, 200, { count: count(database, table, searchParams, session) });
+		}
+		const fields = projection(searchParams);
+		return send(response, 200, id ? detail(database, table, id, session, fields) : list(database, table, searchParams, session, fields));
 	}
+	if (match.query) { throw new RequestError(405, '此接口不支持该操作'); }
 	if (method === 'GET' && match.action === 'history' && table.workflow) {
 		authorizeWorkflow(session, table);
-		return send(response, 200, history(database, table, id));
+		return send(response, 200, history(database, table, id, session));
 	}
 	const origin = request.headers.origin;
 	if (origin && origin !== 'http://' + request.headers.host && origin !== 'https://' + request.headers.host) {
@@ -111,15 +127,15 @@ async function route(request, response, { application, database, validate, versi
 	}
 	if (method === 'POST' && !id) {
 		authorize(session, table, 'create');
-		return send(response, 201, write(database, application, table, 'create', id, await readRecord(request), validate));
+		return send(response, 201, write(database, application, table, 'create', id, await readRecord(request), validate, session));
 	}
 	if (method === 'PATCH' && id && !match.action) {
 		authorize(session, table, 'update');
-		return send(response, 200, write(database, application, table, 'update', id, await readRecord(request), validate));
+		return send(response, 200, write(database, application, table, 'update', id, await readRecord(request), validate, session));
 	}
 	if (method === 'POST' && match.action === 'disable' && table.activeFieldId) {
 		authorize(session, table, 'disable');
-		return send(response, 200, write(database, application, table, 'disable', id, { [table.activeFieldId]: false }, validate));
+		return send(response, 200, write(database, application, table, 'disable', id, { [table.activeFieldId]: false }, validate, session));
 	}
 	if (method === 'POST' && match.transitionId && table.workflow) {
 		const step = authorizeWorkflow(session, table, match.transitionId);
