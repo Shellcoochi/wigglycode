@@ -3,7 +3,8 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-.site-inspector .arrow-left { mask-image: url("lucide-static/icons/arrow-left.svg"); }
+.studio .material-icon.symbol-class { mask-image: url("lucide-static/icons/component.svg"); }
+:is(.site-inspector, .page-palette) .arrow-left { mask-image: url("lucide-static/icons/arrow-left.svg"); }
 .site-inspector .arrow-up { mask-image: url("lucide-static/icons/arrow-up.svg"); }
 .site-inspector .arrow-down { mask-image: url("lucide-static/icons/arrow-down.svg"); }
 .site-inspector .copy { mask-image: url("lucide-static/icons/copy.svg"); }
@@ -26,6 +27,12 @@
 .studio .site-grid [data-slot="button"] { width: 100%; justify-content: start; gap: 6px; }
 .studio .site-grid .material-icon { color: var(--quiet); }
 .studio .site-inspector .text-action { display: flex; flex-direction: row; align-items: center; gap: 7px; }
+.shared-panel { display: grid; gap: 7px; padding: 10px; background: var(--tint); border-radius: 8px; overflow-wrap: anywhere; }
+.shared-panel strong { display: flex; gap: 6px; align-items: center; }
+.shared-panel .instance-list { display: grid; gap: 4px; max-height: 96px; overflow: auto; }
+.shared-panel .instance-actions { display: flex; flex-wrap: wrap; gap: 6px 12px; }
+.shared-panel button:not([data-slot]) { color: var(--link); text-align: left; justify-self: start; }
+.shared-panel button:not([data-slot]):hover { text-decoration: underline; }
 .site-inspector .site-order { display: flex; gap: 6px; }
 .studio .site-order [data-slot="button"] { flex: 1; }
 .studio .site-inspector .site-color { display: flex; align-items: center; justify-content: space-between; }

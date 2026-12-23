@@ -92,7 +92,7 @@ export function PageLayers({ page, drag, selected, pick, move }: LayerProps) {
 	function children(parent: DesignerNode) {
 		return <ul className="layer-list">{parent.children?.map((node, index) => {
 			const collapsed = folded.has(node.id);
-			const icon = repeatsRecords(node) ? 'layout' : node.props?.['data-field'] ? 'database'
+			const icon = node.shared || node.instanceOf ? 'symbol-class' : repeatsRecords(node) ? 'layout' : node.props?.['data-field'] ? 'database'
 				: node.isContainer ? 'layers' : 'symbol-file';
 			return <li key={node.id}>
 				<div className="layer-entry" data-drop={target?.id === node.id ? target.position : undefined}>
@@ -123,7 +123,7 @@ export function PageLayers({ page, drag, selected, pick, move }: LayerProps) {
 							place(drag.source, targetAt(event, node));
 							drag.end();
 						}}>
-						<Icon name={icon} /><span>{node.title || node.componentName}</span>
+						<Icon name={icon} /><span>{node.slot ?? node.shared?.name ?? (node.title || node.componentName)}</span>
 					</button>
 				</div>
 				{!collapsed && !!node.children?.length && children(node)}

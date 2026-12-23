@@ -8,6 +8,7 @@ import { repeatsRecords, tablePageId, type Application, type Table } from '../..
 import { applyPageOperations, findNode, type DesignerNode, type PageOperation, type PageSchema } from '../../../src/pageModel';
 import { bindCollection, cardDetail, cardField, collectionViews } from '../../../src/site';
 import { changeLayout, layoutStyle, type Device } from '../../../src/pageLayout';
+import { SharedPanel } from './SharedPanel';
 import { LayoutSettings } from './LayoutSettings';
 import { Input } from '../components/ui/input';
 import { NumberSetter } from '../components/web-designer/setter/number-setter';
@@ -176,9 +177,9 @@ function CardAppearance({ style, patch }: { style: NonNullable<DesignerNode['sty
 }
 
 /** Changing a card's source or switching away from cards discards its child layout. Confirm before committing. */
-function CollectionSettings({ app, page, node, device, commit, patch, addField, addDetail }: {
+function CollectionSettings({ app, page, node, device, locked, commit, patch, addField, addDetail }: {
 	app: Application; page: PageSchema; node: DesignerNode; device: Device; commit: (page: PageSchema) => void;
-	patch: ChangeProperties; addField: (id: string) => void; addDetail: () => void;
+	locked: boolean; patch: ChangeProperties; addField: (id: string) => void; addDetail: () => void;
 }) {
 	const [replace, setReplace] = useState<View>();
 	const view = node.props!['data-view'] as View;
@@ -199,16 +200,16 @@ function CollectionSettings({ app, page, node, device, commit, patch, addField, 
 		{cards
 			? <div className="card-source">
 				<div><small>数据来源</small><strong>{table.name}</strong></div>
-				{view === 'cards' && <ActionButton icon="refresh" variant="ghost" onClick={() => setReplace('cards')}>重新生成</ActionButton>}
+				{!locked && view === 'cards' && <ActionButton icon="refresh" variant="ghost" onClick={() => setReplace('cards')}>重新生成</ActionButton>}
 			</div>
-			: <label>数据表<select value={table.id} onChange={event => commit(bindCollection(page, node.id, view, choices[event.target.selectedIndex]))}>
+			: <label>数据表<select disabled={locked} value={table.id} onChange={event => commit(bindCollection(page, node.id, view, choices[event.target.selectedIndex]))}>
 				{choices.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
 			</select></label>}
-		<label>展示方式<select value={view} onChange={event => switchView(event.target.value as View)}>
+		<label>展示方式<select disabled={locked} value={view} onChange={event => switchView(event.target.value as View)}>
 			{Object.entries(collectionViews).map(([id, label]) => <option key={id} value={id} disabled={id === 'shop' && !table.catalog}>{label}</option>)}
 		</select></label>
 		{cards && <>
-			<ChangeCardSource app={app} page={page} node={node} commit={commit} />
+			{!locked && <ChangeCardSource app={app} page={page} node={node} commit={commit} />}
 			<div className="columns-control" role="group" aria-label="每行卡片数">
 				{[0, 1, 2, 3, 4].map(count => <button key={count} type="button"
 					aria-pressed={(node.style?.['--card-columns'] ?? node.props!['data-columns'] ?? 0) === count}
@@ -216,10 +217,10 @@ function CollectionSettings({ app, page, node, device, commit, patch, addField, 
 					{count ? count + ' 列' : '自动'}
 				</button>)}
 			</div>
-			<div className="site-grid">
+			{!locked && <div className="site-grid">
 				<FieldPicker table={table} insert={addField} />
 				<ActionButton icon="add" onClick={addDetail}>详情按钮</ActionButton>
-			</div>
+			</div>}
 			<CardAppearance style={node.style ?? {}} patch={patch} />
 			<small>点选任意卡片里的内容即可编辑。每条记录共用同一套排版。</small>
 		</>}
@@ -230,7 +231,7 @@ function CollectionSettings({ app, page, node, device, commit, patch, addField, 
 			</select></label>
 			<small>在权限中为会员勾选「下单」后，会员可以加购、收藏并查看自己的收藏。</small>
 		</>}
-		{view === 'board' && <label>按字段分组<select value={String(node.props!['data-group'])}
+		{view === 'board' && <label>按字段分组<select disabled={locked} value={String(node.props!['data-group'])}
 			onChange={event => commit(bindCollection(page, node.id, view, table, event.target.value))}>
 			{table.fields.map(field => <option key={field.id} value={field.id}>{field.label}</option>)}
 		</select></label>}
@@ -250,6 +251,8 @@ function CollectionSettings({ app, page, node, device, commit, patch, addField, 
 export function SiteInspector({ editing, device, openPalette }: { editing: PageEditing; device: Device; openPalette: () => void }) {
 	const { app, update, page, site, root, node, parent, index, container, card, table, select, commit, insert } = editing;
 	const target = node ?? root;
+	const { scope, removalIssue } = editing;
+	const fixed = !!scope.owner?.instanceOf && node !== scope.owner && (scope.locked || node === scope.slot);
 	const styled = { ...target, style: layoutStyle(target, device) };
 	const overrides = device === 'desktop' ? undefined : target.breakpoints?.[device];
 	const changeHeader = (header: Site['header']) => changeSite({ header: { ...site.header, ...header } });
@@ -291,19 +294,21 @@ export function SiteInspector({ editing, device, openPalette }: { editing: PageE
 				<ActionButton icon="close" variant="ghost" title="取消选择" onClick={() => select(undefined)} />
 			</div>
 			<div className="site-order">
-				<ActionButton icon="arrow-up" title="上移" disabled={index === 0} onClick={() => move(-1)} />
-				<ActionButton icon="arrow-down" title="下移" disabled={index === parent.children!.length - 1} onClick={() => move(1)} />
-				<ActionButton icon="copy" title="复制" onClick={() => insert(node, { parentId: parent.id, index: index + 1 })} />
-				<ActionButton icon="trash" title="删除" onClick={() => {
+				<ActionButton icon="arrow-up" title="上移" disabled={fixed || index === 0} onClick={() => move(-1)} />
+				<ActionButton icon="arrow-down" title="下移" disabled={fixed || index === parent.children!.length - 1} onClick={() => move(1)} />
+				<ActionButton icon="copy" title="复制" disabled={fixed} onClick={() => insert(node, { parentId: parent.id, index: index + 1 })} />
+				<ActionButton icon="trash" title="删除" disabled={fixed || !!removalIssue} onClick={() => {
 					apply({ type: 'remove', id: node.id });
 					select(parent === root ? undefined : parent.id);
 				}} />
 			</div>
+			{removalIssue && !node.shared && <small>{removalIssue}</small>}
+			<SharedPanel editing={editing} />
 			{node.props?.['data-collection']
-				? <CollectionSettings app={app} page={page} node={styled} device={device} commit={commit} patch={patch} addField={addField} addDetail={addDetail} />
+				? <CollectionSettings locked={scope.locked} app={app} page={page} node={styled} device={device} commit={commit} patch={patch} addField={addField} addDetail={addDetail} />
 				: <Properties shop={card?.props?.['data-view'] === 'shop'} app={app} node={styled} table={table} patch={patch} />}
 			<LayoutSettings node={styled} change={style => patch({ style })} />
-			{node.isContainer && container === node && <ActionButton variant="default" icon="add" onClick={openPalette}>
+			{!scope.locked && node.isContainer && container === node && <ActionButton variant="default" icon="add" onClick={openPalette}>
 				{node === card ? '向卡片插入组件' : '向容器插入组件'}
 			</ActionButton>}
 		</section>}

@@ -4,8 +4,10 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { useState, type Ref } from 'react';
-import { repeatsRecords } from '../../../src/application';
+import { repeatsRecords, visitPage } from '../../../src/application';
 import { applyPageOperations, findNode, findParentNodeId, type DesignerNode, type PageSchema } from '../../../src/pageModel';
+import { independent, instanceId, instantiate, sharedComponents, sharedScope } from '../../../src/sharedComponents';
+import { generateNodeId } from '../components/web-designer/utils/tools';
 import { cardDetail, cardField, collectionBlock, collectionViews, shopAction, siteBlock } from '../../../src/site';
 import { Input } from '../components/ui/input';
 import { copyNode } from '../components/web-designer/hooks/use-clipboard';
@@ -27,7 +29,7 @@ const viewIcons = { cards: 'dashboard', metric: 'graph', board: 'layout', shop: 
 
 /** Derive the insertion point and editing scope once for the palette, inspector and selection path. */
 export function pageEditing({ app, update }: Pick<Editor, 'app' | 'update'>, page: PageSchema,
-	selectedId: string | undefined, select: (id?: string) => void) {
+	selectedId: string | undefined, select: (id?: string) => void, locate: (pageId: string, id: string) => void) {
 	const site = app.site!;
 	const root = page.components[0];
 	const selected = selectedId ? findNode(selectedId, page.components) : undefined;
@@ -35,6 +37,22 @@ export function pageEditing({ app, update }: Pick<Editor, 'app' | 'update'>, pag
 	const parent = node ? findNode(findParentNodeId(page.components, node.id)!, page.components)! : root;
 	const index = node ? parent.children!.indexOf(node) : -1;
 	const container = node?.isContainer && (!node.props?.['data-collection'] || repeatsRecords(node)) ? node : parent;
+	const shared = sharedComponents(site.pages);
+	const scope = sharedScope(page, selectedId ?? root.id);
+	// Keep the selection intact when deleting a group would strand instances or erase slot contents.
+	let removalIssue: string | undefined;
+	if (node) {
+		visitPage(node, child => {
+			if (child.shared && shared.instances.some(item => item.node.instanceOf === child.shared!.id)) {
+				removalIssue = '请先在主组件「' + child.shared.name + '」取消共享，再删除。';
+			}
+			if (child.slot && scope.owner?.shared && shared.instances.some(item =>
+				item.node.instanceOf === scope.owner!.shared!.id &&
+				findNode(instanceId(item.node.id, scope.owner!, child), [item.node])!.customSlot)) {
+				removalIssue = '插槽「' + child.slot + '」已有独立内容，请先恢复插槽或解除关联。';
+			}
+		});
+	}
 	const card = findCard(page, container.id);
 	const table = card && tableFor(app, String(card.props!['data-collection']));
 	const point = { parentId: container.id, index: node && container !== node ? index + 1 : container.children?.length ?? 0 };
@@ -44,12 +62,12 @@ export function pageEditing({ app, update }: Pick<Editor, 'app' | 'update'>, pag
 	}
 
 	/** Allocate a fresh subtree only at commit time, after any source selection. */
-	function insert(template: DesignerNode, target = point, source = app) {
-		const child = copyNode(template);
+	function insert(template: DesignerNode, target = point, source = app, linked = false) {
+		const child = linked ? instantiate(template, generateNodeId()) : copyNode(independent(template));
 		commit(applyPageOperations(page, [{ type: 'insert', ...target, node: child }]), source);
 		select(child.id);
 	}
-	return { app, update, page, site, root, node, parent, index, container, card, table, point, select, commit, insert };
+	return { app, update, page, site, root, shared, scope, removalIssue, locate, node, parent, index, container, card, table, point, select, commit, insert };
 }
 
 export type PageEditing = ReturnType<typeof pageEditing>;
@@ -61,6 +79,7 @@ interface Material {
 	icon: string;
 	cardId?: string;
 	collection?: boolean;
+	linked?: boolean;
 	disabled?: boolean;
 	insert: (target: Target) => void;
 }
@@ -69,11 +88,23 @@ interface Material {
 export function PagePalette({ editing, drag, search }: {
 	editing: PageEditing; drag: PageDrag; search: Ref<HTMLInputElement>;
 }) {
-	const { app, page, site, container, node, point, root, card, table, insert } = editing;
+	const { app, page, site, container, node, point, root, card, table, insert, shared, scope } = editing;
 	const [query, setQuery] = useState('');
 	const [pending, setPending] = useState<Target>();
 	const destination = site.pages.find(item => item.meta.id !== page.meta.id) ?? page;
 	const groups: { name: string; items: Material[] }[] = [];
+	if (scope.locked) {
+		return <div className="page-palette"><small>组件实例</small>
+			<p>在右侧调整当前实例。要添加内容，请选择独立插槽，或返回页面。</p>
+			<ActionButton icon="arrow-left" onClick={() => editing.select()}>返回页面</ActionButton>
+		</div>;
+	}
+	if (!card && !scope.owner && shared.definitions.size) {
+		groups.push({ name: '共享组件', items: [...shared.definitions.values()].map(({ node: source }) => ({
+			id: 'shared-' + source.shared!.id, label: source.shared!.name, icon: 'layers', linked: true,
+			insert: target => insert(source, target, app, true)
+		})) });
+	}
 	if (card && table) {
 		if (card.props?.['data-view'] === 'shop') {
 			groups.push({ name: '商品操作', items: (['cart', 'favorite'] as const).map(action => ({
@@ -123,7 +154,7 @@ export function PagePalette({ editing, drag, search }: {
 					data-material={item.id} draggable={!item.disabled} disabled={item.disabled}
 					title={item.disabled ? '请先在数据模型中设置商品表' : item.label}
 					onDragStart={event => drag.start(event.dataTransfer, {
-						kind: 'insert', id: item.id, cardId: item.cardId, collection: item.collection,
+						kind: 'insert', id: item.id, cardId: item.cardId, collection: item.collection, linked: item.linked,
 						insert: (parentId, index) => item.insert({ parentId, index })
 					})} onDragEnd={() => drag.end()} onClick={() => item.insert(point)}>
 					<span>{item.label}</span>

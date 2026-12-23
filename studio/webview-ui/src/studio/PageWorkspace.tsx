@@ -7,6 +7,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { customerApp, emptyApp, pageCount, tablePageId, type Application } from '../../../src/application';
 import { materialize, type Forms } from '../../../src/forms';
 import { applyPageOperations, findNode, findParentNodeId, type PageSchema } from '../../../src/pageModel';
+import { validateShared } from '../../../src/sharedComponents';
 import { changeLayout, deviceAt, type Device } from '../../../src/pageLayout';
 import { blankSitePage, cardPage, collectionBlock, portalTemplate } from '../../../src/site';
 import { contentStudio, expenseApproval, salesBoard, storefront } from '../../../src/starters';
@@ -139,10 +140,15 @@ export function PageWorkspace({ app, update, send, base, layouts, template, show
 	const selected = selection && page?.meta.id === selection.pageId ? findNode(selection.id, page.components)?.id : undefined;
 	const drag = useMemo(() => new PageDrag(), [page?.meta.id]);
 	const search = useRef<HTMLInputElement>(null);
-	const editing = page && !preview && !template ? pageEditing({ app, update }, page, selected, pick) : undefined;
+	const editing = page && !preview && !template ? pageEditing({ app, update }, page, selected, pick, locate) : undefined;
 	function openPalette() {
 		collapse(false);
 		requestAnimationFrame(() => search.current?.select());
+	}
+	/** Navigate and restore selection as a single interaction, even when the source lives on another page. */
+	function locate(pageId: string, id: string) {
+		navigate(pageId);
+		setSelection({ pageId, id });
 	}
 	function pick(id?: string) {
 		setSelection(id ? { pageId: page!.meta.id, id } : undefined);
@@ -324,6 +330,7 @@ export function PageWorkspace({ app, update, send, base, layouts, template, show
 		{dialog === 'delete' && page && <Dialog title="删除页面" confirm="删除" danger close={() => show(undefined)} onConfirm={() => {
 			const next = structuredClone(app);
 			next.site!.pages.splice(index, 1);
+			validateShared(next.site!.pages);
 			if (!next.site!.pages.length) { delete next.site; }
 			update(next); show(undefined);
 		}}>从网站移除「{page.meta.name}」及其中的内容。</Dialog>}

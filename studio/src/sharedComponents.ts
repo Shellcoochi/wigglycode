@@ -67,7 +67,7 @@ export function independent(node: DesignerNode): DesignerNode {
 }
 
 /** Match descendants by stable source ID even after reordering, without using their layer titles. */
-function instanceId(root: string, source: DesignerNode, node: DesignerNode) {
+export function instanceId(root: string, source: DesignerNode, node: DesignerNode) {
 	return node === source ? root : root + '--' + node.id;
 }
 
