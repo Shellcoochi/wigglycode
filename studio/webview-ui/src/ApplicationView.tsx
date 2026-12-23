@@ -3,25 +3,24 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type FormEvent } from 'react';
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from 'react';
 import { toast } from 'sonner';
 import type { AccessAction } from '../../src/access';
-import { tablePageId, visitPage, type Application, type AppPage, type Field, type Table } from '../../src/application';
+import { tablePageId, visitPage, type Application, type AppPage, type Table } from '../../src/application';
 import { deviceAt, layoutTree, type Device } from '../../src/pageLayout';
 import type { PageSchema } from '../../src/pageModel';
 import type { Account } from './applicationClient';
-import { availableTransitions, editableRecord, previewRecords, useQuery, type HistoryEntry, type Records, type RecordTask as Task } from './applicationRecords';
+import { availableTransitions, editableRecord, previewRecords, requiresOwnership, useQuery, type HistoryEntry, type Records, type RecordTask as Task } from './applicationRecords';
 import { CollectionContext, collectionComponents, collectionQueries } from './Collections';
 import { downloadJson } from './download';
 import { Button } from './components/ui/button';
 import { Input } from './components/ui/input';
 import { Toaster } from './components/ui/sonner';
-import { Button as FormButton } from './components/web-designer/material/button/button';
-import { TextInput } from './components/web-designer/material/text-input/text-input';
+import { RecordForm } from './RecordForm';
 import { getBindingContext, SafeRenderer } from './components/web-designer/renderer';
 import { ProductAction, ShoppingSession } from './Shop';
 import { ActionButton, Icon } from './studio/controls';
-import { caption, captionFields, dateFormat, fieldFor, FieldInput, pageFor, tableFor, valueOf, type Choices, type Value } from './studio/RecordFields';
+import { caption, captionFields, dateFormat, fieldFor, FieldInput, pageFor, tableFor, valueOf, type Choices, type Row, type Value } from './studio/RecordFields';
 
 type Design = { app: Application; forms: Record<string, PageSchema> };
 
@@ -80,76 +79,25 @@ function Issue({ page, error }: { page: AppPage; error?: string }) {
 	return error && page.errorMode !== 'toast' ? <p className="issue" role="alert">{error}</p> : null;
 }
 
-function decode(field: Field, value: FormDataEntryValue | null, previous?: Value): Value {
-	if (value === '' || value === null) { return null; }
-	switch (field.type) {
-		case 'reference':
-		case 'number': return Number(value);
-		case 'boolean': return value === 'true';
-		case 'datetime':
-			if (typeof previous === 'string' && Date.parse(previous) === Date.parse(String(value))) { return previous; }
-			return String(value);
-		default: return String(value);
-	}
-}
-
-interface LayoutProps extends Design {
-	table: Table;
-	choices: Choices;
-	initial?: Record<string, Value>;
-	editing: boolean;
-	submit: (record: Record<string, Value>) => void;
-	busy: boolean;
-}
-
-/** Only explicitly bound materials participate in the API request. Preserve the user's node layout and bindings. */
-function RecordForm({ app, forms, table, initial, choices, editing, submit, busy }: LayoutProps) {
-	const schema = forms[table.id];
-	const context = useMemo(() => getBindingContext(schema), [schema]);
-	const components = useMemo(() => ({
-		TextInput(props: ComponentProps<typeof TextInput> & { 'data-field'?: string }) {
-			const id = props['data-field'];
-			return id ? <FieldInput app={app} table={table} choices={choices} field={fieldFor(table, id)}
-				props={props} initial={initial?.[id]} editing={editing} /> : <TextInput {...props} />;
-		},
-		Button(props: ComponentProps<typeof FormButton> & { 'data-action'?: string }) {
-			return <FormButton {...props} type={props['data-action'] === 'submit' ? 'submit' : 'button'} />;
-		}
-	}), [app, table, choices, initial, editing]);
-	function save(event: FormEvent<HTMLFormElement>) {
-		event.preventDefault();
-		const data = new FormData(event.currentTarget);
-		// PATCH only changes the edited values. A masked reference reads as null and
-		// must retain its real key when the user edits another field.
-		const record: Record<string, Value> = {};
-		for (const id of pageFor(app, table).fields) {
-			if (!data.has(id)) { continue; }
-			const value = decode(fieldFor(table, id), data.get(id), initial?.[id]);
-			if (!editing || value !== initial?.[id]) { record[id] = value; }
-		}
-		submit(record);
-	}
-	return <form className="record-form" onSubmit={save}>
-		<fieldset disabled={busy}>
-			<SafeRenderer schema={schema.components} components={components} {...context} />
-		</fieldset>
-	</form>;
-}
-
 interface TaskProps extends Design, DataView {
 	task: Task;
 	open: (task: Task) => void;
-	close: (saved?: boolean) => void;
+	close: (saved?: Row) => void;
 	refresh: () => void;
 	revision: number;
 }
 
-function Timeline({ entries }: { entries: HistoryEntry[] }) {
+/** Audit values have already been projected by the member's current field permissions. */
+function Timeline({ app, table, entries, choices }: { app: Application; table: Table; entries: HistoryEntry[]; choices: Choices }) {
 	return <section className="timeline">
 		<h3>流转记录</h3>
 		{!entries.length && <p className="muted">暂无流转记录</p>}
 		<ol>{entries.map(entry => <li key={entry.id}>
 			<strong>{entry.action}</strong>　{entry.from} → {entry.to}
+			{entry.changes && <dl>{Object.keys(entry.changes).map(id => {
+				const field = fieldFor(table, id);
+				return <div key={id}><dt>{field.label}</dt><dd>{valueOf(app, table, field, entry.changes!, choices)}</dd></div>;
+			})}</dl>}
 			<small>{[entry.member, entry.organization, entry.role].filter(Boolean).join(' · ')}
 				<time dateTime={entry.createdAt}>{dateFormat.format(new Date(entry.createdAt))}</time>
 			</small>
@@ -172,13 +120,15 @@ function RecordDialog({ app, forms, records, task, open, close, refresh, revisio
 		const links = task.action === 'detail' ? app.tables.filter(child => can(account, child, 'view')).flatMap(child => child.fields
 			.filter(field => field.reference === table.id)
 			.map(async field => ({ child, field, rows: await records.list(child, field.id + '=' + task.id, signal, captionFields(app, child)) }))) : [];
-		const [row, choices, related, history] = await Promise.all([
+		const [row, choices, related, history, actions] = await Promise.all([
 			task.action === 'create' ? undefined : records.detail(table, task.id, signal),
 			choicesFor(records, app, signal, referencedTables(table)), Promise.all(links),
 			task.action === 'detail' && table.workflow && (!account || 'member' in account)
-				? records.history(table, task.id, signal) : undefined
+				? records.history(table, task.id, signal) : undefined,
+			task.action === 'detail' && account && 'member' in account && table.workflow?.transitions.some(requiresOwnership)
+				? records.actions(table, task.id, signal) : undefined
 		]);
-		return { row, choices, related, history };
+		return { row, choices, related, history, actions };
 	}, [app, task, table, records, account, revision]));
 	useLayoutEffect(() => {
 		const element = dialog.current!;
@@ -188,21 +138,21 @@ function RecordDialog({ app, forms, records, task, open, close, refresh, revisio
 
 	const row = data?.row;
 	// Resolve the action from the freshly loaded detail. Its state can differ from the list.
-	const steps = row && data.history ? availableTransitions(table, row) : [];
+	const steps = row && data.history ? availableTransitions(table, row, data.actions) : [];
 	const selected = steps.find(step => step.id === transitionId);
 	async function save(record?: Record<string, Value>) {
 		setBusy(true);
 		setIssue(undefined);
 		try {
 			if (task.action === 'detail') {
-				await records.transition(table, task.id, selected!.id);
+				await records.transition(table, task.id, selected!.id, selected!.fields?.length ? record : undefined);
 				choose(undefined);
 				refresh();
 				toast.success('已' + selected!.name);
 			} else {
-				await records.write(task, record);
-				close(true);
-				toast.success((action === 'disable' ? '已停用' : '已保存') + table.name);
+				const saved = await records.write(task, record);
+				close(saved);
+				toast.success(action === 'disable' ? '已停用' + table.name : table.form?.success?.message || '已保存' + table.name);
 			}
 		} catch (error) {
 			setIssue(error.message);
@@ -216,7 +166,7 @@ function RecordDialog({ app, forms, records, task, open, close, refresh, revisio
 		<div className="dialog-body">
 			{!data && !error && <p className="muted">正在加载…</p>}
 			{data && (action === 'create' || action === 'update') &&
-				<RecordForm app={app} forms={forms} table={table} choices={data.choices} editing={action === 'update'}
+				<RecordForm app={app} records={records} forms={forms} table={table} choices={data.choices} editing={action === 'update'}
 					initial={task.action === 'create' ? task.initial : row} busy={busy} submit={save} />}
 			{data && row && action === 'detail' && <fieldset disabled={busy}>
 				<div className="identity"><h3>{caption(app, table, row)}</h3>
@@ -224,11 +174,9 @@ function RecordDialog({ app, forms, records, task, open, close, refresh, revisio
 						<ActionButton icon="edit" onClick={() => open({ action: 'update', table, id: row.id })}>编辑</ActionButton>}
 				</div>
 				{steps.length > 0 && <div className="flow-actions">
-					{selected ? <>
-						<p>确认{selected.name}？<strong>{selected.from} → {selected.to}</strong></p>
-						<Button size="sm" variant="outline" onClick={() => { choose(undefined); setIssue(undefined); }}>取消</Button>
-						<Button size="sm" onClick={() => save()}>确认{selected.name}</Button>
-					</> : steps.map(step =>
+					{selected ? <RecordForm key={selected.id} app={app} table={table} forms={forms} records={records}
+						choices={data.choices} editing initial={row} busy={busy} submit={save}
+						transition={{ step: selected, cancel: () => { choose(undefined); setIssue(undefined); } }} /> : steps.map(step =>
 						<Button size="sm" key={step.id} onClick={() => choose(step.id)}>{step.name}</Button>)}
 				</div>}
 				<Issue page={page} error={issue} />
@@ -238,7 +186,7 @@ function RecordDialog({ app, forms, records, task, open, close, refresh, revisio
 					</div>
 				)}</dl>
 				{table.catalog && hasStorefront(app, table) && <ProductAction table={table} row={row} action="cart">加入购物车</ProductAction>}
-				{data.history && <Timeline entries={data.history} />}
+				{data.history && <Timeline entries={data.history} app={app} table={table} choices={data.choices} />}
 				{data.related.map(({ child, field, rows }) => <section className="related" key={child.id + '.' + field.id}>
 					<header><h3>{child.name} <small>{rows.length}</small></h3>
 						{can(account, child, 'create') && pageFor(app, child).fields.includes(field.id) && <ActionButton icon="add" onClick={() => open({ action: 'create', table: child, initial: { [field.id]: row.id } })}>
@@ -271,9 +219,21 @@ function useRecordDialogs({ app, forms, records, preview }: Design & DataView, t
 	const refresh = () => setRevision(value => value + 1);
 	const dialogs = current ? <RecordDialog key={stack.length} records={records} task={current} app={app} forms={forms}
 		open={open} refresh={refresh} revision={revision} close={saved => {
-		setStack(items => items.slice(0, -1));
-		if (preview?.form && stack.length === 1) { preview.closeForm?.(); }
 		if (saved && (!table || pageFor(app, current.table).refresh)) { refresh(); }
+		// Replace the finished task instead of stacking forms on each repeated submission.
+		const success = saved && (current.action === 'create' || current.action === 'update') && current.table.form?.success;
+		if (saved && success && success.action === 'detail') {
+			setStack(items => {
+				const previous = items.at(-2);
+				const replace = previous?.action === 'detail' && previous.table === current.table && previous.id === saved.id;
+				return [...items.slice(0, replace ? -2 : -1), { table: current.table, action: 'detail', id: saved.id }];
+			});
+		} else if (success && success.action === 'again' && current.action === 'create') {
+			setStack(items => [...items.slice(0, -1), { ...current }]);
+		} else {
+			setStack(items => items.slice(0, -1));
+			if (preview?.form && stack.length === 1) { preview.closeForm?.(); }
+		}
 	}} /> : <Toaster position="top-center" />;
 	return { dialogs, open, refresh, revision };
 }
@@ -354,16 +314,17 @@ function RecordList({ app, forms, records, preview, page }: Design & DataView & 
 					<tbody>{data?.rows.map(row => {
 						const detail = () => open({ table, action: 'detail', id: row.id });
 						const steps = availableTransitions(table, row);
+						const direct = steps.length === 1 && (!account || !requiresOwnership(steps[0]));
 						const editable = editableRecord(table, row);
 						return <tr key={row.id}>
 							{page.display && <td data-label={table.name}><button className="record-link" onClick={detail}>{caption(app, table, row)}</button></td>}
 							{columns.map(field => <td key={field.id} data-label={field.label}>{valueOf(app, table, field, row, data.choices)}</td>)}
 							<td><div className="actions">
 								<button onClick={detail}>详情</button>
-								{steps.length === 1 && <button onClick={() => open({ table, action: 'detail', id: row.id, transitionId: steps[0].id })}>
+								{direct && <button onClick={() => open({ table, action: 'detail', id: row.id, transitionId: steps[0].id })}>
 									{steps[0].name}
 								</button>}
-								{steps.length > 1 && <button onClick={detail}>处理</button>}
+								{steps.length > 1 && (!account || !steps.some(requiresOwnership)) && <button onClick={detail}>处理</button>}
 								{editable && update && <button onClick={() => open({ table, action: 'update', id: row.id })}>编辑</button>}
 								{editable && disable && table.activeFieldId && row[table.activeFieldId] &&
 									<button className="danger" onClick={() => open({ table, action: 'disable', id: row.id })}>停用</button>}

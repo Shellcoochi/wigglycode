@@ -5,7 +5,9 @@
 
 import { useEffect, useState } from 'react';
 import { visitPage, type Application, type Table } from '../../src/application';
-import { sampleRows, type Choices, type Row, type Value } from './studio/RecordFields';
+import { autofillFields } from '../../src/formEvents';
+import { assignedValues, dependsOn, lookupProblem } from './formLookups';
+import { fieldFor, sampleRows, type Choices, type Row, type Value } from './studio/RecordFields';
 
 export type RecordTask = { table: Table } & (
 	| { action: 'create'; initial?: Record<string, number> }
@@ -22,6 +24,7 @@ export interface HistoryEntry {
 	from: string;
 	to: string;
 	action: string;
+	changes?: Record<string, Value>;
 }
 
 export interface OrderItem {
@@ -54,7 +57,8 @@ export interface Records {
 	exportRows(table: Table, query: string, signal: AbortSignal): Promise<Row[]>;
 	detail(table: Table, id: number, signal: AbortSignal): Promise<Row>;
 	history(table: Table, id: number, signal: AbortSignal): Promise<HistoryEntry[]>;
-	transition(table: Table, id: number, transitionId: string): Promise<Row>;
+	actions(table: Table, id: number, signal: AbortSignal): Promise<string[]>;
+	transition(table: Table, id: number, transitionId: string, fields?: Record<string, Value>): Promise<Row>;
 	orders(table: Table, signal: AbortSignal): Promise<Order[]>;
 	favorites(table: Table, signal: AbortSignal): Promise<number[]>;
 	setFavorite(table: Table, productId: number, favorite: boolean): Promise<number[]>;
@@ -67,10 +71,15 @@ export function editableRecord({ workflow }: Table, row: Row) {
 	return !workflow || row[workflow.fieldId] === workflow.initial;
 }
 
-/** The server already filters these transitions by role. Studio can walk the full design. */
-export function availableTransitions({ workflow, activeFieldId }: Table, row: Row) {
+/** Only the server knows which member and organization own this record. */
+export function requiresOwnership(step: NonNullable<Table['workflow']>['transitions'][number]) {
+	return step.handler === 'owner' || step.handler === 'organization';
+}
+
+/** Studio simulates all roles. Members also need the per-record decision for restricted handlers. */
+export function availableTransitions({ workflow, activeFieldId }: Table, row: Row, allowed?: string[]) {
 	if (!workflow || (activeFieldId && !row[activeFieldId])) { return []; }
-	return workflow.transitions.filter(step => step.from === row[workflow.fieldId]);
+	return workflow.transitions.filter(step => step.from === row[workflow.fieldId] && (!allowed || allowed.includes(step.id)));
 }
 
 /** A design snapshot is already in memory. Never unmount the selected row for a loading state between edits. */
@@ -117,9 +126,60 @@ export function previewRecords(app: Application): Records & { initialRows: Choic
 		});
 	}
 	const tables = new Map(app.tables.map(table => [table.id, sampleRows(table, repeated.has(table.id))]));
+	// Seed dependent inputs from a real preview row so first-run edits have a valid match.
+	for (const table of app.tables) {
+		for (const lookup of table.form?.lookups ?? []) {
+			const sources = tables.get(lookup.tableId)!;
+			for (const row of tables.get(table.id)!) {
+				const source = sources.find(item => item[lookup.match] === row[lookup.field]) ?? sources[0];
+				row[lookup.field] = source[lookup.match];
+				Object.assign(row, assignedValues(lookup, source));
+			}
+		}
+	}
 	const history = new Map<string, HistoryEntry[]>();
 	const orders = new Map<string, Map<string, Order>>();
 	const saved = new Map<string, Set<number>>();
+
+	/** A workflow operation must pass the same record checks as an ordinary save.
+	 * Only the uncommitted candidate is changed while these checks are running. */
+	function validateRecord(table: Table, row: Row, changes: Record<string, Value>, previous?: Row, submitDraft = false) {
+		const rows = tables.get(table.id)!;
+		const keys = Object.keys(changes);
+		const targets = autofillFields(table);
+		if (keys.some(id => targets.has(id))) { throw new Error('回填字段不能直接修改'); }
+		for (const rule of table.form?.lookups ?? []) {
+			if (previous && !submitDraft && !keys.some(id => dependsOn(rule, id))) { continue; }
+			const key = row[rule.field];
+			const source = key === null ? undefined : tables.get(rule.tableId)!.find(item => item[rule.match] === key);
+			const problem = lookupProblem(table, rule, row, source);
+			if (problem) { throw new Error(problem.message); }
+			Object.assign(row, assignedValues(rule, source));
+		}
+		if (table.catalog) {
+			priceCents(row[table.catalog.priceField]);
+			const stock = row[table.catalog.stockField];
+			if (!Number.isSafeInteger(stock) || Number(stock) < 0) { throw new Error('库存必须为非负整数'); }
+		}
+		for (const field of table.fields) {
+			const value = row[field.id];
+			if (field.required && (value === null || typeof value === 'string' && !value.trim())) {
+				throw new Error('请填写' + field.label);
+			}
+			if (value !== null && field.unique && rows.some(other => other !== previous && other[field.id] === value)) {
+				throw new Error(table.name + '的唯一字段值已存在');
+			}
+			if (field.reference && value !== null && value !== previous?.[field.id]) {
+				const parent = tables.get(field.reference)!.find(item => item.id === value);
+				if (!parent) { throw new Error('关联记录不存在 · ' + field.label); }
+				for (const rule of app.rules) {
+					if (rule.enabled && rule.tableId === table.id && rule.referenceId === field.id && !parent[rule.activeFieldId]) {
+						throw new Error(rule.message);
+					}
+				}
+			}
+		}
+	}
 
 	/** The preview member sees only active products in the current table, just like the API. */
 	function favoriteIds(table: Table) {
@@ -197,21 +257,35 @@ export function previewRecords(app: Application): Records & { initialRows: Choic
 			orders.set(table.id, submitted);
 			return order;
 		},
-		async transition(table, id, transitionId) {
+		async actions(table, id, signal) {
+			return availableTransitions(table, await this.detail(table, id, signal)).map(step => step.id);
+		},
+		async transition(table, id, transitionId, fields = {}) {
 			const rows = tables.get(table.id)!;
 			const index = rows.findIndex(row => row.id === id);
 			const row = rows[index];
 			const step = availableTransitions(table, row).find(item => item.id === transitionId);
 			if (!step) { throw new Error('当前状态无法执行该流转操作'); }
+			if (Object.keys(fields).some(key => !step.fields?.includes(key))) { throw new Error('只能填写当前操作开放的字段'); }
+			const next = { ...row, ...fields, [table.workflow!.fieldId]: step.to };
+			for (const field of step.required ?? []) {
+				const value = next[field];
+				if (value === null || typeof value === 'string' && !value.trim()) { throw new Error('请填写' + fieldFor(table, field).label); }
+			}
+			validateRecord(table, next, fields, row, step.from === table.workflow!.initial);
 			const role = app.access!.roles.find(item => item.id === step.roleId)!;
 			const key = table.id + '/' + id;
 			const entries = history.get(key) ?? [];
+			// The runtime history excludes references whose future visibility can change.
+			const changes = table.fields.filter(field => !field.reference && field.id !== table.workflow!.fieldId &&
+				row[field.id] !== next[field.id]).map(field => [field.id, next[field.id]]);
 			history.set(key, [{
 				id: entries.length + 1, createdAt: new Date().toISOString(),
 				member: '预览', organization: '', role: role.name,
-				from: step.from, to: step.to, action: step.name
+				from: step.from, to: step.to, action: step.name,
+				...(changes.length > 0 && { changes: Object.fromEntries(changes) })
 			}, ...entries]);
-			rows[index] = { ...row, [table.workflow!.fieldId]: step.to };
+			rows[index] = next;
 			return rows[index];
 		},
 		async write(task, record) {
@@ -222,6 +296,9 @@ export function previewRecords(app: Application): Records & { initialRows: Choic
 			if (table.workflow && record && Object.hasOwn(record, table.workflow.fieldId)) {
 				throw new Error('请通过流转操作改变流程状态');
 			}
+			if (table.workflow?.nodeOnly?.some(key => record && Object.hasOwn(record, key))) {
+				throw new Error('仅流程处理人可在指定节点填写这些字段');
+			}
 			const values = task.action === 'disable' ? { [table.activeFieldId!]: false } : record!;
 			const row: Row = previous ? { ...previous, ...values } : {
 				id: rows.length + 1,
@@ -230,26 +307,7 @@ export function previewRecords(app: Application): Records & { initialRows: Choic
 				...values
 			};
 			if (!previous && table.workflow) { row[table.workflow.fieldId] = table.workflow.initial; }
-			if (table.catalog) {
-				priceCents(row[table.catalog.priceField]);
-				const stock = row[table.catalog.stockField];
-				if (!Number.isSafeInteger(stock) || Number(stock) < 0) { throw new Error('库存必须为非负整数'); }
-			}
-			for (const field of table.fields) {
-				const value = row[field.id];
-				if (value !== null && field.unique && rows.some(other => other !== previous && other[field.id] === value)) {
-					throw new Error(table.name + '的唯一字段值已存在');
-				}
-				if (field.reference && value !== null && value !== previous?.[field.id]) {
-					const parent = tables.get(field.reference)!.find(item => item.id === value);
-					if (!parent) { throw new Error('关联记录不存在 · ' + field.label); }
-					for (const rule of app.rules) {
-						if (rule.enabled && rule.tableId === table.id && rule.referenceId === field.id && !parent[rule.activeFieldId]) {
-							throw new Error(rule.message);
-						}
-					}
-				}
-			}
+			validateRecord(table, row, values, previous);
 			if (previous) { rows[rows.indexOf(previous)] = row; }
 			else { rows.unshift(row); }
 			return row;

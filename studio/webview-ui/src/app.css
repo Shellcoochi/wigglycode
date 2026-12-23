@@ -223,8 +223,16 @@ dt { color: #67757e; }
 	background: #f3f7fa;
 	border-radius: 10px;
 }
-.flow-actions p { flex: 1 1 160px; }
-.flow-actions strong { display: block; margin-top: 3px; }
+.flow-actions .record-form { min-width: 0; width: 100%; }
+.flow-confirm { display: grid; gap: 14px; }
+.flow-route { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; }
+.flow-route span { font-size: 13px; color: #50606b; }
+.flow-confirm label { min-width: 0; display: grid; gap: 6px; }
+.flow-confirm label b { color: var(--color-destructive); }
+.flow-confirm select { width: 100%; min-width: 0; }
+.flow-confirm footer { margin-top: 0; }
+.flow-confirm textarea { max-height: 7lh; }
+.record-form [data-derived] { color: #3f5665; background: #f1f5f8; cursor: default; opacity: 1; }
 .dialog-body .issue + dl { margin-top: 16px; }
 .timeline { margin-top: 24px; padding-top: 18px; border-top: 1px solid var(--border); }
 .timeline h3 { margin-bottom: 14px; }
@@ -247,6 +255,7 @@ dt { color: #67757e; }
 }
 .timeline li:last-child { padding-bottom: 0; }
 .timeline small { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 4px; }
+.timeline dl { gap: 4px; margin-top: 6px; font-size: 13px; white-space: pre-wrap; }
 .timeline time { white-space: nowrap; }
 .record-form label { font-size: 14px; font-weight: 500; margin-bottom: 2px; }
 .record-form [data-renderer-id]:has(> :required) > label::after { content: " *"; color: var(--color-destructive); }

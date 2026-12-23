@@ -61,7 +61,11 @@ export async function openSession(token: string, lifetime: AbortSignal, expired:
 		exportRows: (table, query, signal) => request<Row[]>(pathFor(table) + '/export' + (query ? '?' + query : ''), { signal }),
 		detail: (table, id, signal) => request<Row>(pathFor(table) + '/' + id, { signal }),
 		history: (table, id, signal) => request<HistoryEntry[]>(pathFor(table) + '/' + id + '/history', { signal }),
-		transition: (table, id, transitionId) => request<Row>(pathFor(table) + '/' + id + '/transitions/' + transitionId, { method: 'POST' }),
+		actions: (table, id, signal) => request<string[]>(pathFor(table) + '/' + id + '/actions', { signal }),
+		transition: (table, id, transitionId, fields) => request<Row>(pathFor(table) + '/' + id + '/transitions/' + transitionId, {
+			method: 'POST',
+			...(fields && { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fields }) })
+		}),
 		orders: (table, signal) => request<Order[]>(pathFor(table) + '/orders', { signal }),
 		favorites: (table, signal) => request<number[]>(pathFor(table) + '/favorites', { signal }),
 		setFavorite: (table, productId, favorite) => request<number[]>(pathFor(table) + '/favorites', {
