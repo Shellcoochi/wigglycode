@@ -4,6 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import type { DesignerNode } from '../../../src/pageModel';
+import { Color } from './Color';
 import { NumberSetter } from '../components/web-designer/setter/number-setter';
 import { pixels } from './layoutHandles';
 import './layoutSettings.css';
@@ -19,7 +20,7 @@ const distribution = [
 	['start', '起点'], ['center', '居中'], ['end', '终点'], ['space-between', '两端分散'],
 	['space-around', '环绕分散'], ['space-evenly', '均匀分散']
 ] as const;
-const sizing = [['auto', '自动'], ['fit-content', '随内容'], ['100%', '填满']] as const;
+const sizing = [['auto', '自动'], ['fit-content', '随内容'], ['100%', '填满'], ['50%', '一半']] as const;
 
 /** A blank value removes the declaration. It must not silently introduce a zero dimension. */
 export function Length({ label, value, apply, signed = false }: {
@@ -64,8 +65,9 @@ function Dimension({ style, change, axis }: Settings & { axis: 'width' | 'height
 					select.closest('.layout-dimension')!.querySelector('input')!.focus();
 				} else { resize(select.value); }
 			}}>
-				{!sizing.some(([id]) => id === mode) && mode !== 'px' && <option disabled value={mode}>{mode}</option>}
+				{!sizing.some(([id]) => id === mode) && mode !== 'px' && mode !== '100vh' && <option disabled value={mode}>{mode}</option>}
 				{sizing.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+				{axis === 'height' && <option value="100vh">一屏</option>}
 				<option value="px">固定</option>
 			</select>
 		</label>
@@ -116,8 +118,27 @@ function Arrangement({ node, style, change }: Settings & { node: DesignerNode })
 	</>;
 }
 
-/** Anchor changes keep distances from the chosen corner. Clear opposing insets to avoid stretching. */
-function Position({ style, change }: Settings) {
+type Selection = { active?: { current: HTMLElement | null } };
+
+/** Measure the margin box in iframe pixels, before the container reflows. An anchor change should
+ * preserve the visible position, even when a margin or a scrolled parent shifts the origin. */
+function insets(element: HTMLElement) {
+	const parent = element.parentElement!;
+	const viewport = parent.getBoundingClientRect();
+	const box = element.getBoundingClientRect();
+	const css = element.ownerDocument.defaultView!.getComputedStyle(element);
+	const x = box.left - viewport.left - parent.clientLeft + parent.scrollLeft;
+	const y = box.top - viewport.top - parent.clientTop + parent.scrollTop;
+	return {
+		left: Math.round(x - Number(css.marginLeft.replace(/px$/, ''))),
+		right: Math.round(parent.clientWidth - x - box.width - Number(css.marginRight.replace(/px$/, ''))),
+		top: Math.round(y - Number(css.marginTop.replace(/px$/, ''))),
+		bottom: Math.round(parent.clientHeight - y - box.height - Number(css.marginBottom.replace(/px$/, '')))
+	};
+}
+
+/** An element in a collapsed card may have no displayed occurrence. Its offsets remain editable. */
+function Position({ style, change, active }: Settings & Selection) {
 	const absolute = style.position === 'absolute';
 	const x = style.right !== undefined && style.right !== 'auto' ? 'right' : 'left';
 	const y = style.bottom !== undefined && style.bottom !== 'auto' ? 'bottom' : 'top';
@@ -130,7 +151,9 @@ function Position({ style, change }: Settings) {
 				if (absolute) { change({ position: undefined, top: undefined, right: undefined, bottom: undefined, left: undefined, zIndex: undefined }); }
 			}}>跟随布局</button>
 			<button type="button" aria-pressed={absolute} onClick={() => {
-				if (!absolute) { change({ position: 'absolute', left: 0, top: 0 }); }
+				if (absolute) { return; }
+				const { left, top } = active?.current ? insets(active.current) : { left: 0, top: 0 };
+				change({ position: 'absolute', left, top });
 			}}>自由定位</button>
 		</div>
 		{absolute && <>
@@ -139,7 +162,10 @@ function Position({ style, change }: Settings) {
 				{anchors.map(([horizontal, vertical, title]) =>
 					<button type="button" key={title} aria-pressed={horizontal === x && vertical === y} onClick={() => {
 						if (horizontal === x && vertical === y) { return; }
-						change({ [x]: undefined, [y]: undefined, [horizontal]: style[x], [vertical]: style[y] });
+						const distances = active?.current && insets(active.current);
+						change({ [x]: undefined, [y]: undefined,
+							[horizontal]: distances ? distances[horizontal] : style[x],
+							[vertical]: distances ? distances[vertical] : style[y] });
 					}}>{title}</button>)}
 			</div>
 			<div className="site-grid">
@@ -151,11 +177,74 @@ function Position({ style, change }: Settings) {
 	</>;
 }
 
+/** Split the authored shorthand before editing one edge. React cannot update a shorthand and
+ * its longhands in the same render without overwriting adjacent values. */
+function Edges({ style, change, property }: Settings & { property: 'padding' | 'margin' }) {
+	const edges = [['Top', '上'], ['Right', '右'], ['Bottom', '下'], ['Left', '左']] as const;
+	const label = property === 'padding' ? '内边距' : '外边距';
+	const values = edges.map(([key], index) =>
+		style[property + key] ?? style[property + (index % 2 ? 'Inline' : 'Block')] ?? style[property]);
+	return <details>
+		<summary>分别设置{label}</summary>
+		<div className="site-grid">
+			{edges.map(([edge, name], index) => <Length key={edge} label={name + label} signed={property === 'margin'}
+				value={values[index]} apply={value => {
+					const patch: Style = { [property]: undefined, [property + 'Block']: undefined, [property + 'Inline']: undefined };
+					for (const [i, [side]] of edges.entries()) { patch[property + side] = i === index ? value : values[i]; }
+					change(patch);
+				}} />)}
+		</div>
+	</details>;
+}
+
+/** Common surface controls stay collapsed until the author wants to restyle a component. */
+function Appearance({ node, style, change }: Settings & { node: DesignerNode }) {
+	const border = style.borderStyle;
+	return <details className="appearance">
+		<summary>外观与细节</summary>
+		<div className="site-grid">
+			{node.componentName !== 'Button' && node.componentName !== 'Image' &&
+				<Length label="圆角" value={style.borderRadius} apply={borderRadius => change({ borderRadius })} />}
+			<label>不透明度 %<NumberSetter min={0} max={100} value={Math.round(Number(style.opacity ?? 1) * 100)}
+				onChange={(value: number | '') => change({ opacity: value === '' ? undefined : Math.max(0, Math.min(value, 100)) / 100 })} /></label>
+			<Options label="边框" choices={[['none', '无'], ['solid', '实线'], ['dashed', '虚线'], ['dotted', '点线']]}
+				value={border ?? 'none'} apply={borderStyle => change({
+					borderStyle, borderWidth: borderStyle === 'none' ? 0 : style.borderWidth || 1,
+					borderColor: style.borderColor ?? '#d7dfe8'
+				})} />
+			{border && border !== 'none' && <Length label="边框宽度" value={style.borderWidth} apply={borderWidth => change({ borderWidth })} />}
+			<Options label="阴影" value={style.boxShadow ?? 'none'} choices={[
+				['none', '无'], ['0 2px 6px #11284b14', '轻微'], ['0 6px 20px #11284b21', '柔和'], ['0 12px 32px #11284b33', '突出']
+			]} apply={boxShadow => change({ boxShadow })} />
+			<Options label="溢出内容" value={style.overflow ?? 'visible'} choices={[['visible', '显示'], ['hidden', '裁切'], ['auto', '滚动']]}
+				apply={overflow => change({ overflow })} />
+			{(node.componentName === 'Button' || node.componentName === 'Text') && <>
+				<Length label="字间距" value={style.letterSpacing} signed apply={letterSpacing => change({ letterSpacing })} />
+				<label>行高倍数<NumberSetter value={typeof style.lineHeight === 'number' ? style.lineHeight : ''} placeholder={String(style.lineHeight ?? '自动')} step={0.1} min={0}
+					onChange={(value: number | '') => change({ lineHeight: value === '' ? undefined : value })} /></label>
+			</>}
+		</div>
+		{border && border !== 'none' && <Color label="边框颜色" value={String(style.borderColor ?? '#d7dfe8')}
+			change={borderColor => change({ borderColor })} />}
+	</details>;
+}
+
 /** Both the inspector and the canvas edit the selected node at the active viewport only. */
-export function LayoutSettings({ node, change }: { node: DesignerNode; change: Change }) {
+export function LayoutSettings({ node, change, active }: { node: DesignerNode; change: Change } & Selection) {
 	const style = node.style ?? {};
+	/** Uniform spacing replaces split edges, including overrides inherited from desktop. */
+	function uniform(key: 'margin' | 'padding', value?: number) {
+		const patch: Style = { [key]: value };
+		patch[key + 'Block'] = undefined;
+		patch[key + 'Inline'] = undefined;
+		for (const side of ['Top', 'Right', 'Bottom', 'Left']) {
+			if (style[key + side] !== undefined) { patch[key + side] = undefined; }
+		}
+		change(patch);
+	}
 	return <div className="layout-settings">
 		<h3>布局与尺寸</h3>
+		{node.id !== 'root' && <Position style={style} change={change} active={active} />}
 		{node.isContainer && !node.props?.['data-collection'] && <Arrangement node={node} style={style} change={change} />}
 		<Dimension axis="width" style={style} change={change} />
 		<Dimension axis="height" style={style} change={change} />
@@ -169,11 +258,11 @@ export function LayoutSettings({ node, change }: { node: DesignerNode; change: C
 			</div>
 		</details>
 		<div className="site-grid">
-			<Length label="内边距" value={style.padding} apply={padding => change({
-				padding, paddingInline: undefined, paddingBlock: undefined
-			})} />
-			<Length label="外边距" value={style.margin} signed apply={margin => change({ margin })} />
+			<Length label="内边距" value={style.padding} apply={value => uniform('padding', value)} />
+			<Length label="外边距" value={style.margin} signed apply={value => uniform('margin', value)} />
 		</div>
-		{node.id !== 'root' && <Position style={style} change={change} />}
+		<Edges style={style} change={change} property="padding" />
+		<Edges style={style} change={change} property="margin" />
+		<Appearance node={node} style={style} change={change} />
 	</div>;
 }

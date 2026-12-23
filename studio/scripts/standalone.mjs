@@ -19,7 +19,10 @@ function stylesheet(css) {
  * line endings first, so the CSP digest covers exactly the source seen by the HTML parser.
  * Data URLs isolate both stylesheets from HTML parsing, including user-facing CSS strings.
  */
-export function standaloneHtml(script, studioCss, applicationCss) {
+export function standaloneHtml(script, studioCss, applicationCss, archive) {
+	// Treat the initial design as inert text. Never concatenate document content into the script.
+	const initial = archive === undefined ? '' : '<template id="initial-design">' +
+		JSON.stringify(archive).replaceAll('&', '&amp;').replaceAll('<', '&lt;') + '</template>';
 	const source = script.replace(/\r\n?/g, '\n').replace(/<(?=\/?script\b|!--)/gi, '\\x3c');
 	const digest = createHash('sha256').update(source).digest('base64');
 	const policy = [
@@ -38,7 +41,7 @@ export function standaloneHtml(script, studioCss, applicationCss) {
 	<title>WigglyCode 设计工作台</title>
 </head>
 <body>
-	<div id="root"></div>
+	<div id="root"></div>${initial}
 	<script type="module">${source}</script>
 </body>
 </html>
@@ -46,9 +49,9 @@ export function standaloneHtml(script, studioCss, applicationCss) {
 }
 
 /** Embed the existing renderer outputs without bundling a server or the live application client. */
-export function buildStandalone(output) {
+export function buildStandalone(output, archive) {
 	const read = name => readFileSync(join(assets, name), 'utf8');
-	const html = standaloneHtml(read('studio.js'), read('studio.css'), read('app.css'));
+	const html = standaloneHtml(read('studio.js'), read('studio.css'), read('app.css'), archive);
 	writeFileSync(output, html);
 }
 

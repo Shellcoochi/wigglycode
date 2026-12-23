@@ -109,7 +109,8 @@ const Image = React.forwardRef<HTMLImageElement, ImageProps>(
     const [error, setError] = React.useState(false);
     const displaySrc = error ? fallback : src;
 
-    React.useEffect(() => {
+    // Cached data images can finish before passive effects run. Reset before load is dispatched.
+    React.useLayoutEffect(() => {
       setLoading(true);
       setError(false);
     }, [src]);

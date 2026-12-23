@@ -5,7 +5,7 @@
 
 import { useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import type { DesignerNode, PageSchema } from '../../../src/pageModel';
+import { findNode, type DesignerNode, type PageSchema } from '../../../src/pageModel';
 import type { Role } from '../../../src/access';
 import { projectForms, projectSchema } from '../../../runtime/projection.mjs';
 import type { Design } from '../../../src/forms';
@@ -18,6 +18,7 @@ export interface CardOccurrence { page: string; card: string; row: string }
 
 export type CanvasProps = Design & {
 	role?: Role;
+	actor?: import('../applicationRecords').PreviewActor;
 	occurrence?: CardOccurrence;
 	setOccurrence?: (value: CardOccurrence) => void;
 	viewport: number;
@@ -25,6 +26,11 @@ export type CanvasProps = Design & {
 	selectPage: (id: string) => void;
 	selectedId?: string;
 	documentPage?: PageSchema;
+	tools?: {
+		openPalette: () => void;
+		writeText: (id: string, children: string) => void;
+		active: { current: HTMLElement | null };
+	};
 	selectNode: (id?: string, column?: string) => void;
 	resize?: (style: NonNullable<DesignerNode['style']>) => void;
 	moveNode?: (id: string, parentId: string, index: number) => void;
@@ -54,10 +60,11 @@ function revealSelection(element: HTMLElement) {
  * Mount the exported client inside an empty document. Its CSS, viewport units and media
  * queries use the artboard dimensions. No application script or server is loaded here.
  */
-export function Canvas({ app, forms, role, viewport, pageId, selectPage, selectedId, documentPage: page, selectNode, moveNode, resize, occurrence, setOccurrence, drag, shortcut, preview, emptyPreview, form, closeForm, exitPreview }: CanvasProps) {
+export function Canvas({ app, forms, role, actor, viewport, pageId, selectPage, selectedId, documentPage: page, tools, selectNode, moveNode, resize, occurrence, setOccurrence, drag, shortcut, preview, emptyPreview, form, closeForm, exitPreview }: CanvasProps) {
 	const frame = useRef<HTMLIFrameElement>(null);
 	const [body, setBody] = useState<HTMLElement>();
 	const movable = !!moveNode;
+	const selectedElement = tools?.active;
 	// Use the release's schema filters. Sample rows live on the original design across role changes.
 	const projection = useMemo(() => {
 		if (!role) { return { app, forms }; }
@@ -66,11 +73,11 @@ export function Canvas({ app, forms, role, viewport, pageId, selectPage, selecte
 		return {
 			app: projectSchema(app, session),
 			forms: projectForms(forms, session, app),
-			identity: { source: app, id: role.id, account: guest
+			identity: { source: app, actor, id: actor?.id ?? role.id, account: guest
 				? { grants: role.grants, guest: true as const }
 				: { grants: role.grants, member: true as const } }
 		};
-	}, [app, forms, role]);
+	}, [app, forms, role, actor]);
 	// Keep desktop media queries active even when the inspector narrows the drawing area.
 	useLayoutEffect(() => {
 		const element = frame.current!;
@@ -94,8 +101,24 @@ export function Canvas({ app, forms, role, viewport, pageId, selectPage, selecte
 		const style = doc.createElement('style');
 		style.textContent = css + `
 			[data-editable] .site-content [data-renderer-id] { cursor: pointer; }
+			[data-editable] .site-content [data-insert]:empty::after {
+				content: attr(data-insert);
+				flex: 1;
+				padding: 8px;
+				min-width: 0;
+				font: 13px/1.6 system-ui;
+				text-align: center;
+				align-self: stretch;
+				display: grid;
+				place-items: center;
+				color: #52667d;
+				background: #f5f7fc;
+				border: 1px dashed #aabaca;
+				border-radius: 6px;
+				pointer-events: none;
+			}
 			[data-editable] .site-content [data-renderer-id="root"]:empty::after {
-				content: "从组件库拖入内容，或点击组件添加到页面";
+				content: "＋  点击添加第一个组件，或从左侧拖入";
 				display: grid;
 				place-items: center;
 				flex: 1;
@@ -140,7 +163,7 @@ export function Canvas({ app, forms, role, viewport, pageId, selectPage, selecte
 		const doc = body.ownerDocument;
 		const key = (event: KeyboardEvent) => {
 			if (!preview && !doc.querySelector('dialog[open]')) { shortcut?.(event); }
-			if (event.key === 'Escape' && !doc.querySelector('dialog[open]')) { exitPreview(); }
+			if (!event.defaultPrevented && event.key === 'Escape' && !doc.querySelector('dialog[open]')) { exitPreview(); }
 		};
 		doc.addEventListener('keydown', key);
 		return () => doc.removeEventListener('keydown', key);
@@ -162,6 +185,10 @@ export function Canvas({ app, forms, role, viewport, pageId, selectPage, selecte
 			for (const element of content.querySelectorAll<HTMLElement>('[data-renderer-id]')) {
 				const id = element.dataset.rendererId;
 				if (movable && id !== 'root') { element.draggable = true; }
+				if (!element.hasChildNodes() && id !== 'root') {
+					const item = findNode(id!, page!.components)!;
+					if (item.isContainer && !item.props?.['data-collection']) { element.dataset.insert = '＋ 添加组件'; }
+				}
 				if (id === selectedId) { matches.push(element); }
 			}
 			const current = matches.find(item => item.closest<HTMLElement>('[data-record-id]')?.dataset.recordId === row) ?? matches[0];
@@ -172,6 +199,7 @@ export function Canvas({ app, forms, role, viewport, pageId, selectPage, selecte
 			if (active !== current) {
 				disconnect?.();
 				active = current;
+				selectedElement!.current = current ?? null;
 				disconnect = current && resizable && selectedId !== 'root' ? connectLayoutHandles(current, applySize) : undefined;
 				if (active) { revealSelection(active); }
 			}
@@ -181,14 +209,16 @@ export function Canvas({ app, forms, role, viewport, pageId, selectPage, selecte
 		observer.observe(content, { childList: true, subtree: true });
 		return () => {
 			observer.disconnect();
+			selectedElement!.current = null;
 			disconnect?.();
 			for (const element of content.querySelectorAll('[data-renderer-id]')) {
 				if (movable) { element.removeAttribute('draggable'); }
+				element.removeAttribute('data-insert');
 				element.removeAttribute('data-selected');
 				element.removeAttribute('data-repeated');
 			}
 		};
-	}, [body, page, pageId, preview, selectedId, occurrence, movable, resizable, viewport]);
+	}, [body, page, pageId, preview, selectedId, occurrence, movable, resizable, viewport, selectedElement]);
 
 	const place = useEffectEvent((source: PageSource, parentId: string, index: number, row?: string) => {
 		const card = findCard(page!, parentId);
@@ -201,6 +231,9 @@ export function Canvas({ app, forms, role, viewport, pageId, selectPage, selecte
 		return connectPageMoves(body, page, drag, place);
 	}, [body, page, preview, movable, drag]);
 
+	const saveText = useEffectEvent((id: string, value: string) => tools!.writeText(id, value));
+	const choose = useEffectEvent((id: string, column?: string) => selectNode(id, column));
+	const insertHere = useEffectEvent(() => tools!.openPalette());
 	useLayoutEffect(() => {
 		if (!body || preview || !page) { return; }
 		body.setAttribute('data-editable', '');
@@ -216,24 +249,87 @@ export function Canvas({ app, forms, role, viewport, pageId, selectPage, selecte
 		}
 		function pick(event: MouseEvent) {
 			const element = hit(event);
-			if (!element) { return; }
+			if (!element) {
+				if (event.target === body || (event.target as Element).matches('main.site-content')) { choose('root'); }
+				return;
+			}
 			event.preventDefault();
 			event.stopPropagation();
 			const id = element.dataset.rendererId!;
 			const row = (event.target as Element).closest<HTMLElement>('[data-record-id]')?.dataset.recordId;
 			const card = findCard(page!, id);
 			if (row && card) { setOccurrence?.({ page: pageId, card: card.id, row }); }
-			selectNode(id, (event.target as Element).closest<HTMLElement>('[data-column]')?.dataset.column);
+			choose(id, (event.target as Element).closest<HTMLElement>('[data-column]')?.dataset.column);
+			if (element.matches('[data-insert]:empty, [data-renderer-id="root"]:empty')) { insertHere(); }
 		}
+		// Keep transient text outside React's material subtree. Only a confirmed plain string enters history.
+		let cancelText: (() => void) | undefined;
+		function editText(event: MouseEvent) {
+			const element = hit(event);
+			if (!element) { return; }
+			const node = findNode(element.dataset.rendererId!, page!.components)!;
+			const text = node.props?.children;
+			if (typeof text !== 'string' || node.bindings?.children ||
+				(node.componentName !== 'Text' && node.componentName !== 'Button')) { return; }
+			event.preventDefault();
+			event.stopPropagation();
+			cancelText?.();
+			const doc = element.ownerDocument;
+			const view = doc.defaultView!;
+			const box = element.getBoundingClientRect();
+			const computed = view.getComputedStyle(element);
+			const editor = doc.createElement('textarea');
+			editor.value = text;
+			editor.setAttribute('aria-label', '编辑画布文字');
+			editor.rows = 1;
+			const width = Math.min(view.innerWidth, Math.max(160, box.width));
+			Object.assign(editor.style, {
+				position: 'absolute', zIndex: 1002, resize: 'none', boxSizing: 'border-box',
+				left: view.scrollX + Math.min(box.left, view.innerWidth - width) + 'px', top: view.scrollY + box.top + 'px',
+				width: width + 'px', minHeight: Math.max(32, box.height) + 'px',
+				font: computed.font, lineHeight: computed.lineHeight, textAlign: computed.textAlign,
+				letterSpacing: computed.letterSpacing, padding: '0 3px', border: 'none', outline: '2px solid #276bef',
+				background: 'white', color: '#1b2b34'
+			});
+			const fit = () => {
+				editor.style.height = 'auto';
+				editor.style.height = editor.scrollHeight + 'px';
+			};
+			cancelText = () => {
+				editor.onblur = null;
+				editor.remove();
+				cancelText = undefined;
+			};
+			editor.onblur = () => {
+				cancelText!();
+				if (editor.value !== text) { saveText(node.id, editor.value); }
+			};
+			editor.onkeydown = event => {
+				if (event.isComposing) { return; }
+				if (event.key === 'Escape' || event.key === 'Enter' && !event.shiftKey) {
+					event.stopPropagation();
+					event.preventDefault();
+					if (event.key === 'Escape') { cancelText!(); } else { editor.blur(); }
+				}
+			};
+			editor.oninput = fit;
+			doc.body.append(editor);
+			fit();
+			editor.focus({ preventScroll: true });
+			editor.select();
+		}
+		body.addEventListener('dblclick', editText, true);
 		body.addEventListener('mouseover', highlight);
 		body.addEventListener('click', pick, true);
 		return () => {
+			cancelText?.();
+			body.removeEventListener('dblclick', editText, true);
 			body.removeAttribute('data-editable');
 			hovered?.removeAttribute('data-hover');
 			body.removeEventListener('mouseover', highlight);
 			body.removeEventListener('click', pick, true);
 		};
-	}, [body, page, pageId, preview, selectNode]);
+	}, [body, page, pageId, preview]);
 
 	return <>
 		<iframe title="应用画布" ref={frame} />

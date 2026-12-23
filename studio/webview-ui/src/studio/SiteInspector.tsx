@@ -4,14 +4,15 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { useLayoutEffect, useRef, useState } from 'react';
-import { repeatsRecords, tablePageId, type Application, type Table } from '../../../src/application';
+import { repeatsRecords, tablePageId, visitPage, type Application, type Table } from '../../../src/application';
 import { applyPageOperations, findNode, type DesignerNode, type PageOperation, type PageSchema } from '../../../src/pageModel';
-import { bindCollection, buttonActions, cardDetail, cardField, collectionViews } from '../../../src/site';
+import { bindCollection, buttonActions, gradients, cardDetail, cardField, collectionViews } from '../../../src/site';
 import { changeLayout, layoutStyle, type Device } from '../../../src/pageLayout';
 import { Color } from './Color';
 import { TableAppearance } from './TableAppearance';
 import type { BindingMode } from './Bindings';
 import { SharedPanel } from './SharedPanel';
+import { AdvancedStyle } from './AdvancedStyle';
 import { LayoutSettings } from './LayoutSettings';
 import { aggregations } from '../../../src/dashboard';
 import { Input } from '../components/ui/input';
@@ -20,11 +21,117 @@ import type { NodePatch } from '../components/web-designer/types';
 import { ActionButton, Dialog, Icon } from './controls';
 import { CardDialog, cardFields, ChangeCardSource, FieldPicker } from './DataCards';
 import type { PageEditing } from './PagePalette';
+import { canMoveNode } from './pageMove';
 import { fieldFor, tableFor } from './RecordFields';
 import './siteInspector.css';
 
 type View = keyof typeof collectionViews;
 type Site = NonNullable<Application['site']>;
+
+/** Embed a single local web font so previews and exported pages need no font server. */
+function PageFont({ page, commit }: { page: PageSchema; commit: (value: PageSchema) => void }) {
+	const [error, setError] = useState('');
+	const input = useRef<HTMLInputElement>(null);
+	const reader = useRef<FileReader | null>(null);
+	useLayoutEffect(() => () => reader.current?.abort(), [page]);
+	return <>
+		<input hidden type="file" accept=".woff2" ref={input} onChange={event => {
+			const file = event.target.files?.[0];
+			if (!file) { return; }
+			event.target.value = '';
+			setError('');
+			reader.current?.abort();
+			const load = reader.current = new FileReader();
+			load.onerror = () => setError('字体读取失败');
+			load.onload = () => {
+				const font = String(load.result).split(',')[1];
+				if (!font.startsWith('d09GMg')) { setError('请选择 WOFF2 字体'); return; }
+				commit({ ...page, meta: { ...page.meta, font } });
+			};
+			load.readAsDataURL(file);
+		}} />
+		<ActionButton icon="text-size" onClick={() => input.current!.click()}>{page.meta.font ? '替换页面字体' : '导入页面字体 · WOFF2'}</ActionButton>
+		{page.meta.font && <button onClick={() => {
+			const { font, ...meta } = page.meta;
+			commit({ ...page, meta });
+		}}>移除页面字体</button>}
+		{error && <small role="alert">{error}</small>}
+	</>;
+}
+
+const imageTypes = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
+
+/** Use one transaction for the entire selection, including text, button labels and local images. */
+function SectionContent({ node, page, commit }: { node: DesignerNode; page: PageSchema; commit: (next: PageSchema) => void }) {
+	const [open, show] = useState(false);
+	const [images, setImages] = useState<string[]>([]);
+	const [busy, setBusy] = useState(false);
+	const [error, setError] = useState('');
+	const fields = useRef<HTMLDivElement>(null);
+	const readers = useRef<FileReader[]>([]);
+	useLayoutEffect(() => () => readers.current.forEach(reader => reader.abort()), [page]);
+	const pictures: DesignerNode[] = [];
+	const labels: DesignerNode[] = [];
+	visitPage(node, item => {
+		if (item.componentName === 'Image' && !item.bindings?.src) { pictures.push(item); }
+		if (['Text', 'Button'].includes(item.componentName) && !item.props?.['data-field'] && !item.bindings?.children &&
+			typeof item.props?.children === 'string') { labels.push(item); }
+	});
+	if (!pictures.length && !labels.length) { return null; }
+
+	async function load(files: File[]) {
+		setError('');
+		if (files.length > pictures.length || files.some(file => !imageTypes.includes(file.type))) {
+			setError('最多选择 ' + pictures.length + ' 张 PNG、JPEG、WebP 或 GIF 图片');
+			return;
+		}
+		setBusy(true);
+		try {
+			readers.current = files.map(() => new FileReader());
+			setImages(await Promise.all(files.map((file, index) => new Promise<string>((resolve, reject) => {
+				const reader = readers.current[index];
+				reader.onload = () => resolve(String(reader.result));
+				reader.onerror = () => reject(new Error('无法读取 ' + file.name));
+				reader.onabort = () => reject(new Error('已取消读取图片'));
+				reader.readAsDataURL(file);
+			}))));
+		} catch (issue) { setError(issue.message); }
+		finally { setBusy(false); }
+	}
+	function save() {
+		const operations: PageOperation[] = images.map((src, index) => ({
+			type: 'update', id: pictures[index].id, patch: { props: { src } }
+		}));
+		fields.current!.querySelectorAll('textarea').forEach(({ value }, index) => {
+			const label = labels[index];
+			if (value !== label.props!.children) {
+				operations.push({ type: 'update', id: label.id, patch: { props: { children: value } } });
+			}
+		});
+		if (operations.length) { commit(applyPageOperations(page, operations)); }
+		show(false);
+	}
+	return <>
+		<ActionButton icon="edit" onClick={() => { setImages([]); setError(''); show(true); }}>批量改图文</ActionButton>
+		{open && <Dialog title={'编辑图文 · ' + node.title} confirm="应用修改" disabled={busy || !!error} onConfirm={save} close={() => show(false)}>
+			{pictures.length > 0 && <>
+				<label>按图层顺序替换前几张图片
+					<input type="file" multiple disabled={busy} accept={imageTypes.join(',')} onChange={event => {
+						const files = Array.from(event.target.files!);
+						event.target.value = '';
+						if (files.length) { void load(files); }
+					}} />
+				</label>
+				<div className="section-previews">{pictures.map((item, index) => <img key={item.id}
+					src={images[index] ?? String(item.props!.src)} alt={String(item.props!.alt)} />)}</div>
+				{error && <small role="alert">{error}</small>}
+			</>}
+			<div className="stack" ref={fields}>{labels.map(item => <label key={item.id}>{item.title}
+				<textarea rows={String(item.props!.children).length > 24 ? 3 : 1} defaultValue={String(item.props!.children)} />
+			</label>)}</div>
+		</Dialog>}
+	</>;
+}
 
 /** Keep images in the design itself so export, deployment and the canvas resolve the very same bytes. */
 function ImageSettings({ node, patch }: { node: DesignerNode; patch: (patch: NodePatch) => void }) {
@@ -35,7 +142,7 @@ function ImageSettings({ node, patch }: { node: DesignerNode; patch: (patch: Nod
 	useLayoutEffect(() => () => reader.current?.abort(), [node]);
 	function replaceImage(file: File) {
 		setError('');
-		if (!['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(file.type)) {
+		if (!imageTypes.includes(file.type)) {
 			setError('请选择 PNG、JPEG、WebP 或 GIF 图片');
 			return;
 		}
@@ -75,11 +182,16 @@ type ChangeProperties = (patch: NodePatch, remove?: string[]) => void;
 
 /** The selector uses a leading colon to distinguish local actions from site and table routes.
  * Replace action keys together so an undo step never leaves a second, hidden click target. */
-function ButtonAction({ app, node, patch, table, shop }: {
+function ButtonAction({ app, page, node, patch, table, shop }: {
+	page: PageSchema;
 	app: Application; node: DesignerNode; patch: ChangeProperties; table?: Table; shop: boolean;
 }) {
 	const props = node.props ?? {};
-	const selected = props['data-shop-action'] ? ':' + props['data-shop-action']
+	const regions: DesignerNode[] = [];
+	visitPage(page.components[0], (target, card) => {
+		if (target.isContainer && !card && !target.props?.['data-collection']) { regions.push(target); }
+	});
+	const selected = props['data-section-action'] ? ':section:' + props['data-section-action'] : props['data-shop-action'] ? ':' + props['data-shop-action']
 		: props['data-create'] ? ':create:' + props['data-create']
 			: props['data-edit'] ? ':edit' : props['data-detail'] ? ':detail' : String(props['data-page'] ?? '');
 	function bind(action: NonNullable<NodePatch['props']>, title: string) {
@@ -88,7 +200,11 @@ function ButtonAction({ app, node, patch, table, shop }: {
 	}
 	return <label>点击动作<select aria-label="点击动作" value={selected} onChange={event => {
 		const value = event.target.value;
-		if (value === ':cart' || value === ':favorite') {
+		if (!value) {
+			bind({}, String(props.children));
+		} else if (value.startsWith(':section:')) {
+			bind({ 'data-section-action': value.slice(9) }, String(props.children));
+		} else if (value === ':cart' || value === ':favorite') {
 			bind({ 'data-shop-action': value.slice(1) }, value === ':cart' ? '加入购物车' : '收藏');
 		} else if (value === ':detail') {
 			bind({ 'data-detail': true }, '查看详情');
@@ -101,7 +217,10 @@ function ButtonAction({ app, node, patch, table, shop }: {
 			bind({ 'data-page': value }, event.target.selectedOptions[0].text);
 		}
 	}}>
-		<option value="" disabled>选择动作</option>
+		<option value="">无动作</option>
+		{Object.entries({ jump: '滚动到', previous: '上一项', next: '下一项', toggle: '展开或收起' }).map(([action, label]) =>
+			<optgroup key={action} label={label}>{regions.map(item =>
+				<option key={item.id} value={':section:' + action + ':' + item.id}>{label} · {item.title}</option>)}</optgroup>)}
 		{shop && <><option value=":cart">加入购物车</option><option value=":favorite">切换收藏</option></>}
 		{table && <optgroup label="当前记录">
 			<option value=":detail">打开当前记录详情</option>
@@ -118,7 +237,8 @@ function ButtonAction({ app, node, patch, table, shop }: {
 }
 
 /** Bindings are edited here. The record value displayed in the canvas never enters the design document. */
-function Properties({ app, node, patch, table, shop }: {
+function Properties({ app, page, node, patch, table, shop }: {
+	page: PageSchema;
 	app: Application; node: DesignerNode; patch: ChangeProperties; table?: Table; shop: boolean;
 }) {
 	const { componentName, props = {}, style = {} } = node;
@@ -173,10 +293,13 @@ function Properties({ app, node, patch, table, shop }: {
 		case 'Button': return <>
 			<label>按钮文字<Input value={String(props.children ?? '')} onChange={event => patch({ props: { children: event.target.value } })} /></label>
 			{props['data-record-part'] ? <small>点击动作 · {node.title}</small>
-				: <ButtonAction app={app} node={node} table={table} shop={shop} patch={patch} />}
+				: <ButtonAction page={page} app={app} node={node} table={table} shop={shop} patch={patch} />}
+			<div className="site-grid">
+				<Spacing label="字号" value={style.fontSize} change={fontSize => patch({ style: { fontSize } })} />
+				<Spacing label="圆角" value={style.borderRadius} change={borderRadius => patch({ style: { borderRadius } })} />
+			</div>
 			{color('backgroundColor', '按钮背景', accent)}
 			{color('color', '文字颜色', '#ffffff')}
-			<Spacing label="圆角" value={style.borderRadius} change={borderRadius => patch({ style: { borderRadius } })} />
 		</>;
 		case 'Container': return <>
 			{color('backgroundColor', '背景色', '#ffffff')}
@@ -317,8 +440,32 @@ function CollectionSettings({ app, page, node, device, locked, commit, patch, ad
 	</>;
 }
 
+/** Resolve possible parents only when the picker opens. Scanning the full tree for each
+ * container on every keystroke would make a large page increasingly expensive to edit. */
+function MoveParent({ editing, move }: { editing: PageEditing; move: (destination: DesignerNode) => void }) {
+	const { page, parent, root, node } = editing;
+	const [choices, setChoices] = useState<DesignerNode[]>();
+	const targets = choices ?? [parent];
+	function inspect() {
+		const allowed: DesignerNode[] = [];
+		visitPage(root, item => {
+			if (item.isContainer && (item === parent || canMoveNode(page, node!.id, item.id))) { allowed.push(item); }
+		});
+		setChoices(allowed);
+	}
+	return <label className="move-parent">移到
+		<select aria-label="移到容器" value={parent.id} onFocus={inspect} onBlur={() => setChoices(undefined)} onChange={event => {
+			const destination = targets[event.target.selectedIndex];
+			move(destination);
+		}}>
+			{targets.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}
+		</select>
+	</label>;
+}
+
 /** Keep property editing independent of palette visibility and search. */
-export function SiteInspector({ editing, device, openPalette, column, setMode }: {
+export function SiteInspector({ editing, device, openPalette, column, setMode, active }: {
+	active: { current: HTMLElement | null };
 	editing: PageEditing; device: Device; openPalette: () => void; column?: { id: string }; setMode: (mode: BindingMode) => void;
 }) {
 	const { app, update, page, management, root, node, parent, index, container, card, table, select, commit, insert } = editing;
@@ -327,8 +474,7 @@ export function SiteInspector({ editing, device, openPalette, column, setMode }:
 	const part = node?.props?.['data-record-part'];
 	const binding = management && app.pages.find(item => item.tableId === management.id)!;
 	const grid = part === 'table' ? management : node?.props?.['data-view'] === 'table' ? tableFor(app, String(node.props['data-collection'])) : undefined;
-	const { scope, removalIssue } = editing;
-	const fixed = !!scope.owner?.instanceOf && node !== scope.owner && (scope.locked || node === scope.slot);
+	const { scope, removalIssue, fixed, duplicate, remove } = editing;
 	const styled = { ...target, style: layoutStyle(target, device) };
 	const overrides = device === 'desktop' ? undefined : target.breakpoints?.[device];
 	const changeHeader = (header: Site['header']) => changeSite({ header: { ...site!.header, ...header } });
@@ -360,55 +506,85 @@ export function SiteInspector({ editing, device, openPalette, column, setMode }:
 					: <span>{device === 'mobile' && target.breakpoints?.tablet ? '继承平板' : '继承基础'}</span>}
 			</>}
 		</div>
+		<div className="section-tools">
+			{node?.isContainer && !scope.owner && !card && !part && <SectionContent key={'content:' + node.id} node={node} page={page} commit={commit} />}
+			{!scope.locked && (target.isContainer || target.componentName === 'Button') &&
+				<div className="gradient-swatches">渐变
+					{Object.entries(gradients).map(([name, value]) => <button key={name} title={name + '渐变'}
+						aria-pressed={styled.style.backgroundImage === value} style={{ backgroundImage: value }}
+						onClick={() => patch({ style: { backgroundImage: value } })} />)}
+					<button title="清除渐变" onClick={() => patch({ style: { backgroundImage: undefined } })}>×</button>
+				</div>}
+			{!scope.locked && <AdvancedStyle key={target.id + device} style={styled.style} change={style => patch({ style })} />}
+		</div>
 		{card && card !== node && <button className="card-context" onClick={() => select(card.id)}>
 			<Icon name="arrow-left" /><span>{table!.name} · 全部卡片</span>
 		</button>}
 		{node && <section key={node.id}>
 			<div className="row">
 				<ActionButton icon="arrow-left" variant="ghost" title="返回上层" onClick={() => select(parent === root ? undefined : parent.id)} />
-				<h3 className="grow">{node.title}</h3>
+				{node.isContainer && !node.shared && !node.instanceOf
+					? <Input key={node.title} className="layer-name" aria-label="图层名称" defaultValue={node.title} placeholder="容器名称"
+						onKeyDown={event => {
+							if (event.nativeEvent.isComposing) { return; }
+							if (event.key === 'Escape') { event.stopPropagation(); event.currentTarget.value = node.title ?? ''; }
+							if (event.key === 'Enter' || event.key === 'Escape') { event.currentTarget.blur(); }
+						}}
+						onBlur={event => {
+							const title = event.target.value.trim();
+							if (title && title !== node.title) { patch({ title }); }
+							else { event.target.value = node.title ?? ''; }
+						}} /> : <h3 className="grow">{node.title}</h3>}
 				<ActionButton icon="close" variant="ghost" title="取消选择" onClick={() => select(undefined)} />
 			</div>
 			<div className="site-order">
 				<ActionButton icon="arrow-up" title="上移" disabled={fixed || index === 0} onClick={() => move(-1)} />
 				<ActionButton icon="arrow-down" title="下移" disabled={fixed || index === parent.children!.length - 1} onClick={() => move(1)} />
-				<ActionButton icon="copy" title={editing.copyIssue ?? '复制'} disabled={fixed || !!editing.copyIssue} onClick={() => insert(node, { parentId: parent.id, index: index + 1 })} />
-				<ActionButton icon="trash" title="删除" disabled={fixed || !!removalIssue} onClick={() => {
-					apply({ type: 'remove', id: node.id });
-					select(parent === root ? undefined : parent.id);
-				}} />
+				<ActionButton icon="copy" title={editing.copyIssue ?? '复制'} disabled={!duplicate} onClick={duplicate} />
+				<ActionButton icon="trash" title="删除" disabled={!remove} onClick={remove} />
 			</div>
 			{removalIssue && !node.shared && <small>{removalIssue}</small>}
-			{!management && <SharedPanel editing={editing} />}
 			{part === 'filters' ? <ActionButton icon="search" onClick={() => setMode('filters')}>设置筛选字段</ActionButton>
-				: part === 'table' ? <ActionButton icon="table" onClick={() => setMode('columns')}>设置列表列</ActionButton>
+				: part === 'table' ? <ActionButton icon="table" onClick={() => setMode('columns')}>选择和排列字段</ActionButton>
 				: node.props?.['data-collection']
 				? <CollectionSettings locked={scope.locked} app={app} page={page} node={styled} device={device} commit={commit} patch={patch} addField={addField} addDetail={addDetail} />
-				: <Properties shop={card?.props?.['data-view'] === 'shop'} app={app} node={styled} table={table} patch={patch} />}
+				: <Properties page={page} shop={card?.props?.['data-view'] === 'shop'} app={app} node={styled} table={table} patch={patch} />}
 			{grid && <TableAppearance app={app} table={grid} node={styled} patch={patch} initialColumn={column} />}
-			<LayoutSettings node={styled} change={style => patch({ style })} />
+			{!fixed && <MoveParent editing={editing} move={destination =>
+				apply({ type: 'move', id: node.id, parentId: destination.id, index: destination.children?.length ?? 0 })} />}
+			<LayoutSettings node={styled} change={style => patch({ style })} active={active} />
 			{!scope.locked && node.isContainer && container === node && <ActionButton variant="default" icon="add" onClick={openPalette}>
 				{node === card ? '向卡片插入组件' : '向容器插入组件'}
 			</ActionButton>}
+			{!management && <SharedPanel editing={editing} />}
 		</section>}
 		{!node && <section>
 			<ActionButton icon="add" onClick={openPalette}>插入组件</ActionButton>
-			<LayoutSettings node={styled} change={style => patch({ style })} />
+			{!binding && <PageFont page={page} commit={commit} />}
+			<Color label="页面背景" value={String(styled.style.backgroundColor ?? '#ffffff')} change={backgroundColor => patch({ style: { backgroundColor } })} />
+			{!binding && <label className="text-action"><input type="checkbox"
+				checked={!String(root.props?.className ?? '').split(/\s+/).includes('site-section')}
+				onChange={event => {
+					const names = new Set(String(root.props?.className ?? '').split(/\s+/).filter(Boolean));
+					if (event.target.checked) { names.delete('site-section'); } else { names.add('site-section'); }
+					patch({ props: { className: [...names].join(' ') } });
+				}} />全宽画布</label>}
 			{binding && <label className="text-action"><input type="checkbox" checked={!binding.hideNavigation} onChange={event => {
 				const pages = app.pages.map(item => item === binding ? { ...item, hideNavigation: !event.target.checked } : item);
 				update({ ...app, pages });
 			}} />显示默认导航</label>}
-			{!binding && site && <>
-			<label>当前页面页头<select aria-label="当前页面页头" value={page.meta.header ?? 'shared'}
+			{!binding && site && <label>当前页面页头<select aria-label="当前页面页头" value={page.meta.header ?? 'shared'}
 				onChange={event => commit({ ...page, meta: { ...page.meta, header: event.target.value as 'hidden' | 'shared' } })}>
 				<option value="shared">使用共享页头</option><option value="hidden">无导航专题页</option>
-			</select></label>
-			{page.meta.header !== 'hidden' && <>
-				<h3>共享页头</h3>
-				<label>品牌名称<Input value={site.header?.brand ?? ''} placeholder={app.name} onChange={event => changeHeader({ brand: event.target.value })} /></label>
-				<Color label="页头背景" value={site.header?.background ?? '#ffffff'} change={background => changeHeader({ background })} />
-				<Color label="导航文字" value={site.header?.foreground ?? '#1b2b34'} change={foreground => changeHeader({ foreground })} />
-				<label><input type="checkbox" checked={!!site.header?.sticky} onChange={event => changeHeader({ sticky: event.target.checked })} />滚动时固定页头</label>
+			</select></label>}
+			<LayoutSettings node={styled} change={style => patch({ style })} />
+			{!binding && site && <>
+				{page.meta.header !== 'hidden' && <>
+					<h3>共享页头</h3>
+					<label>品牌名称<Input value={site.header?.brand ?? ''} placeholder={app.name} onChange={event => changeHeader({ brand: event.target.value })} /></label>
+					<Color label="页头背景" value={site.header?.background ?? '#ffffff'} change={background => changeHeader({ background })} />
+					<Color label="导航文字" value={site.header?.foreground ?? '#1b2b34'} change={foreground => changeHeader({ foreground })} />
+					<label><input type="checkbox" checked={!!site.header?.sticky} onChange={event => changeHeader({ sticky: event.target.checked })} />滚动时固定页头</label>
 			</>}
 			<h3>全站外观</h3>
 			<Color label="主题色" value={site.accent} change={accent => changeSite({ accent })} />

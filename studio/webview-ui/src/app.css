@@ -603,3 +603,7 @@ dt { color: #67757e; }
 	.shop-cart { position: static; max-height: none; }
 	.shop-orders summary small { display: block; }
 }
+
+.site-content [data-renderer-id][data-expanded] { display: flex !important; }
+.site-content button[data-section-action] { cursor: pointer; transition: filter .2s; }
+.site-content button[data-section-action]:hover { filter: brightness(.88); }

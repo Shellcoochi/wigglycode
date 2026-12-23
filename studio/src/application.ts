@@ -215,12 +215,22 @@ function validateLayouts(app: Application): void {
 		if (item.dataSources.some(source => Object.keys(source.config).length)) {
 			throw new Error(item.meta.name + ' · 公开页面不能包含本地数据源连接或样本');
 		}
+		const regions = new Set<string>();
+		visitPage(item.components[0], (node, card) => {
+			if (node.isContainer && !card && !node.props?.['data-collection']) { regions.add(node.id); }
+		});
 		const parts = owner && new Set<RecordPart>();
 		visitPage(item.components[0], (node, card) => {
 			if (owner && (node.shared || node.instanceOf || node.slot || node.customSlot)) {
 				throw new Error('管理页面不能包含共享组件或插槽 · ' + node.title);
 			}
 			validateRecordPart(node, card ? undefined : parts);
+			const action = node.props?.['data-section-action'];
+			if (action !== undefined && (node.componentName !== 'Button' || typeof action !== 'string' ||
+				!/^(jump|next|previous|toggle):/.test(action) || !regions.has(action.slice(action.indexOf(':') + 1)) ||
+				buttonActions.some(key => key !== 'data-section-action' && node.props?.[key] !== undefined))) {
+				throw new Error('请检查页内操作和目标容器 · ' + node.title);
+			}
 			inspect(node, card);
 			const source = columnSource(node, owner);
 			if (source) {

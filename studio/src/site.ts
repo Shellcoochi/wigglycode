@@ -12,7 +12,7 @@ type Style = NonNullable<DesignerNode['style']>;
 type Scene = 'lake' | 'court' | 'forest' | 'bridge' | 'camp';
 
 /** A button owns one action. Changing it must replace the entire binding, including in an instance. */
-export const buttonActions = ['data-page', 'data-detail', 'data-shop-action', 'data-create', 'data-edit'] as const;
+export const buttonActions = ['data-section-action', 'data-page', 'data-detail', 'data-shop-action', 'data-create', 'data-edit'] as const;
 
 /** Original, self-contained illustrations travel with the design archive and the offline build. */
 function illustration(scene: Scene) {
@@ -198,6 +198,82 @@ function gallery() {
 		text('gallery-title', '区块标题', '精选作品', heading, 'h2'),
 		group('cards', '作品排列', cards, { gap: 20 }, true)
 	]);
+}
+
+/** Generic landing sections are ordinary editable layers. No image or copy from the reference site is bundled. */
+export const landingSections = {
+	banner: '渐变首屏', services: '错位服务卡', slider: '图片轮播', pricing: '三档报价'
+} as const;
+
+export const gradients = {
+	青柠: 'linear-gradient(235deg, #48d6f2, #84fc6a)',
+	日落: 'linear-gradient(125deg, #ffdb92, #ff9990)',
+	雾蓝: 'linear-gradient(130deg, #c7defe, #dabffa)',
+	薄荷: 'linear-gradient(180deg, #ecfcf2, #ffffff)'
+};
+
+/** Preserve the same data-free structure across devices. Only styles change at smaller widths. */
+export function landingSection(kind: keyof typeof landingSections, destination: string): DesignerNode {
+	const padding = 'clamp(36px, 6vw, 100px) max(5%, (100% - 1240px) / 2)';
+	const title = { fontSize: 'clamp(26px, 3vw, 42px)', fontWeight: 800, lineHeight: 1.25, color: '#182238' };
+	const surface = { padding: 'clamp(20px, 3vw, 44px)', backgroundColor: '#ffffff', borderRadius: 20, boxShadow: '0 8px 36px #22384814', gap: 18 };
+	const label = landingSections[kind];
+	if (kind === 'banner') {
+		const hero = feature(destination);
+		hero.title = label;
+		hero.style = { padding, alignItems: 'center', gap: 32, backgroundImage: gradients.青柠 };
+		const [copy, art] = hero.children!;
+		copy.style = { width: '46%', gap: 22, alignItems: 'start' };
+		art.style = { width: '48%', aspectRatio: '4 / 3', borderRadius: '55% 42% 60% 36%' };
+		copy.breakpoints = art.breakpoints = { mobile: { width: '100%' } };
+		return hero;
+	}
+	if (kind === 'slider') {
+		const photos = projects.map(([id, name]) => {
+			const image = picture(id, name, id, { flex: '0 0 calc((100% - 20px) / 2)', aspectRatio: '16 / 10', scrollSnapAlign: 'start', borderRadius: 18 });
+			image.breakpoints = { mobile: { flex: '0 0 100%' } };
+			return image;
+		});
+		const track = group('track', '作品照片', photos, {
+			gap: 20, flexDirection: 'row', overflowX: 'auto', scrollSnapType: 'x mandatory', scrollbarWidth: 'none'
+		}, true);
+		track.breakpoints = { mobile: { flexDirection: 'row' } };
+		const arrows = ['previous', 'next'].map((action, index) => ({
+			id: action, componentName: 'Button', title: index ? '下一项' : '上一项',
+			props: { children: index ? '→' : '←', 'data-section-action': action + ':' + track.id },
+			style: { width: 44, height: 44, padding: 0, borderRadius: '50%', backgroundColor: '#182238', color: '#ffffff' }
+		}));
+		const controls = group('controls', '轮播标题栏', [
+			text('title', '标题', '近期作品', { ...title, flex: 1 }, 'h2'), ...arrows
+		], { gap: 12, alignItems: 'center', flexDirection: 'row' });
+		return group(kind, label, [controls, track], { padding, gap: 32 });
+	}
+	if (kind === 'pricing') {
+		const cards = ['基础版', '专业版', '团队版'].map((name, index) => group('plan' + index, name, [
+			text('name' + index, '套餐名称', name, { fontSize: 22, fontWeight: 700 }),
+			text('price' + index, '价格', ['¥ 29', '¥ 59', '¥ 99'][index] + ' / 月', title),
+			text('benefits' + index, '套餐权益', ['个人项目\n5 GB 存储\n邮件支持', '不限项目\n50 GB 存储\n优先支持', '团队协作\n500 GB 存储\n专属顾问'][index], { lineHeight: 2.3 }),
+			button('buy' + index, '了解详情', destination)
+		], { ...surface, ...(index === 1 && { backgroundImage: gradients.青柠 }), flex: '1 1 0' }));
+		return group(kind, label, [
+			text('title', '标题', '选择适合你的方案', { ...title, textAlign: 'center' }, 'h2'),
+			group('plans', '套餐', cards, { gap: 24 }, true)
+		], { padding, gap: 40 });
+	}
+	const cards = ['品牌策略', '界面设计', '内容传播'].map((name, index) => {
+		const card = group('service' + index, name, [
+			text('number' + index, '序号', '0' + (index + 1), { color: '#098365', fontWeight: 700 }),
+			text('name' + index, '服务名称', name, { ...title, fontSize: 22 }, 'h3'),
+			text('summary' + index, '说明', ['了解受众与市场，明确品牌定位。', '让复杂的操作变得清晰自然。', '用图文与影像讲述品牌故事。'][index], { fontSize: 16 })
+		], { ...surface, ...(index === 0 && { gridRow: 'span 2', alignSelf: 'center' }) });
+		card.breakpoints = { mobile: { gridRow: 'auto' } };
+		return card;
+	});
+	const grid = group('cards', '服务项', cards, { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 24, flex: '3 1 0' });
+	grid.breakpoints = { mobile: { gridTemplateColumns: '1fr' } };
+	return group(kind, label, [
+		text('title', '标题', '从策略到交付，\n让好想法落地。', { ...title, flex: '2 1 0', alignSelf: 'center' }, 'h2'), grid
+	], { padding, gap: 36, backgroundImage: gradients.薄荷 }, true);
 }
 
 /** Presets are inert schema fragments. The inspector assigns fresh descendant IDs on each insertion. */

@@ -17,9 +17,24 @@ export function useClipboard() {
 
 /** Generate distinct IDs for every descendant on each paste. */
 export function copyNode(node: DesignerNode): DesignerNode {
-	const copy = { ...node, id: generateNodeId() };
-	if (node.children) {
-		copy.children = node.children.map(copyNode);
-	}
-	return copy;
+	// Resolve links after assigning every ID, including links to later siblings.
+	const ids = new Map<string, string>();
+	const clone = (source: DesignerNode): DesignerNode => {
+		const id = generateNodeId();
+		ids.set(source.id, id);
+		const copy = { ...source, id };
+		if (source.children) { copy.children = source.children.map(clone); }
+		return copy;
+	};
+	const result = clone(node);
+	const remap = (item: DesignerNode) => {
+		const action = item.props?.['data-section-action'];
+		if (typeof action === 'string') {
+			const [mode, target] = action.split(':');
+			if (ids.has(target)) { item.props = { ...item.props, 'data-section-action': mode + ':' + ids.get(target) }; }
+		}
+		item.children?.forEach(remap);
+	};
+	remap(result);
+	return result;
 }

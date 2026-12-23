@@ -145,6 +145,7 @@ export const pageSchema = z.object({
 		id: identifier, name: label, version: z.literal('1.0.0'),
 		path: routePath.optional(), hideNavigation: z.boolean().optional(),
 		header: z.enum(['hidden', 'shared']).optional(),
+		font: z.string().regex(/^[A-Za-z0-9+/]+={0,2}$/).optional(),
 		description: z.string().optional(), createdAt: z.string().optional(), updatedAt: z.string().optional()
 	}).strict(),
 	variables: z.array(variable), dataSources: z.array(dataSource),

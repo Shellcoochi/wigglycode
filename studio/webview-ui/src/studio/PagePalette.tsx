@@ -9,7 +9,7 @@ import { applyPageOperations, findNode, findParentNodeId, type DesignerNode, typ
 import { recordPart, type RecordPart } from '../../../src/recordLayout';
 import { independent, instanceId, instantiate, sharedComponents, sharedScope } from '../../../src/sharedComponents';
 import { generateNodeId } from '../components/web-designer/utils/tools';
-import { cardDetail, cardField, collectionBlock, collectionViews, group, recordFormButton, shopAction, siteBlock } from '../../../src/site';
+import { cardDetail, cardField, collectionBlock, collectionViews, group, landingSection, landingSections, recordFormButton, shopAction, siteBlock } from '../../../src/site';
 import { Input } from '../components/ui/input';
 import { copyNode } from '../components/web-designer/hooks/use-clipboard';
 import { ActionButton, Dialog, Icon, TablePicker, type Editor } from './controls';
@@ -89,7 +89,14 @@ export function pageEditing({ app, update }: Pick<Editor, 'app' | 'update'>, pag
 		commit(applyPageOperations(page, [{ type: 'insert', parentId, index, node: child }]), source);
 		select(child.id);
 	}
-	return { app, update, page, site, management, root, shared, scope, removalIssue, copyIssue, locate, node, parent, index, container, card, table, point, select, commit, insert };
+	const fixed = !!scope.owner?.instanceOf && node !== scope.owner && (scope.locked || node === scope.slot);
+	const duplicate = node && !fixed && !copyIssue ? () => insert(node, { parentId: parent.id, index: index + 1 }) : undefined;
+	const remove = node && !fixed && !removalIssue ? () => {
+		commit(applyPageOperations(page, [{ type: 'remove', id: node.id }]));
+		select(parent === root ? undefined : parent.id);
+	} : undefined;
+
+	return { app, update, page, site, management, root, shared, scope, removalIssue, copyIssue, fixed, duplicate, remove, locate, node, parent, index, container, card, table, point, select, commit, insert };
 }
 
 export type PageEditing = ReturnType<typeof pageEditing>;
@@ -112,6 +119,7 @@ export function PagePalette({ editing, drag, search }: {
 }) {
 	const { app, page, site, management, container, node, point, root, card, table, insert, shared, scope } = editing;
 	const [query, setQuery] = useState('');
+	const [placement, setPlacement] = useState(false);
 	const [pending, setPending] = useState<Target & { view: 'cards' | 'table' }>();
 	const [form, setForm] = useState<{ target: Target; table: Table }>();
 	const destination = management ? site?.pages[0]?.meta.id ?? tablePageId(management.id)
@@ -176,6 +184,9 @@ export function PagePalette({ editing, drag, search }: {
 		id: kind, label, icon, insert: target => insert(siteBlock(kind, destination), target)
 	}));
 	basics.push(
+		{ id: 'input', label: '输入框', icon: 'edit', insert: target => insert({
+			id: 'input', title: '输入框', componentName: 'TextInput', props: { placeholder: '请输入文字' }
+		}, target) },
 		{ id: 'group', label: '容器', icon: 'layers', insert: target => insert(siteBlock('group', destination), target) },
 		{ id: 'row', label: '横向容器', icon: 'layout', insert: target => insert(group('row', '横向容器', [], {
 			minHeight: 72, padding: 12, gap: 12, alignItems: 'center', flexWrap: 'wrap'
@@ -188,6 +199,14 @@ export function PagePalette({ editing, drag, search }: {
 		{ id: 'feature', label: '封面图文', icon: 'preview', insert: target => insert(siteBlock('feature', destination), target) },
 		{ id: 'gallery', label: '作品图集', icon: 'layout', insert: target => insert(siteBlock('gallery', destination), target) }
 	] });
+	// Quick insertion always appends a peer section. A selected photo must not swallow the next section.
+	if (!card && !management && !scope.owner) {
+		const sections = (Object.keys(landingSections) as (keyof typeof landingSections)[]).map(kind => ({
+			id: kind, label: landingSections[kind], icon: 'layout',
+			insert: (target: Target) => insert(landingSection(kind, destination), target)
+		}));
+		groups.unshift({ name: '快速搭建 · 点击追加到页尾', items: sections });
+	}
 	const term = query.trim().toLowerCase();
 	const results = groups.map(({ name, items }) => ({
 		name, items: items.filter(item => (name + item.label).toLowerCase().includes(term))
@@ -215,12 +234,22 @@ export function PagePalette({ editing, drag, search }: {
 					onDragStart={event => drag.start(event.dataTransfer, {
 						kind: 'insert', id: item.id, cardId: item.cardId, collection: item.collection, linked: item.linked,
 						insert: (parentId, index) => item.insert({ parentId, index })
-					})} onDragEnd={() => drag.end()} onClick={() => item.insert(point)}>
+					})} onDragEnd={() => drag.end()} onClick={() => card && item.id === 'button' ? setPlacement(true) : item.insert(Object.hasOwn(landingSections, item.id) ? { parentId: root.id, index: root.children!.length } : point)}>
 					<span>{item.label}</span>
 				</ActionButton>)}</div>
 			</section>)}
 			{!results.length && <small role="status">没有匹配项，请更换关键词</small>}
 		</div>
+		{placement && <Dialog title="操作按钮放在哪里" confirm="插入到页面" close={() => setPlacement(false)} onConfirm={() => {
+			insert(siteBlock('button', destination), { parentId: root.id, index: root.children!.length });
+			setPlacement(false);
+		}}>
+			<p>页面按钮只出现一次，没有数据时也可使用。卡片按钮会随每条记录重复。</p>
+			<ActionButton icon="add" onClick={() => {
+				insert(siteBlock('button', destination));
+				setPlacement(false);
+			}}>插入到每张卡片</ActionButton>
+		</Dialog>}
 		{form && <Dialog title="插入新增表单" confirm="插入按钮" close={() => setForm(undefined)} onConfirm={() => {
 			insert(recordFormButton(form.table), form.target);
 			setForm(undefined);

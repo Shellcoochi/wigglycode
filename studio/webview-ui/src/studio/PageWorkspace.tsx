@@ -153,6 +153,12 @@ export function PageWorkspace({ app, update, send, scopeRef, base, layouts, temp
 		...visible.pages.map(page => ({ id: tablePageId(page.tableId), title: page.title, icon: 'table' }))
 	];
 	const current = items.find(item => item.id === (template ? templatePage : route)) ?? items[0];
+	const [actor, setActor] = useState('');
+	const actors = useMemo(() => role && role.id !== app.access?.publicRoleId ? app.access!.organizations
+		.filter(org => org.roleIds.includes(role.id)).flatMap(org => ['甲', '乙'].map(person => ({
+			id: JSON.stringify([org.id, role.id, person]), organization: org.id, role: role.id, name: org.name + ' · ' + person
+		}))) : [], [app.access, role]);
+	const viewer = actors.find(item => item.id === actor) ?? actors[0];
 	const routes = role && new Set(role.grants.filter(grant => grant.actions.includes('view') &&
 		(!grant.pageId.startsWith('table:') || grant.actions.includes('open'))).map(grant => grant.pageId));
 	const viewing = routes ? items.find(item => item.id === (identity?.pageId ?? current.id) && routes.has(item.id)) ??
@@ -166,6 +172,12 @@ export function PageWorkspace({ app, update, send, scopeRef, base, layouts, temp
 	const selected = selection && current?.id === selection.pageId && documentPage ? findNode(selection.id, documentPage.components)?.id : undefined;
 	const drag = useMemo(() => new PageDrag(), [current?.id]);
 	const search = useRef<HTMLInputElement>(null);
+	const active = useRef<HTMLElement>(null);
+	const inspector = useRef<HTMLDivElement>(null);
+	// Don't move the property panel while the author is changing values on the same component.
+	useLayoutEffect(() => {
+		if (inspector.current && !selection?.column) { inspector.current.scrollTop = 0; }
+	}, [selected, mode, selection?.column]);
 	const editing = documentPage && !preview && !template ? pageEditing({ app, update }, documentPage, selected, pick, locate, table) : undefined;
 	function openPalette() {
 		collapse(false);
@@ -212,12 +224,25 @@ export function PageWorkspace({ app, update, send, scopeRef, base, layouts, temp
 		setSelection(saved.selection);
 		setOccurrence(saved.occurrence);
 	}, [app, navigate]);
+	/** Toolbar commands and shortcuts use the same checks for slots, shared components and bound lists. */
+	function editSelection(event: KeyboardEvent) {
+		if (!editing || mode || event.defaultPrevented || event.isComposing || event.altKey || event.shiftKey ||
+			document.querySelector('dialog[open]') || (event.target as Element).closest?.('input,textarea,select,[contenteditable=true]')) { return; }
+		const command = event.metaKey || event.ctrlKey;
+		const action = command && event.key.toLowerCase() === 'd' ? editing.duplicate
+			: !command && (event.key === 'Backspace' || event.key === 'Delete') ? editing.remove : undefined;
+		if (action) {
+			event.preventDefault();
+			if (!event.repeat) { action(); }
+		}
+	}
 	useEffect(() => {
-		const escape = (event: KeyboardEvent) => {
-			if (event.key === 'Escape' && !document.querySelector('dialog[open]')) { leave(); }
+		const keys = (event: KeyboardEvent) => {
+			if (event.key === 'Escape' && !event.defaultPrevented && !document.querySelector('dialog[open]')) { leave(); }
+			else { editSelection(event); }
 		};
-		window.addEventListener('keydown', escape);
-		return () => window.removeEventListener('keydown', escape);
+		window.addEventListener('keydown', keys);
+		return () => window.removeEventListener('keydown', keys);
 	});
 	function leave() {
 		if (drag.source) { drag.end(); }
@@ -319,17 +344,22 @@ export function PageWorkspace({ app, update, send, scopeRef, base, layouts, temp
 							{item.name}{item.id === app.access!.publicRoleId ? ' · 未登录' : ''}
 						</option>)}
 					</select></label>
-					<small>{emptyPreview ? '临时数据' : '示例数据'} · 不区分记录归属</small>
-				</div> : <small>{preview ? emptyPreview ? '交互预览 · 临时数据' : '交互预览 · 示例数据' : editing?.card ? '编辑全部卡片' : '点击编辑 · 拖动排版'}</small>}
+					{viewer && <select aria-label="预览成员" value={viewer.id} onChange={event => setActor(event.target.value)}>
+						{actors.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+					</select>}
+					<small>{emptyPreview ? '临时数据' : '示例无归属'}{role && !viewer && role.id !== app.access.publicRoleId && ' · 未分配组织'}</small>
+				</div> : <small>{preview ? emptyPreview ? '交互预览 · 临时数据' : '交互预览 · 示例数据' : editing?.card ? '编辑全部卡片' : '双击改字 · 拖动排版'}</small>}
 			</div>
 			<div className="canvas-stage" data-device={device}>
 				<div className="artboard" style={{ width: viewport, maxWidth: '100%' }}>
 					{!template && layouts?.error ? <p role="alert">{layouts.error}</p> : !design ? <p>正在加载页面…</p>
 						: 'error' in design ? <p role="alert">{design.error}</p>
-							: <Canvas {...design} drag={drag} shortcut={shortcut} viewport={viewport} pageId={viewing?.id ?? ''} role={role}
+							: <Canvas {...design} drag={drag} shortcut={event => { shortcut(event); editSelection(event); }} viewport={viewport} pageId={viewing?.id ?? ''} role={role} actor={viewer}
 								selectPage={template ? setTemplatePage : role ? pageId => setIdentity({ roleId: role.id, pageId }) : navigate} selectedId={selected}
 								resize={editing?.node ? style => editing.commit(changeLayout(editing.page, editing.node!.id, device, style)) : undefined}
-								selectNode={pick} occurrence={occurrence} setOccurrence={setOccurrence} documentPage={mode === 'fields' ? undefined : editing?.page} moveNode={editing ? moveNode : undefined}
+								selectNode={pick} tools={{ openPalette, active, writeText: (id, children) => editing!.commit(
+									applyPageOperations(editing!.page, [{ type: 'update', id, patch: { props: { children } } }])
+								)} } occurrence={occurrence} setOccurrence={setOccurrence} documentPage={mode === 'fields' ? undefined : editing?.page} moveNode={editing ? moveNode : undefined}
 								preview={expanded} emptyPreview={emptyPreview} form={!template && !role && mode === 'fields'} closeForm={() => setMode()} exitPreview={leave} />}
 				</div>
 			</div>
@@ -377,18 +407,18 @@ export function PageWorkspace({ app, update, send, scopeRef, base, layouts, temp
 				</div>
 			</details>
 		</div>}
-		{!expanded && current && <div className="page-inspector" key={current.id}>
+		{!expanded && current && <div className="page-inspector" ref={inspector} key={current.id}>
 			{table && <div className="binding-tabs">
 				<div className="choice-list" role="group" aria-label="编辑内容">
 					<button aria-pressed={!mode} onClick={() => setMode()}>设计</button>
-					<button aria-pressed={mode === 'columns'} onClick={() => setMode('columns')}>列表列</button>
+					<button aria-pressed={mode === 'columns'} onClick={() => setMode('columns')}>列表</button>
 					<button aria-pressed={mode === 'filters'} onClick={() => setMode('filters')}>筛选</button>
 					<button aria-pressed={mode === 'fields'} title="新增与编辑表单" onClick={() => setMode('fields')}>表单</button>
 				</div>
 			</div>}
 			{table && mode ? <Pages key={table.id} app={app} update={update} send={send} table={table} mode={mode}
 				editFields={() => show('fields')} /> : editing && <SiteInspector device={device} key={current.id}
-				editing={editing} openPalette={openPalette} column={selected ? selection?.column : undefined} setMode={setMode} />}
+				editing={editing} active={active} openPalette={openPalette} column={selected ? selection?.column : undefined} setMode={setMode} />}
 		</div>}
 		{dialog === 'add' && <NewPage app={app} close={() => show(undefined)} add={add} start={start} />}
 		{(dialog === 'form' || dialog === 'fields') && <FormBuilder app={app} table={dialog === 'fields' ? table : undefined}

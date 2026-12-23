@@ -283,6 +283,38 @@ type ViewProps = Design & (
 	| { preview?: never; navigation: Navigation; records: Records; account?: Account; login: () => void; logout: () => void }
 );
 
+/** Resolve a target inside this page only. Snap distances follow the actual responsive item widths. */
+function sectionAction(root: HTMLElement, button: HTMLButtonElement) {
+	const action = button.dataset.sectionAction!;
+	const separator = action.indexOf(':');
+	const mode = action.slice(0, separator);
+	const target = root.querySelector<HTMLElement>('[data-renderer-id="' + CSS.escape(action.slice(separator + 1)) + '"]');
+	if (!target) { return; }
+	if (mode === 'jump') { target.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
+	if (mode === 'toggle') {
+		const open = target.toggleAttribute('data-expanded');
+		button.setAttribute('aria-expanded', String(open));
+		return;
+	}
+	const [first, second] = target.children;
+	if (!second) { return; }
+	const step = second.getBoundingClientRect().left - first.getBoundingClientRect().left;
+	const limit = target.scrollWidth - target.clientWidth;
+	// When the full row fits, cycle its visual order without moving React-owned DOM nodes.
+	if (limit === 0 && step !== 0) {
+		const items = Array.from(target.children) as HTMLElement[];
+		const shift = mode === 'next' ? -1 : 1;
+		for (const [index, item] of items.entries()) {
+			const order = item.style.order ? Number(item.style.order) : index;
+			item.style.order = String((order + shift + items.length) % items.length);
+		}
+		return;
+	}
+	const left = mode === 'next' ? target.scrollLeft >= limit - 1 ? 0 : target.scrollLeft + step
+		: target.scrollLeft <= 1 ? limit : target.scrollLeft - step;
+	target.scrollTo({ left, behavior: 'smooth' });
+}
+
 /** Share one material tree, navigation and dialog stack between record pages and site pages. */
 function PageContent({ target, selectPage, app, forms, records, preview, samples }: Design & DataView &
 	{ target: AppPage | PageSchema; samples?: Choices } & Pick<Navigation, 'selectPage'>) {
@@ -328,9 +360,11 @@ function PageContent({ target, selectPage, app, forms, records, preview, samples
 	const tree = <SafeRenderer schema={components} components={collectionComponents} {...bindings} />;
 	return <main className={binding ? 'site-content record-content' : 'site-content'} onClick={event => {
 		// Canvas clicks come from another Window, so a parent-realm instanceof check would fail.
-		const target = (event.target as Element).closest<HTMLButtonElement>('button[data-page]');
+		const target = (event.target as Element).closest<HTMLButtonElement>('button[data-page],button[data-section-action]');
+		if (preview?.mode !== 'design' && target?.dataset.sectionAction && !event.defaultPrevented) { sectionAction(event.currentTarget, target); }
 		if (target?.dataset.page && !event.defaultPrevented) { selectPage(target.dataset.page); }
 	}}>
+		{page.meta.font && <style>{`@font-face{font-family:PageFont;src:url(data:font/woff2;base64,${page.meta.font}) format("woff2");font-weight:100 1000}.site-content{font-family:PageFont,sans-serif}`}</style>}
 		<CollectionContext.Provider value={source}>
 			{table ? <ListScope table={table} source={source} hasFilters={tables.parts.has('filters')}>
 				{tree}

@@ -115,6 +115,7 @@ test('映射校验保护系统字段、唯一键、必填约束、列名与字�
 
 test('工作台配置文件列映射，预览中的两次同步按客户编号更新同一条记录', async t => {
 	const { find, click, edit, draft, canvas, window } = await workspace(t, dataHub());
+	await click('列表');
 	await click('添加数据源');
 	await edit(find('dialog input[placeholder]'), '新渠道');
 	await edit(find('dialog input[aria-label="客户编号的来源列"]'), '渠道编号');

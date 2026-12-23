@@ -50,3 +50,9 @@ test('脚本和样式中的 HTML 分隔符不改变单文件结构', () => {
 	assert.equal(output.studio.toString(), css);
 	assert.equal(output.application.toString(), css);
 });
+
+test('内嵌设计中的模板结束符和实体不能改变脚本或页面结构', () => {
+	const html = standaloneHtml('void 0', 'body{}', 'main{}', { value: '</template><script>alert(1)</script>&lt;' });
+	inspect(html);
+	assert.match(html, /&lt;\/template>&lt;script>alert\(1\)&lt;\/script>&amp;lt;/);
+});

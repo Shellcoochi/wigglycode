@@ -90,7 +90,15 @@ function fileHost(): Host {
 		postMessage({ command, payload }) {
 			try {
 				switch (command) {
-					case 'ready': announce(); break;
+					case 'ready': {
+						const initial = document.querySelector<HTMLTemplateElement>('template#initial-design');
+						if (initial) {
+							const { design, pages } = parseDesignArchive(JSON.parse(initial.content.textContent!));
+							archive = exportDesign(design, pages);
+						}
+						announce(!!initial);
+						break;
+					}
 					case 'draft': dirty = !!payload!.app; break;
 					case 'new': replaceDocument(exportDesign(materialize(emptyApp()), [])); break;
 					case 'importDesign': importFile(); break;
