@@ -13,7 +13,7 @@ const suites = [
 	'access', 'application', 'applicationAI', 'checkApplication', 'applicationView', 'cardDelivery', 'debugSample', 'desktop', 'deploymentStatus', 'deploymentView',
 	'designArchive', 'formEditor', 'openApi', 'pageAI', 'pageDocument', 'pageMove', 'pageWorkspace', 'projectImport',
 	'releaseUpgrade', 'remoteStatus', 'shop', 'site', 'siteAI', 'sourceEditor', 'standalone',
-	'starters', 'studioDeployment', 'validation', 'validationRunner', 'workflow'
+	'starters', 'storefrontView', 'studioDeployment', 'validation', 'validationRunner', 'workflow'
 ];
 const groups = [
 	suites.map(name => 'test/' + name + '.test.mjs'),
