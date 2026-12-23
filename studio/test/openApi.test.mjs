@@ -30,18 +30,80 @@ test('启用访问权限时仅已授权的公开读接口允许匿名请求，�
 	assert.equal(spec.components.securitySchemes.bearerAuth.scheme, 'bearer');
 	assert.deepEqual(spec.security, [token]);
 	assert.deepEqual(paths['/health'].get.security, []);
-	for (const path of ['/auth/session', '/api/schema', '/forms.json', '/api/customers', '/api/customers/{id}']) {
+	for (const path of ['/auth/session', '/api/schema', '/forms.json', '/api/customers', '/api/customers/{id}', '/api/customers/count']) {
 		const { security, responses } = paths[path].get;
 		assert.deepEqual(security, [{}, token], path);
 		assert.ok(responses[401] && responses[403]);
 	}
-	for (const operation of [paths['/api/followups'].get, paths['/api/customers'].post, paths['/api/customers/{id}'].patch]) {
+	for (const operation of [
+		paths['/api/followups'].get, paths['/api/followups/count'].get, paths['/api/customers/export'].get,
+		paths['/api/customers'].post, paths['/api/customers/{id}'].patch
+	]) {
 		assert.deepEqual(operation.security ?? spec.security, [token]);
+		assert.ok(operation.responses[401] && operation.responses[403]);
 	}
 	const [guest, member] = body(paths['/auth/session'].get.responses[200]).oneOf;
 	assert.ok(guest.required.includes('guest'));
 	assert.deepEqual(member.properties.member.required, ['name', 'organization', 'role']);
+	const publicGrant = guest.properties.grants.items.properties;
+	assert.deepEqual(publicGrant.actions.items.enum, ['view']);
+	assert.deepEqual(publicGrant.scope.enum, ['all']);
+	assert.equal(publicGrant.writeFields.maxItems, 0);
+	const grant = member.properties.grants.items;
+	assert.deepEqual(grant.required, ['pageId', 'actions']);
+	assert.deepEqual(grant.properties.actions.items.enum, ['view', 'open', 'export', 'create', 'update', 'disable', 'order', 'manageOrders']);
+	assert.deepEqual(grant.properties.scope.enum, ['all', 'own', 'organization', 'subtree']);
+	for (const key of ['readFields', 'writeFields']) {
+		assert.equal(grant.properties[key].uniqueItems, true);
+		assert.equal(grant.properties[key].items.type, 'string');
+	}
 	assert.doesNotMatch(JSON.stringify(spec), /publicReader|内部部门/);
+});
+
+test('列表、导出和详情使用单个逗号分隔的投影参数，计数只接收筛选条件', () => {
+	const { paths } = openApi(customerApp());
+	const list = paths['/api/customers'].get;
+	const detail = paths['/api/customers/{id}'].get;
+	const download = paths['/api/customers/export'].get;
+	const count = paths['/api/customers/count'].get;
+	const select = list.parameters.find(item => item.name === '$select');
+	assert.equal(select.in, 'query');
+	assert.equal(select.style, 'form');
+	assert.equal(select.explode, false);
+	assert.equal(select.schema.type, 'array');
+	assert.equal(select.schema.minItems, 1);
+	assert.equal(select.schema.uniqueItems, true);
+	assert.deepEqual(select.schema.items.enum, ['id', 'createdAt', 'code', 'name', 'phone', 'active']);
+	assert.deepEqual(detail.parameters, [select]);
+	assert.deepEqual(download.parameters, list.parameters);
+	assert.deepEqual(body(download.responses[200]), { type: 'array', items: body(detail.responses[200]) });
+	assert.deepEqual(body(list.responses[200]), body(download.responses[200]));
+	assert.deepEqual(count.parameters, list.parameters.filter(item => item.name !== '$select'));
+	assert.deepEqual(body(count.responses[200]).required, ['count']);
+	assert.deepEqual(body(count.responses[200]).properties.count, { type: 'integer', minimum: 0 });
+	for (const operation of [list, detail, download, count]) {
+		assert.ok(operation.responses[400]);
+		assert.equal(operation.responses[401], undefined);
+	}
+});
+
+test('投影只保证系统字段，关联记录不可见时可返回 null，写入和查询仍须提供有效编号', () => {
+	const app = customerApp();
+	const plain = openApi(app).components.schemas['Record.followups'];
+	assert.deepEqual(plain.required, ['id', 'createdAt']);
+	assert.equal(plain.properties.customerId.type, 'integer');
+	app.access = { roles: [], organizations: [] };
+	const { paths, components: { schemas } } = openApi(validateApplication(app));
+	const row = schemas['Record.followups'];
+	assert.deepEqual(row.required, ['id', 'createdAt']);
+	assert.deepEqual(row.properties.customerId.type, ['integer', 'null']);
+	assert.equal(row.properties.content.type, 'string');
+	assert.deepEqual(row.properties.owner.type, ['string', 'null']);
+	assert.deepEqual(schemas['Create.followups'].required, ['customerId', 'content']);
+	for (const key of ['Create.followups', 'Patch.followups']) {
+		assert.equal(schemas[key].properties.customerId.type, 'integer');
+	}
+	assert.equal(paths['/api/followups'].get.parameters.find(item => item.name === 'customerId').schema.type, 'integer');
 });
 
 test('启用状态保留旧版匿名写入，开启权限后只能经专用操作修改', () => {

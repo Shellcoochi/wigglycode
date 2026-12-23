@@ -3,6 +3,7 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import { accessSchema } from './access';
 import { editableField, tablePageId, type Application, type Field, type Table } from './application';
 
 const positiveInteger = { type: 'integer', minimum: 1, maximum: Number.MAX_SAFE_INTEGER };
@@ -43,7 +44,7 @@ function fieldType(field: Field) {
 	}
 }
 
-/** Distinguish a nullable column from one that can be omitted on insert or partial update. */
+/** Request columns follow storage constraints. Responses may omit a column or mask a foreign key. */
 function recordSchemas(table: Table, protectedApp: boolean) {
 	const writable: Record<string, object> = {};
 	const columns = Object.fromEntries(table.fields.map(field => {
@@ -64,14 +65,51 @@ function recordSchemas(table: Table, protectedApp: boolean) {
 			...(field.unique && { 'x-unique': true })
 		};
 		if (canWrite) { writable[field.id] = column; }
+		// A required foreign key is still mandatory on insert, even when the linked row is hidden on read.
+		if (protectedApp && field.type === 'reference') {
+			return [field.id, {
+				...column, type: [value.type, 'null'],
+				description: `关联 ${field.reference}.id，关联记录超出当前成员的数据范围时返回 null`
+			}];
+		}
 		return [field.id, column];
 	}));
 	const patch = { type: 'object', properties: writable, additionalProperties: false };
 	const required = table.fields.filter(field => field.required && editableField(table, field.id)).map(field => field.id);
 	return {
-		['Record.' + table.id]: complete({ ...generated, ...columns }),
+		['Record.' + table.id]: {
+			type: 'object', properties: { ...generated, ...columns }, required: Object.keys(generated), additionalProperties: false,
+			description: '始终返回 id 和 createdAt。业务字段按读取权限和 $select 返回。'
+		},
 		['Create.' + table.id]: { ...patch, required },
 		['Patch.' + table.id]: patch
+	};
+}
+
+/** Publish the vocabulary of a grant, never the application's role assignments or organization tree. */
+function sessionGrants(guest: boolean) {
+	const grant = accessSchema.shape.roles.element.shape.grants.element.shape;
+	const fields = { type: 'array', uniqueItems: true, items: text };
+	const properties = {
+		pageId: text,
+		actions: {
+			type: 'array', uniqueItems: true, contains: { const: 'view' },
+			items: { enum: guest ? ['view'] : grant.actions.element.options },
+			description: 'view 允许读取，打开管理页另需 open，导出另需 export。'
+		},
+		scope: {
+			type: 'string', enum: guest ? ['all'] : grant.scope.unwrap().options, default: 'all',
+			description: '按记录创建时的归属限制为全部、本人、本组织或本组织及其下级。'
+		},
+		readFields: { ...fields, description: '可读业务字段。省略时全部可读，空数组仅返回系统字段。' },
+		writeFields: {
+			...fields, ...(guest && { maxItems: 0 }),
+			description: '持有新增或编辑权限时可写的业务字段。省略时可填写除启用状态与流程状态以外的可读字段。'
+		}
+	};
+	return {
+		type: 'array',
+		items: { type: 'object', properties, required: ['pageId', 'actions'], additionalProperties: false }
 	};
 }
 
@@ -79,16 +117,12 @@ function recordSchemas(table: Table, protectedApp: boolean) {
 function sessionSchema(enabled: boolean, guest: boolean) {
 	const required = { const: enabled };
 	if (!enabled) { return complete({ required }); }
-	const grants = (actions: string[]) => ({
-		type: 'array',
-		items: complete({ pageId: text, actions: { type: 'array', items: { enum: actions } } })
-	});
 	return {
 		oneOf: [
-			guest ? complete({ required, guest: { const: true }, grants: grants(['view']) }) : complete({ required }),
+			guest ? complete({ required, guest: { const: true }, grants: sessionGrants(true) }) : complete({ required }),
 			complete({
 				required, member: complete({ name: text, organization: text, role: text }),
-				grants: grants(['view', 'create', 'update', 'disable', 'order', 'manageOrders'])
+				grants: sessionGrants(false)
 			})
 		]
 	};
@@ -117,17 +151,29 @@ function applicationSchema(app: Application) {
 /** Match the filters allowed by database.mjs, including generated columns and literal search. */
 function filters(table: Table) {
 	return [
-		{ in: 'query', name: 'q', description: '在所有字段中搜索', schema: { type: 'string' } },
+		{ in: 'query', name: 'q', description: '在所有可读字段中按字面值搜索，不受返回字段选择影响', schema: text },
 		...Object.entries(generated).map(([name, schema]) => ({ in: 'query', name, schema })),
 		...table.fields.map(field => ({ in: 'query', name: field.id, description: field.label, schema: fieldType(field) }))
 	];
+}
+
+/** The server accepts a single comma-separated value. Repeated query parameters are invalid. */
+function projection(table: Table) {
+	return {
+		in: 'query', name: '$select', style: 'form', explode: false,
+		description: '用逗号分隔要返回的可读字段，省略时返回全部可读字段。id 和 createdAt 始终返回。',
+		schema: {
+			type: 'array', minItems: 1, uniqueItems: true,
+			items: { type: 'string', enum: [...Object.keys(generated), ...table.fields.map(field => field.id)] }
+		}
+	};
 }
 
 /** Describe the generated server's public API, including endpoints that have no visual binding yet. */
 export function openApi(app: Application) {
 	const guest = app.access?.roles.find(role => role.id === app.access?.publicRoleId && role.grants.length);
 	const accessErrors = app.access ? {
-		401: failure('请登录，或检查成员令牌是否有效'), 403: failure('当前角色没有访问权限')
+		401: failure('请登录，或检查成员令牌是否有效'), 403: failure('当前角色没有所需的操作或字段权限')
 	} : {};
 	const schemas: Record<string, object> = {
 		Error: complete({ error: text })
@@ -142,7 +188,7 @@ export function openApi(app: Application) {
 		},
 		'/auth/session': {
 			get: {
-				operationId: 'session', summary: '读取当前身份和页面权限',
+				operationId: 'session', summary: '读取当前身份、页面操作、数据范围和字段权限',
 				...(app.access && optionalToken),
 				responses: {
 					200: response('required 表示已启用权限，guest 表示访客，member 包含成员、组织和角色名称',
@@ -155,7 +201,7 @@ export function openApi(app: Application) {
 			get: {
 				operationId: 'schema', summary: '读取应用定义',
 				...(guest && optionalToken),
-				responses: { 200: response('可访问的页面、数据表、规则和流转操作', applicationSchema(app)), ...accessErrors }
+				responses: { 200: response('可见的页面、数据表、字段和流转操作，启用权限后不返回服务端校验规则', applicationSchema(app)), ...accessErrors }
 			}
 		},
 		'/forms.json': {
@@ -163,16 +209,16 @@ export function openApi(app: Application) {
 				operationId: 'forms', summary: '读取表单布局',
 				...(guest && optionalToken),
 				responses: {
-					200: response('按表标识索引的可见表单', { type: 'object', properties: forms, additionalProperties: false }),
+					200: response('按表标识索引的可填写表单，仅包含有权编辑的输入项', { type: 'object', properties: forms, additionalProperties: false }),
 					...accessErrors
 				}
 			}
 		}
 	};
 	const readErrors = { ...accessErrors, 400: failure('参数错误'), 500: failure('服务内部错误') };
-	const missing = { 404: failure('记录不存在') };
+	const missing = { 404: failure(app.access ? '记录不存在或超出当前数据范围' : '记录不存在') };
 	const writeErrors = {
-		...readErrors, 403: failure(app.access ? '没有操作权限、直接写入状态字段或跨站写入' : '不允许跨站写入'),
+		...readErrors, 403: failure(app.access ? '没有操作或字段写入权限、直接写入状态字段或跨站写入' : '不允许跨站写入'),
 		409: failure('唯一字段冲突、违反关联规则或记录状态不允许此操作'), 422: failure('手写校验未通过')
 	};
 	const inputErrors = { 413: failure('请求内容超过 1 MiB'), 415: failure('请提交 JSON 数据') };
@@ -181,6 +227,10 @@ export function openApi(app: Application) {
 		Object.assign(schemas, recordSchemas(table, !!app.access));
 		const publicRead = guest?.grants.some(grant => grant.pageId === tablePageId(table.id) && grant.actions.includes('view'));
 		const row = reference('Record.' + table.id);
+		const rows = response('按 ID 降序排列的可见记录', { type: 'array', items: row });
+		const conditions = filters(table);
+		const select = projection(table);
+		const parameters = [...conditions, select];
 		const path = '/api/' + table.id;
 		const operation = (action: string, label: string) => ({
 			operationId: table.id + '.' + action, tags: [table.id], summary: label + table.name
@@ -188,18 +238,34 @@ export function openApi(app: Application) {
 		const request = (schema: string) => ({ required: true, ...json(reference(schema + '.' + table.id)) });
 		paths[path] = {
 			get: {
-				...operation('list', '查询'), ...(publicRead && optionalToken), parameters: filters(table),
-				responses: { 200: response('按 ID 降序排列', { type: 'array', items: row }), ...readErrors }
+				...operation('list', '查询'), ...(publicRead && optionalToken), parameters,
+				responses: { 200: rows, ...readErrors }
 			},
 			post: {
 				...operation('create', '新增'), requestBody: request('Create'),
 				responses: { 201: response('新增的记录', row), ...bodyErrors }
 			}
 		};
+		paths[path + '/count'] = {
+			get: {
+				...operation('count', '统计'), ...(publicRead && optionalToken), parameters: conditions,
+				responses: {
+					200: response('符合筛选条件的可见记录数', complete({ count: { type: 'integer', minimum: 0 } })),
+					...readErrors
+				}
+			}
+		};
+		paths[path + '/export'] = {
+			get: {
+				...operation('export', '导出'), parameters,
+				description: '按列表筛选条件导出 JSON 数组。启用权限时，成员须同时拥有 view 和 export 权限。',
+				responses: { 200: rows, ...readErrors }
+			}
+		};
 		paths[path + '/{id}'] = {
 			parameters: [idParameter],
 			get: {
-				...operation('detail', '读取'), ...(publicRead && optionalToken),
+				...operation('detail', '读取'), ...(publicRead && optionalToken), parameters: [select],
 				responses: { 200: response('记录详情', row), ...readErrors, ...missing }
 			},
 			patch: {
@@ -219,7 +285,7 @@ export function openApi(app: Application) {
 			};
 		}
 		if (table.catalog) {
-			const favorites = response('本人收藏且仍启用的商品 ID，按编号升序排列', {
+			const favorites = response('本人收藏且仍可见、启用的商品 ID，按编号升序排列', {
 				type: 'array', items: positiveInteger, uniqueItems: true
 			});
 			paths[path + '/favorites'] = {
@@ -245,7 +311,7 @@ export function openApi(app: Application) {
 			});
 			paths[path + '/orders'] = {
 				get: {
-					...operation('orders', '查看订单 · '), description: '会员查看本人的订单，具备订单管理权限的成员查看本表全部订单。',
+					...operation('orders', '查看订单 · '), description: '会员查看本人订单，订单管理员可查看其他会员的订单。仅返回所有商品均在当前数据范围内的订单。',
 					responses: { 200: response('按订单编号倒序排列', { type: 'array', items: reference('Order') }), ...readErrors }
 				},
 				post: {
@@ -263,7 +329,7 @@ export function openApi(app: Application) {
 			paths[path + '/{id}/history'] = {
 				parameters: [idParameter],
 				get: {
-					...operation('history', '查看流转历史 · '), description: '仅允许已登录且有该表查看权的成员读取',
+					...operation('history', '查看流转历史 · '), description: '仅允许已登录且可读取该记录和流程状态的成员查看。',
 					responses: {
 						200: response('最近的操作排在最前', { type: 'array', items: reference('HistoryEntry') }),
 						...readErrors, ...missing
