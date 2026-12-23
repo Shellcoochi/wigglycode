@@ -11,7 +11,7 @@ import { applicationPrompt, modelContext, proposeApplication } from './applicati
 import { checkApplication } from './checkApplication';
 import { debugSample } from './debugSample';
 import { exportDesign, parseDesignArchive, portablePage, type Design } from './forms';
-import { buildEnvironment, customFile } from './generation';
+import { buildEnvironment, businessFile, customFile } from './generation';
 import type { ModelSettings } from './modelSettings';
 import type { PageSchema } from './pageModel';
 import { planImport } from './projectImport';
@@ -212,7 +212,9 @@ export class Studio {
 
 	private async validate(input: string, debug: boolean) {
 		const { root } = this.workspace;
-		if (!existsSync(join(root, customFile))) { throw new Error('请先编辑并保存校验模块'); }
+		if (![customFile, businessFile].some(file => existsSync(join(root, file)))) {
+			throw new Error('请先编辑并保存校验模块或业务函数');
+		}
 		await this.options.trustProject();
 		this.status('busy', debug ? '正在调试校验模块…' : '正在运行校验样例…');
 		const request = this.request = new AbortController();

@@ -13,7 +13,7 @@ import { test } from 'node:test';
 import { customerApp } from '../out/application.js';
 import { materialize } from '../out/forms.js';
 import { generate } from '../out/generation.js';
-import { detail, migrate, RequestError, write } from '../runtime/database.mjs';
+import { detail, migrate, RequestError, validationChain, write } from '../runtime/database.mjs';
 
 const extension = join(import.meta.dirname, '..');
 const checker = join(extension, 'runtime/check-validation.mjs');
@@ -99,6 +99,21 @@ test('校验代码抛错、误用异步函数、返回类型不符及导出缺�
 		assert.match(error, /^校验异常/);
 		assert.match(error, expected);
 	}
+});
+
+test('字段规则只检查绑定表，声明顺序决定首个错误，异步返回与无效绑定不会放行', () => {
+	const target = { tableId: 'customers', fieldId: 'code' };
+	const input = { tableId: 'customers', record: { code: 'AA' }, operation: 'create' };
+	const app = customerApp();
+	const hook = () => '校验模块拒绝';
+	const reject = { ...target, check: value => value === 'AA' ? '字段规则拒绝' : undefined };
+	const validate = validationChain(hook, [reject, { ...target, check: () => '第二个错误' }], app);
+	assert.equal(validate(input), '字段规则拒绝');
+	assert.equal(validate({ ...input, tableId: 'followups' }), '校验模块拒绝');
+	assert.throws(() => validationChain(hook, [target], app), /check 函数/);
+	assert.throws(() => validationChain(hook, undefined, app), /导出 rules/);
+	const asyncRule = { ...target, check: async () => undefined };
+	assert.throws(() => validationChain(hook, [asyncRule], app)(input), /必须同步返回/);
 });
 
 test('样例不完整或格式错误时不执行手写模块', () => {

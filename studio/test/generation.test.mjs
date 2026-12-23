@@ -20,10 +20,15 @@ import { fromBuffer } from 'yauzl';
 import { customerApp } from '../out/application.js';
 import { Delivery } from '../out/delivery.js';
 import { exportDesign, materialize, parseDesign, portable } from '../out/forms.js';
-import { buildEnvironment, customFile, exportSource, generate, sourceArchive } from '../out/generation.js';
+import { buildEnvironment, businessFile, customFile, exportSource, generate, sourceArchive, withBuiltSource } from '../out/generation.js';
 
 const extension = join(import.meta.dirname, '..');
 const read = file => readFileSync(file, 'utf8');
+const business = read(join(extension, 'runtime/business.mts')) + `
+const check: Check = value => value === 'INVALID' ? '请修改示例值' : undefined;
+rules.push({ tableId: 'customers', fieldId: 'code', check });
+rules.push({ tableId: 'followups', fieldId: 'content', check });
+`;
 const validator = `export function validate({ tableId, record }) {
 	if (tableId === 'followups' && !record.content.trim()) {
 		return '跟进内容不能全为空格';
@@ -81,23 +86,28 @@ async function unpack(archive, destination) {
 test('重复生成和源码压缩包逐字节一致，设计包可重开且不携带连接或样本', async () => {
 	using temp = mkdtempDisposableSync(join(tmpdir(), 'generate-'));
 	const { design, build } = project(temp.path);
+	writeFileSync(join(temp.path, businessFile), business);
 	const clean = portable(design);
 	assert.deepEqual(clean.forms.customers.dataSources[0].config, {});
 	assert.match(JSON.stringify(design), /PRIVATE_KEY_001/);
 	const saved = JSON.stringify(exportDesign(clean, []));
 	assert.doesNotMatch(saved, /PRIVATE_KEY_001|PRIVATE_ROW_001/);
+	assert.doesNotMatch(saved, /请修改示例值/);
 	const first = await build();
 	const second = await build(parseDesign(JSON.parse(saved)));
 	assert.equal(first.version, second.version);
 	assert.deepEqual(first.files, second.files);
 	assert.deepEqual(await sourceArchive(first), await sourceArchive(second));
 	assert.equal(read(join(temp.path, customFile)), validator);
+	assert.equal(read(join(temp.path, businessFile)), business);
+	assert.equal(second.files[businessFile], business);
 	assert.deepEqual(JSON.parse(first.files['public/forms.json']), clean.forms);
 });
 
 test('单独导出不改写生成目录，离线解压、构建并执行包内的手写校验', async () => {
 	using temp = mkdtempDisposableSync(join(tmpdir(), 'source-export-'));
 	const { id, design, build } = project(temp.path);
+	writeFileSync(join(temp.path, businessFile), business);
 	const zip = () => exportSource(extension, process.execPath, temp.path, id, design);
 	const direct = await zip();
 	assert.equal(existsSync(join(temp.path, '.wiggly')), false);
@@ -117,24 +127,52 @@ test('单独导出不改写生成目录，离线解压、构建并执行包内�
 	assert.ok(names.includes('check-validation.mjs'));
 	assert.ok(!names.includes('.env'));
 	assert.equal(read(join(output, customFile)), validator);
+	assert.equal(read(join(output, businessFile)), business);
 	assert.equal(read(join(output, 'public/index.html')), generated.files['public/index.html']);
 	await promisify(execFile)(process.execPath, ['build.mjs'], {
 		cwd: output, env: { SystemRoot: process.env.SystemRoot }, timeout: 10000
 	});
 	const { write, list } = await import(pathToFileURL(join(output, 'database.mjs')).href);
-	const { validate } = await import(pathToFileURL(join(output, customFile)).href);
+	const { loadValidation } = await import(pathToFileURL(join(output, 'server.mjs')).href);
 	using db = new DatabaseSync(':memory:');
 	db.exec(read(join(output, 'schema.sql')));
 	const app = JSON.parse(read(join(output, 'application.json')));
+	const validate = await loadValidation(app);
 	const [customers, followups] = app.tables;
+	await assert.rejects(loadValidation({ tables: [customers] }), /字段不存在.*followups.content/);
+	assert.throws(() => write(db, app, customers, 'create', undefined, { code: 'INVALID', name: '客户' }, validate),
+		{ status: 422, message: '请修改示例值' });
+	assert.deepEqual(list(db, customers, new URLSearchParams()), []);
 	const customer = write(db, app, customers, 'create', undefined, { code: 'C001', name: '测试客户' }, validate);
 	const follow = content => write(db, app, followups, 'create', undefined, { customerId: customer.id, content }, validate);
+	assert.throws(() => follow('INVALID'), { status: 422, message: '请修改示例值' });
 	assert.throws(() => follow('   '), { status: 422, message: '跟进内容不能全为空格' });
 	assert.deepEqual(list(db, followups, new URLSearchParams()), []);
 	const record = follow('已联系');
 	write(db, app, customers, 'disable', customer.id, { active: false }, validate);
 	assert.throws(() => follow('再次联系'), { status: 409 });
 	assert.deepEqual(list(db, followups, new URLSearchParams()), [record]);
+});
+
+test('重复生成前核对业务函数快照，业务函数参与版本计算，构建不执行手写代码', async () => {
+	using temp = mkdtempDisposableSync(join(tmpdir(), 'source-business-'));
+	const { id, design, build } = project(temp.path);
+	const first = await build();
+	const path = join(temp.path, businessFile);
+	await assert.rejects(withBuiltSource(extension, process.execPath, temp.path, id, design, async (_, check) => {
+		writeFileSync(path, business);
+		await check();
+	}), /业务函数已更改/);
+	await promisify(execFile)(process.execPath, [
+		join(extension, 'node_modules/typescript/bin/tsc'), '--ignoreConfig', '--noEmit', '--target', 'es2024',
+		'--module', 'nodenext', '--strict', '--erasableSyntaxOnly', '--skipLibCheck', path
+	], { cwd: temp.path, timeout: 20000 });
+	writeFileSync(path, business + '\nthrow new Error("仅运行时加载");');
+	const second = await build();
+	assert.notEqual(first.version, second.version);
+	writeFileSync(path, 'export const rules = [;');
+	await assert.rejects(build(), /SyntaxError/);
+	assert.equal(read(join(first.directory, businessFile)), second.files[businessFile]);
 });
 
 test('拒绝覆盖、确认期间继续编辑、无效手写代码和自建文件均保留原输出', async () => {

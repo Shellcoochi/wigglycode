@@ -9,7 +9,9 @@
 .studio dialog:has(.code-panel) { width: min(1100px, 94vw); }
 .studio .modal-content:has(.code-panel) { padding: 0; }
 .studio .code-panel { display: flex; flex-direction: column; height: min(700px, 67vh); min-height: 0; }
-.studio .code-panel :is(.code-tabs, .code-path, .error) { padding: 8px 18px; border-bottom: 1px solid var(--line); }
+.studio .code-panel :is(.code-tabs, .code-path, .rule-snippet, .error) { padding: 8px 18px; border-bottom: 1px solid var(--line); }
+.studio .code-panel :is(.code-tabs, .rule-snippet) { flex-wrap: wrap; }
+.studio .code-panel .rule-snippet select { flex-basis: 185px; }
 .studio .code-panel .code-path { background: var(--surface); }
 .studio .code-panel select { min-width: 0; flex: 1; max-width: calc(100% - 55px); }
 .studio .code-panel .code-tabs [aria-pressed="true"] { color: var(--link); background: var(--tint); }

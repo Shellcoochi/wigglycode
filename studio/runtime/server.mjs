@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { backup, DatabaseSync } from 'node:sqlite';
 import { synchronize, syncRuns } from './sync.mjs';
 import { authenticate, authorize, authorizePayment, authorizeStore, authorizeWorkflow, issueMember, revokeMember, visibleForms, visibleSchema } from './access.mjs';
-import { actions, aggregate, count, detail, favorites, fulfillOrder, history, list, migrate, migrationPlan, orders, placeOrder, RequestError, schemaSql, setFavorite, transition, write } from './database.mjs';
+import { actions, aggregate, count, detail, favorites, fulfillOrder, history, list, migrate, migrationPlan, orders, placeOrder, RequestError, schemaSql, setFavorite, transition, validationChain, write } from './database.mjs';
 import { decidePublication, versions } from './publication.mjs';
 
 const orderPath = /^\/api\/(?<tableId>[^/]+)\/orders\/(?<orderId>[1-9]\d*)\/(?<operation>payment|fulfill)$/;
@@ -19,6 +19,14 @@ const filename = join(directory, 'app.sqlite');
 const assetTypes = new Map([
 	['/index.html', 'text/html'], ['/app.js', 'text/javascript'], ['/app.css', 'text/css']
 ]);
+
+/** Keep user code outside schema inspection, upgrades and member administration. */
+export async function loadValidation(application) {
+	const { validate } = await import('./custom/validate.mjs');
+	const { rules } = await import('./custom/business.mts');
+	return validationChain(validate, rules, application);
+}
+
 const recordPath = /^\/api\/(?<tableId>[^/]+)(?:\/(?<query>count|export|aggregate)|\/(?<store>orders|favorites)|\/(?<recordId>[1-9]\d*)(?:\/(?<action>disable|history|actions|versions|transitions\/(?<transitionId>[a-zA-Z0-9_-]+)))?)?$/;
 
 function send(response, status, data) {
@@ -309,10 +317,7 @@ async function main() {
 			break;
 		}
 		case undefined: {
-			const { validate } = await import('./custom/validate.mjs');
-			if (typeof validate !== 'function') {
-				throw new Error('custom/validate.mjs 应导出 validate 函数');
-			}
+			const validate = await loadValidation(application);
 			mkdirSync(directory, { recursive: true, mode: 0o700 });
 			const database = new DatabaseSync(filename, { timeout: 5000 });
 			migrate(database, application);

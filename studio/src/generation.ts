@@ -20,9 +20,18 @@ import { identifier, parseValue } from './pageModel';
 const execute = promisify(execFile);
 const manifest = '.wiggly-files.json';
 const json = (value: unknown) => JSON.stringify(value, null, 2) + '\n';
-const hash = (text: string) => createHash('sha256').update(text).digest('hex');
+
+/** Hash bytes and generated UTF-8 text identically in build and deployment manifests. */
+export const hash = (text: string | Buffer) => createHash('sha256').update(text).digest('hex');
 
 export const customFile = 'custom/validate.mjs';
+export const businessFile = 'custom/business.mts';
+
+/** Shared allowlist for the source editor, build templates and deployment review. */
+export const projectModules = {
+	validation: { path: customFile, template: 'runtime/validate.mjs', title: '校验模块' },
+	business: { path: businessFile, template: 'runtime/business.mts', title: '业务函数' }
+} as const;
 
 export interface Source {
 	directory: string;
@@ -47,7 +56,8 @@ export async function buildEnvironment(node: string) {
 }
 
 /** Build only the application's bundled templates. Syntax checks never import user-written modules. */
-export async function buildSource(assets: string, node: string, directory: string, projectId: string, design: Design, custom?: string): Promise<Source> {
+export async function buildSource(assets: string, node: string, directory: string, projectId: string, design: Design,
+	custom?: string, business?: string): Promise<Source> {
 	const { app, forms } = portable(design);
 	if (!pageCount(app)) { throw new Error('请先添加页面'); }
 	const read = (file: string) => readFile(join(assets, file), 'utf8');
@@ -60,7 +70,8 @@ export async function buildSource(assets: string, node: string, directory: strin
 		'public/app.js': await read('webview-dist/app.js'),
 		'public/app.css': await read('webview-dist/app.css'),
 		'frontend/build.mjs': await read('runtime/frontend.mjs'),
-		[customFile]: custom ?? await read('runtime/validate.mjs'),
+		[customFile]: custom ?? await read(projectModules.validation.template),
+		[businessFile]: business ?? await read(projectModules.business.template),
 		'.env.example': 'HOST=127.0.0.1\nPORT=3000\nDATA_DIR=./data\nWIGGLY_PAYMENT_TOKEN=\n',
 		'.dockerignore': '.env\ndata/\n.git/\n*.log\nfrontend/\n',
 		'package.json': json({
@@ -119,25 +130,45 @@ async function describe(path: string) {
 	}
 }
 
-async function readHook(root: string) {
-	const hook = join(root, customFile);
-	await describe(dirname(hook));
-	return await describe(hook) ? readFile(hook, 'utf8') : undefined;
+/** Only these project modules may enter a release or a sample run. Never follow links into unrelated files. */
+export async function modulePaths(root: string) {
+	const directory = join(root, 'custom');
+	const parent = await describe(directory);
+	if (parent && !parent.isDirectory()) { throw new Error('custom 必须是工程目录'); }
+	async function pathFor(name: typeof customFile | typeof businessFile) {
+		const path = join(root, name);
+		const info = await describe(path);
+		if (!info) { return undefined; }
+		if (!info.isFile() || info.nlink !== 1) { throw new Error('代码模块必须是普通文件且不能使用链接 · ' + name); }
+		return path;
+	}
+	return { validation: await pathFor(customFile), business: await pathFor(businessFile) };
+}
+
+/** Keep missing files distinct from saved templates. Creating either during confirmation invalidates the build. */
+async function readModules(root: string) {
+	const paths = await modulePaths(root);
+	return {
+		validation: paths.validation && await readFile(paths.validation, 'utf8'),
+		business: paths.business && await readFile(paths.business, 'utf8')
+	};
 }
 
 /** A proposal and its confirmation must refer to exactly the same user code. */
-async function checkHook(root: string, expected: string | undefined) {
-	if (await readHook(root) !== expected) { throw new Error('校验模块已更改，请重新构建'); }
+async function checkModules(root: string, expected: Awaited<ReturnType<typeof readModules>>) {
+	const current = await readModules(root);
+	if (current.validation !== expected.validation) { throw new Error('校验模块已更改，请重新构建'); }
+	if (current.business !== expected.business) { throw new Error('业务函数已更改，请重新构建'); }
 }
 
 /** Export, preflight and deployment consume the same immutable build, separate from the user's editable tree. */
 export async function withBuiltSource<T>(assets: string, node: string, root: string, projectId: string, design: Design,
 	use: (source: Source, checkHook: () => Promise<void>) => Promise<T>): Promise<T> {
-	const hook = await readHook(root);
+	const modules = await readModules(root);
 	const stage = await mkdtemp(join(tmpdir(), 'wiggly-build-'));
 	try {
-		const source = await buildSource(assets, node, stage, projectId, design, hook);
-		return await use(source, () => checkHook(root, hook));
+		const source = await buildSource(assets, node, stage, projectId, design, modules.validation, modules.business);
+		return await use(source, () => checkModules(root, modules));
 	} finally {
 		await rm(stage, { recursive: true, force: true });
 	}
@@ -185,8 +216,8 @@ export async function generate(assets: string, node: string, root: string, proje
 	await mkdir(base, { recursive: true });
 	const stage = await mkdtemp(join(base, 'build-'));
 	try {
-		const hook = await readHook(root);
-		const source = await buildSource(assets, node, stage, projectId, design, hook);
+		const modules = await readModules(root);
+		const source = await buildSource(assets, node, stage, projectId, design, modules.validation, modules.business);
 		const hashes = Object.fromEntries(Object.entries(source.files).map(([name, text]) => [name, hash(text)]));
 		await writeFile(join(stage, manifest), json(hashes));
 		const exists = await describe(directory);
@@ -200,7 +231,7 @@ export async function generate(assets: string, node: string, root: string, proje
 			}
 		}
 		// A native confirmation dialog may stay open while another editor modifies the project.
-		await checkHook(root, hook);
+		await checkModules(root, modules);
 		check?.();
 		const previous = join(base, 'previous-' + randomUUID());
 		if (exists) { await rename(directory, previous); }

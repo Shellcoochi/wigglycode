@@ -28,7 +28,8 @@ class RemoteStatus(unittest.TestCase):
         self.manifest = self.root / ".wiggly-deploy.json"
         self.ids = dict(active="a" * 32, previous="b" * 32)
         self.files = {"project-id.txt": "example\n", "compose.yaml": "services: {}\n",
-                      "version.txt": "0123456789abcdef\n", "custom/validate.mjs": "export function validate() {}\n"}
+                      "version.txt": "0123456789abcdef\n", "custom/validate.mjs": "export function validate() {}\n",
+                      "custom/business.mts": "export {}\n"}
         self.version = self.files["version.txt"].strip()
         self.running = False
         self.plan = dict(sql=[], blocked=[])

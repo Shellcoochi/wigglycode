@@ -199,6 +199,25 @@ node --env-file-if-exists=.env server.mjs --revoke 小李
 - 需要在独立目录演练升级时，先指定一个空的 `DATA_DIR`，在新版源码目录执行 `node server.mjs --upgrade-from /path/to/old/app.sqlite`。命令只读打开旧库，用 SQLite 备份生成新库，在新库内迁移后退出。目标已存在 `app.sqlite` 时会拒绝覆盖。演练不启动服务，正式切换前仍需停止旧库写入并制作最新备份。
 - 手工回退先停止新服务，另存当前数据库，再将升级前的数据库与旧版代码配对启动。新版本写入的记录保留在另存的副本中，需按业务规则合并。
 
+## 复用业务函数
+
+`custom/business.mts` 是服务端 TypeScript 模块。在模块末尾把同一个函数注册给多张表。以下示例适用于客户管理工程。
+
+```ts
+const checkLength: Check = value => {
+	if (typeof value === 'string' && value.trim().length > 80) { return '请将名称缩短到 80 字以内'; }
+	return undefined;
+};
+rules.push({ tableId: 'customers', fieldId: 'name', check: checkLength });
+rules.push({ tableId: 'followups', fieldId: 'owner', check: checkLength });
+```
+
+每条规则使用表和字段的标识。服务启动时检查所有绑定，改名或删除字段后要同步修改手写规则。写入时按注册顺序执行当前表的规则，再执行 `custom/validate.mjs` 中的 `validate`。任何一项返回错误字符串都会中止写入并回滚事务。函数须同步完成，不得返回 Promise。错误文案直接对调用者可见。
+
+函数的第一个参数是当前字段写入前的候选值。第二个参数 `change` 包含表、操作、完整候选记录和更新前记录。可用 `change.operation === 'transition'` 判断流程操作，读取 `change.transition.id` 和 `change.member.role`。文件同步、订单扣减及退款回库也会触发对应表的写入校验。
+
+只使用 Node.js 24 支持的可擦除类型语法。构建检查语法，不执行手写模块，不进行静态类型推断。需要完整类型检查时可在装有 TypeScript 6 的环境运行 `tsc --ignoreConfig --noEmit --strict --target es2024 --module nodenext --erasableSyntaxOnly custom/business.mts`。工程只交付这两个手写模块，请保持它们自包含。运行和调试会执行本地代码，仅使用可信工程。
+
 ## 离线检查自定义校验
 
 在源码包以外创建一个 JSON 文件，按自己应用的表和字段填写传给 `validate` 的完整记录。以下是跟进记录的新增样例。
@@ -211,7 +230,7 @@ node --env-file-if-exists=.env server.mjs --revoke 小李
 }
 ```
 
-运行 `npm run check:validation -- /path/to/case.json`。离线检查支持新增、更新和停用样例。更新和停用分别用 `update`、`disable`，同时提供 `previous` 原记录和包含所有字段的 `record`。检查脚本直接调用 `custom/validate.mjs`，不启动 HTTP 服务，也不查询数据库或检查外键。校验模块是本地代码，请先确认其可信。
+运行 `npm run check:validation -- /path/to/case.json`。更新、停用和流程操作分别用 `update`、`disable`、`transition`，同时提供 `previous` 原记录和包含所有字段的 `record`。流程样例还要提供 `transition`（id、name、from、to、roleId）和 `member`（name、organization、role）。检查脚本执行上述两个模块，不启动 HTTP 服务，也不查询数据库或检查外键及成员权限。
 
 退出码 0 代表通过，1 代表业务拒绝，2 代表代码异常，3 代表样例读取或格式错误。需要断点时可用 `node --inspect-brk check-validation.mjs /path/to/case.json`。
 

@@ -151,7 +151,7 @@ export class Publish {
 				return this.running('应用正在运行', await runtime.run(source.directory, data, source.version));
 			}
 			case 'exportSource': {
-				this.options.status('busy', '正在打包当前设计和手写校验模块…');
+				this.options.status('busy', '正在打包当前设计、校验和业务扩展模块…');
 				const { version, archive } = await exportSource(assets, 'node', root, projectId, design);
 				const path = await this.options.exportFile('zip', archive, check);
 				return this.options.status('ok', '已导出独立源码', { details: path, version });
@@ -159,7 +159,7 @@ export class Publish {
 			case 'preflight':
 			case 'deploy':
 			case 'plan':
-				this.options.status('busy', '正在构建当前设计和校验模块…');
+				this.options.status('busy', '正在构建当前设计、校验和业务扩展模块…');
 				return withBuiltSource(assets, 'node', root, projectId, design, async (source, checkHook) => {
 					check();
 					if (command === 'plan') {
@@ -271,11 +271,11 @@ export class Publish {
 			location(target), status.active ? '当前版本 ' + status.active.version + '\n' + status.active.data : '首次发布',
 			'待发布版本 ' + version, '新版本数据位置 · ' + data, status.issue
 		].filter(Boolean).join('\n');
-		const effect = '\n发布当前设计和已保存的校验模块。运行文件相同且服务健康时复用当前实例，切换版本会短暂停机。';
+		const effect = '\n发布当前设计和已保存的校验、业务扩展模块。运行文件相同且服务健康时复用当前实例，切换版本会短暂停机。';
 		if ('alias' in target) {
 			const action = preview ? '预检' : '发布';
 			await this.options.confirm(action + '「' + name + '」？', action, context +
-				'\n将通过 SSH 上传运行文件和校验模块，在远端构建镜像并检查迁移。' + (preview ? '预检不会切换服务。' : effect));
+				'\n将通过 SSH 上传运行文件及校验、业务扩展模块，在远端构建镜像并检查迁移。' + (preview ? '预检不会切换服务。' : effect));
 		}
 		await check();
 		// Remote deploy already plans inside the Compose lock. Avoid uploading and building the image twice.

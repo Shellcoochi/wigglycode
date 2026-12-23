@@ -63,6 +63,7 @@ test('预览只读，导出的建库脚本和服务端迁移一致，危险变�
 });
 
 async function start(root, env) {
+	copyFileSync(join(import.meta.dirname, '../runtime/business.mts'), join(root, 'custom/business.mts'));
 	const child = spawn(process.execPath, ['server.mjs'], { cwd: root, env });
 	const exit = once(child, 'exit');
 	let log = '';
@@ -107,6 +108,7 @@ test('独立服务执行写入规则与手写校验，停用和增量升级保�
 		writeFileSync(join(root, 'public/forms.json'), '{"next":true}');
 		assert.deepEqual(await api('/forms.json'), {});
 		await api('/custom/validate.mjs', 'GET', undefined, 404);
+		await api('/custom/business.mts', 'GET', undefined, 404);
 		const customer = { code: 'C01', name: '春风 100%' };
 		const created = await api('/api/customers', 'POST', customer, 201);
 		assert.equal(created.active, true);

@@ -62,7 +62,7 @@ function Delivery({ send, app, history, deployment, report }: Pick<Editor, 'send
 		<div className="binding-grid">
 			<div className="box stack">
 				<h3><Icon name="folder-opened" />工程文件</h3>
-				<p>设计包保留全部页面和顺序，不含连接配置。独立源码和部署包按当前设计和已保存的校验模块构建，不包含生成目录里的手动改动。</p>
+				<p>设计包保留全部页面和顺序，不含连接配置。独立源码和部署包使用当前设计、已保存的校验模块和业务函数，不包含生成目录里的手动改动。</p>
 				<div className="row">
 					<ActionButton icon="export" onClick={() => send('exportDesign')}>导出设计</ActionButton>
 					<ActionButton icon="export" disabled={empty} onClick={() => send('exportSource')}>导出独立源码</ActionButton>
@@ -372,7 +372,7 @@ function Studio() {
 			rename(undefined);
 		}}><label>应用名称<Input required value={name} onChange={e => rename(e.target.value)} /></label></Dialog>}
 		{modelSettings && <ModelSettings onClose={() => setModelSettings(false)} />}
-		{file && <CodePanel file={file} close={() => openFile(undefined)} />}
+		{file && <CodePanel app={app} file={file} close={() => openFile(undefined)} />}
 		{editing && layouts?.forms && <FormEditor page={editing} design={{ app, forms: layouts.forms }} save={page => window.wiggly!.savePage(page, state.version)} close={() => editForm(undefined)} />}
 		{target && <TargetDialog current={target} finish={value => { setTarget(undefined); window.wiggly!.respondTarget(value); }} />}
 		{selection && <ChoosePage pages={selection} finish={pageId => {

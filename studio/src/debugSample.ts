@@ -46,7 +46,7 @@ export async function debugSample(root: string, program: string, args: string[],
 					report('连接本机调试器', [
 						'在 Chrome 打开 chrome://inspect，点击 Configure，添加 127.0.0.1:' + port + '。',
 						'找到 check-validation.mjs，点击 inspect。在 Sources 中继续执行或单步调试。',
-						'如需在校验逻辑中暂停，可在 validate 函数内加入 debugger 语句。调试结束后关闭 DevTools。'
+						'可在业务函数或 validate 内加入 debugger 语句。调试结束后关闭 DevTools。'
 					].join('\n'));
 					ready = true;
 				} catch {

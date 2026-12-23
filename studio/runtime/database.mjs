@@ -612,6 +612,43 @@ export function runValidation(validate, change) {
 	return message;
 }
 
+/**
+ * Resolve field bindings once when the application starts. A renamed field must not silently
+ * disable its rule. Standalone samples without a schema check the submitted row instead.
+ */
+export function validationChain(validate, rules, application) {
+	if (typeof validate !== 'function') { throw new TypeError('custom/validate.mjs 应导出 validate 函数'); }
+	if (!Array.isArray(rules)) { throw new TypeError('custom/business.mts 应导出 rules 数组'); }
+	const byTable = new Map();
+	for (const [index, rule] of rules.entries()) {
+		const at = 'custom/business.mts 第 ' + (index + 1) + ' 条规则';
+		if (!rule || typeof rule.tableId !== 'string' || !rule.tableId || typeof rule.fieldId !== 'string' ||
+			!rule.fieldId || typeof rule.check !== 'function') {
+			throw new TypeError(at + '须指定 tableId、fieldId 和 check 函数');
+		}
+		const { tableId, fieldId, check } = rule;
+		if (application && !application.tables.find(item => item.id === tableId)?.fields.some(item => item.id === fieldId)) {
+			throw new Error(at + '引用的字段不存在 · ' + tableId + '.' + fieldId);
+		}
+		if (!byTable.has(tableId)) { byTable.set(tableId, []); }
+		byTable.get(tableId).push(change => {
+			if (!Object.hasOwn(change.record, fieldId)) { throw new Error(at + '的样例缺少字段 · ' + fieldId); }
+			return check(change.record[fieldId], change);
+		});
+	}
+	return change => {
+		const checks = byTable.get(change.tableId);
+		if (checks) {
+			const snapshot = Object.freeze({ ...change });
+			for (const check of checks) {
+				const error = runValidation(check, snapshot);
+				if (error !== undefined) { return error; }
+			}
+		}
+		return validate(change);
+	};
+}
+
 function validateChange(validate, change) {
 	const message = runValidation(validate, change);
 	if (message !== undefined) {

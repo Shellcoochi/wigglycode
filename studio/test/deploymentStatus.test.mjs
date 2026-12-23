@@ -15,7 +15,7 @@ import { Delivery } from '../out/delivery.js';
 const read = file => readFileSync(file, 'utf8');
 const files = [
 	'application.json', 'server.mjs', 'database.mjs', 'access.mjs', 'publication.mjs', 'sync.mjs', 'build.mjs', 'package.json', 'schema.sql', 'Dockerfile', 'compose.yaml',
-	'custom/validate.mjs', 'public/index.html', 'public/app.js', 'public/app.css', 'public/forms.json'
+	'custom/validate.mjs', 'custom/business.mts', 'public/index.html', 'public/app.js', 'public/app.css', 'public/forms.json'
 ];
 
 /** The package contains inert bytes only. No executable, process or network port is needed in these tests. */
@@ -154,7 +154,7 @@ test('健康服务复用前逐项比较发布内容，相同版本号下的手�
 	assert.deepEqual(await delivery.deploy(source, target, expected), { ...running, reused: true });
 	assert.equal(plan.mock.callCount(), 0);
 	plan.mock.mockImplementation(async () => ({ sql: [], blocked: ['模拟预检中止'] }));
-	for (const name of ['custom/validate.mjs', 'public/app.js', 'build.mjs']) {
+	for (const name of ['custom/validate.mjs', 'custom/business.mts', 'public/app.js', 'build.mjs']) {
 		const path = join(source, name);
 		writeFileSync(path, 'changed');
 		await assert.rejects(delivery.deploy(source, target, expected), /模拟预检中止/);

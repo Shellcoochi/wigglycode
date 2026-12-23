@@ -9,7 +9,7 @@ import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { z } from 'zod';
-import { deploymentPort, type Running } from './delivery';
+import { deploymentFiles, deploymentPort, type Running } from './delivery';
 import { deploymentStatusSchema, type DeploymentStatus, type ExpectedRelease } from './deploymentStatus';
 import { identifier, parseValue } from './pageModel';
 
@@ -29,11 +29,6 @@ type Command =
 	| { action: 'rollback' | 'resume' | 'stop'; expected?: ExpectedRelease };
 const plan = z.object({ sql: z.array(z.string()), blocked: z.array(z.string()) });
 const version = z.string().regex(/^[0-9a-f]{16}$/);
-const files = [
-	'project-id.txt', 'version.txt', 'application.json', 'server.mjs', 'database.mjs', 'access.mjs', 'publication.mjs', 'sync.mjs', 'build.mjs',
-	'custom/validate.mjs', 'public/index.html', 'public/app.js', 'public/app.css', 'public/forms.json',
-	'package.json', 'schema.sql', 'Dockerfile', 'compose.yaml'
-];
 
 /** Require an explicit host alias. Do not accept a free-form destination, SSH options or a password. */
 async function checkTarget(target: RemoteTarget): Promise<void> {
@@ -53,12 +48,12 @@ async function checkTarget(target: RemoteTarget): Promise<void> {
 /** Send generated files only. A workspace cannot replace the remote Compose or build instructions. */
 async function bundle(source: string, runtime: string, projectId: string): Promise<Record<string, string>> {
 	const contents: Record<string, string> = {};
-	for (const directory of new Set(files.map(file => dirname(join(source, file))))) {
+	for (const directory of new Set(deploymentFiles.map(file => dirname(join(source, file))))) {
 		if (!(await lstat(directory)).isDirectory()) {
 			throw new Error('不能从链接目录发布 · ' + directory);
 		}
 	}
-	for (const name of files) {
+	for (const name of deploymentFiles) {
 		const path = join(source, name);
 		const info = await lstat(path);
 		if (!info.isFile() || info.nlink !== 1) {

@@ -5,13 +5,14 @@
 
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempDisposableSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, linkSync, mkdirSync, mkdtempDisposableSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { devNull, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
+import { pathToFileURL } from 'node:url';
 import { buildSync } from 'esbuild';
 import { JSDOM } from 'jsdom';
-import { customFile } from '../out/generation.js';
+import { businessFile, customFile } from '../out/generation.js';
 import { SourceEditor } from '../out/sourceEditor.js';
 
 const design = '.lowcode/application.json';
@@ -36,7 +37,7 @@ test('查看工程不会写入校验文件；只有主动保存才创建文件�
 	assert.equal(first.revision, null);
 	assert.match(first.text, /export function validate/);
 	assert.equal(existsSync(path(customFile)), false);
-	const save = (revision, text) => editor.handle({ action: 'save', revision, text });
+	const save = (revision, text) => editor.handle({ action: 'save', file: 'validation', revision, text });
 	const saved = await save(first.revision, first.text);
 	assert.deepEqual(await open('validation'), saved);
 	await assert.rejects(save(null, '并发写'), /外部修改/);
@@ -51,12 +52,31 @@ test('设计文件只读，校验模块无法指定保存路径，不接受指�
 	const { path, open, editor } = fixture(t);
 	const before = await open('design');
 	assert.equal(before.text, '{"name":"小店"}\n');
-	await assert.rejects(editor.handle({ action: 'save', text: '改写', path: design, revision: null }));
+	await assert.rejects(editor.handle({ action: 'save', file: 'validation', text: '改写', path: design, revision: null }));
 	symlinkSync(path('.lowcode'), path('custom'), 'junction');
 	await assert.rejects(open('validation'), /链接/);
-	await assert.rejects(editor.handle({ action: 'save', text: '新建', revision: null }), /链接/);
+	await assert.rejects(editor.handle({ action: 'save', file: 'validation', text: '新建', revision: null }), /链接/);
 	assert.deepEqual(await open('design'), before);
 	assert.equal(existsSync(path('.lowcode/validate.mjs')), false);
+});
+
+test('业务函数独立保存和检查冲突，拒绝任意写入目标和硬链接', async t => {
+	const { editor, path, write, open } = fixture(t);
+	const blank = await open('business');
+	assert.equal(blank.path, businessFile);
+	assert.match(blank.text, /export type Check/);
+	assert.equal(existsSync(path(businessFile)), false);
+	const command = { action: 'save', file: 'business', revision: null, text: blank.text };
+	for (const file of ['design', 'generated', '../outside', 'custom/business.mts']) {
+		await assert.rejects(editor.handle({ ...command, file }));
+	}
+	const saved = await editor.handle(command);
+	assert.deepEqual(await open('business'), saved);
+	assert.equal(existsSync(path(customFile)), false);
+	write(businessFile, 'export const rules = [];');
+	await assert.rejects(editor.handle({ ...command, revision: saved.revision }), /业务函数已在外部修改/);
+	linkSync(path(businessFile), path('other'));
+	await assert.rejects(open('business'), /链接/);
 });
 
 test('生成源码覆盖前后端文件，清单也不能授权访问凭据、链接或越界路径', async t => {
@@ -91,6 +111,7 @@ test('Git 只读比较已保存设计与校验，不运行仓库的过滤器或�
 	git('add', design);
 	write(design, '{"name":"新门户"}\n');
 	write(customFile, 'export function validate() {}');
+	write(businessFile, 'export const rules = [];');
 	write('.gitattributes', '*.json filter=local');
 	git('config', 'filter.local.clean', 'touch filter-ran && cat');
 	git('config', 'core.fsmonitor', 'touch monitor-ran; echo');
@@ -98,6 +119,7 @@ test('Git 只读比较已保存设计与校验，不运行仓库的过滤器或�
 	assert.match(text, /已暂存 · 修改 · .lowcode\/application.json/);
 	assert.match(text, /工作区 · 修改 · .lowcode\/application.json/);
 	assert.match(text, /工作区 · 新增 · custom\/validate.mjs/);
+	assert.match(text, /工作区 · 新增 · custom\/business.mts/);
 	assert.match(text, /-{"name":"小店"}/);
 	assert.match(text, /\+{"name":"新门户"}/);
 	assert.equal(existsSync(path('filter-ran')), false);
@@ -131,7 +153,7 @@ test('代码面板切换时可保留草稿，快捷键保存后发生冲突不�
 				import { EditorView } from 'codemirror';
 				import { CodePanel } from './webview-ui/src/studio/CodePanel';
 				const root = createRoot(document.getElementById('root'));
-				window.renderPanel = () => act(async () => root.render(<CodePanel file="validation" close={() => root.unmount()} />));
+				window.renderPanel = app => act(async () => root.render(<CodePanel app={app} file="validation" close={() => root.unmount()} />));
 				window.view = () => EditorView.findFromDOM(document.querySelector('.cm-content'));
 				window.simulate = action => act(async () => { action(); });
 			`
@@ -142,7 +164,8 @@ test('代码面板切换时可保留草稿，快捷键保存后发生冲突不�
 	window.eval(bundle.outputFiles[0].text);
 	const click = label => window.simulate(() => [...window.document.querySelectorAll('button')].find(button => button.textContent === label).click());
 	const insert = text => window.simulate(() => window.view().dispatch({ changes: { from: 0, insert: text } }));
-	await window.renderPanel();
+	const label = '名称");\nthrow new Error("字段标签不得作为代码执行"); //';
+	await window.renderPanel({ tables: [{ id: 'events', name: '活动', fields: [{ id: 'name', label }] }] });
 	await insert('// 测试\n');
 	assert.equal(dirty.at(-1), true);
 	await click('应用设计');
@@ -162,6 +185,21 @@ test('代码面板切换时可保留草稿，快捷键保存后发生冲突不�
 	await click('放弃修改');
 	assert.equal(dirty.at(-1), false);
 	assert.equal(window.view().state.readOnly, true);
+	await click('业务函数');
+	const field = window.document.querySelector('[aria-label="业务函数字段"]');
+	await window.simulate(() => {
+		field.value = 'events.name';
+		field.dispatchEvent(new window.Event('change', { bubbles: true }));
+	});
+	await click('插入非空校验示例');
+	assert.equal(dirty.at(-1), true);
+	await click('保存模块');
+	const { rules } = await import(pathToFileURL(path(businessFile)));
+	assert.equal(rules.length, 1);
+	assert.equal(rules[0].fieldId, 'name');
+	assert.equal(rules[0].check(' '), '请填写' + label);
+	assert.equal(rules[0].check(false), undefined);
+	assert.equal(readFileSync(path(customFile), 'utf8'), '外部改动');
 	await click('关闭');
 	assert.equal(window.document.querySelector('dialog'), null);
 });

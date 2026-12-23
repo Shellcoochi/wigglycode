@@ -4,27 +4,27 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { execFile } from 'node:child_process';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { linkSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { devNull } from 'node:os';
 import { dirname, join } from 'node:path';
 import { createPatch } from 'diff';
 import { z } from 'zod';
-import { customFile } from './generation';
+import { businessFile, customFile, hash, projectModules } from './generation';
 import { parseValue } from './pageModel';
 
 const designFile = '.lowcode/application.json';
 const generated = '.wiggly/generated/';
 const sourceRequest = z.discriminatedUnion('action', [
-	z.object({ action: z.literal('open'), file: z.enum(['design', 'validation', 'git']) }).strict(),
+	z.object({ action: z.literal('open'), file: z.enum(['design', 'validation', 'business', 'git']) }).strict(),
 	z.object({ action: z.literal('generated'), path: z.string().optional() }).strict(),
-	z.object({ action: z.literal('save'), revision: z.string().nullable(), text: z.string() }).strict()
+	z.object({ action: z.literal('save'), file: z.enum(['validation', 'business']), revision: z.string().nullable(), text: z.string() }).strict()
 ]);
 
 export type CodeCommand = z.infer<typeof sourceRequest>;
 export type CodeResult = { path: string; text: string } & (
 	| { file: 'design' | 'git' }
-	| { file: 'validation'; revision: string | null }
+	| { file: keyof typeof projectModules; revision: string | null }
 	| { file: 'generated'; files: string[] }
 );
 
@@ -36,7 +36,7 @@ function read(root: string, name: string): string | undefined {
 		path = join(path, part);
 		const entry = lstatSync(path, { throwIfNoEntry: false });
 		if (!entry) { return undefined; }
-		if (index < parts.length - 1 ? !entry.isDirectory() : !entry.isFile()) {
+		if (index < parts.length - 1 ? !entry.isDirectory() : !entry.isFile() || entry.nlink !== 1) {
 			throw new Error('工程文件不能经过链接或特殊文件 · ' + name);
 		}
 	}
@@ -44,7 +44,7 @@ function read(root: string, name: string): string | undefined {
 }
 
 function revision(text: string | undefined) {
-	return text === undefined ? null : createHash('sha256').update(text).digest('hex');
+	return text === undefined ? null : hash(text);
 }
 
 /**
@@ -91,7 +91,7 @@ async function changes(root: string) {
 	if (!lstatSync(join(root, '.git'), { throwIfNoEntry: false })?.isDirectory()) {
 		return '当前工程目录没有独立的 Git 仓库。可在终端中管理版本。';
 	}
-	const files = [designFile, customFile];
+	const files = [designFile, customFile, businessFile];
 	const versions = await gitObjects(root, files);
 	const patches: string[] = [];
 	function add(label: string, path: string, before?: string, after?: string) {
@@ -105,10 +105,10 @@ async function changes(root: string) {
 		add('已暂存', path, versions[index * 2], staged);
 		add('工作区', path, staged, read(root, path));
 	});
-	return patches.join('\n') || '应用设计和校验模块均无改动。';
+	return patches.join('\n') || '应用设计、校验模块和业务函数均无改动。';
 }
 
-/** The renderer has a single writable destination. Generated source is a read-only build snapshot. */
+/** Only named project modules are writable. Generated source is a read-only build snapshot. */
 export class SourceEditor {
 	constructor(private readonly root: string, private readonly assets: string) { }
 
@@ -116,21 +116,22 @@ export class SourceEditor {
 		const request = parseValue(sourceRequest, command);
 		switch (request.action) {
 			case 'save':
-				return this.save(request.text, request.revision);
+				return this.save(request.file, request.text, request.revision);
 			case 'generated':
 				return this.generatedFile(request.path);
 			case 'open':
 				if (request.file === 'git') {
-					return { file: 'git', path: '应用设计和校验模块 · 已保存的文件', text: await changes(this.root) };
+					return { file: 'git', path: '应用设计、校验模块和业务函数 · 已保存的文件', text: await changes(this.root) };
 				}
 				if (request.file === 'design') {
 					const text = read(this.root, designFile);
 					if (text === undefined) { throw new Error('未找到应用设计文件'); }
 					return { file: 'design', path: designFile, text };
 				}
-				const text = read(this.root, customFile);
-				return { file: 'validation', path: customFile, revision: revision(text),
-					text: text ?? readFileSync(join(this.assets, 'runtime/validate.mjs'), 'utf8') };
+				const { path, template } = projectModules[request.file];
+				const text = read(this.root, path);
+				return { file: request.file, path, revision: revision(text),
+					text: text ?? readFileSync(join(this.assets, template), 'utf8') };
 		}
 	}
 
@@ -139,7 +140,7 @@ export class SourceEditor {
 		const manifest = read(this.root, generated + '.wiggly-files.json');
 		if (manifest === undefined) { throw new Error('请先在「发布」中选择「生成源码」'); }
 		const entries = parseValue(z.record(z.string()), JSON.parse(manifest));
-		const backend = ['server.mjs', 'database.mjs', 'access.mjs', 'publication.mjs', 'sync.mjs', 'schema.sql', 'openapi.json', 'build.mjs', customFile];
+		const backend = ['server.mjs', 'database.mjs', 'access.mjs', 'publication.mjs', 'sync.mjs', 'schema.sql', 'openapi.json', 'build.mjs', customFile, businessFile];
 		const frontend = /^frontend\/(?:webview-ui\/)?src\/(?:[\w-]+\/)*[\w.-]+\.(?:tsx?|css)$/;
 		const files = [...backend.filter(name => Object.hasOwn(entries, name)), ...Object.keys(entries).filter(name => frontend.test(name)).sort()];
 		const path = selected ?? files[0];
@@ -150,10 +151,11 @@ export class SourceEditor {
 	}
 
 	/** Recheck the original revision at publication. An unsaved template never replaces a new local module. */
-	private save(text: string, expected: string | null): CodeResult {
-		const path = join(this.root, customFile);
-		const current = read(this.root, customFile);
-		if (revision(current) !== expected) { throw new Error('校验模块已在外部修改，请保留草稿并重新打开文件'); }
+	private save(file: keyof typeof projectModules, text: string, expected: string | null): CodeResult {
+		const module = projectModules[file];
+		const path = join(this.root, module.path);
+		const current = read(this.root, module.path);
+		if (revision(current) !== expected) { throw new Error(module.title + '已在外部修改，请保留草稿并重新打开文件'); }
 		mkdirSync(dirname(path), { recursive: true });
 		const pending = path + '.' + randomUUID();
 		writeFileSync(pending, text, { mode: 0o600, flag: 'wx' });
@@ -163,6 +165,6 @@ export class SourceEditor {
 		} finally {
 			rmSync(pending, { force: true });
 		}
-		return { file: 'validation', path: customFile, revision: revision(text), text };
+		return { file, path: module.path, revision: revision(text), text };
 	}
 }

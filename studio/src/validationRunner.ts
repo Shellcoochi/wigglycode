@@ -9,23 +9,26 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { buildEnvironment, customFile } from './generation';
+import { buildEnvironment, modulePaths, projectModules } from './generation';
 
 const execute = promisify(execFile);
 type DebugSample = (program: string, args: string[]) => Promise<void>;
 
 /**
- * Replay just the user's hook. Keep the input outside the project and out of command lines,
+ * Replay the saved modules. Keep the input outside the project and out of command lines,
  * and wait for the debug session to end before removing its input.
  */
 export async function runSample(extension: string, root: string, input: string, debug?: DebugSample) {
 	const env = await buildEnvironment('node');
+	const paths = await modulePaths(root);
+	if (!paths.validation && !paths.business) { throw new Error('请先编辑并保存校验模块或业务函数'); }
 	const temp = await mkdtemp(join(tmpdir(), 'wiggly-validation-'));
 	try {
 		const filename = join(temp, 'input.json');
 		await writeFile(filename, input, { mode: 0o600 });
 		const script = join(extension, 'runtime', 'check-validation.mjs');
-		const args = [filename, join(root, customFile)];
+		const args = [filename, paths.validation ?? join(extension, projectModules.validation.template)];
+		if (paths.business) { args.push(paths.business); }
 		if (debug) {
 			await debug(script, args);
 			return { kind: 'ok' as const, message: '调试已结束，结果见调试控制台' };

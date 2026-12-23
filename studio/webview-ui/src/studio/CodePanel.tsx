@@ -8,15 +8,17 @@ import { json } from '@codemirror/lang-json';
 import { EditorState } from '@codemirror/state';
 import { basicSetup, EditorView } from 'codemirror';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import type { Application } from '../../../src/application';
 import type { CodeCommand, CodeResult } from '../../../src/sourceEditor';
 import { ActionButton, Dialog } from './controls';
 import './CodePanel.css';
 
 type Open = Exclude<CodeCommand, { action: 'save' }>;
-type Module = Extract<CodeResult, { file: 'validation' }>;
+type Module = Extract<CodeResult, { revision: string | null }>;
 
 const tabs: { label: string; icon: string; request: Open }[] = [
 	{ label: '应用设计', icon: 'layout', request: { action: 'open', file: 'design' } },
+	{ label: '业务函数', icon: 'code', request: { action: 'open', file: 'business' } },
 	{ label: '校验模块', icon: 'edit', request: { action: 'open', file: 'validation' } },
 	{ label: '生成源码', icon: 'code', request: { action: 'generated' } },
 	{ label: 'Git 变更', icon: 'git-branch', request: { action: 'open', file: 'git' } }
@@ -24,17 +26,39 @@ const tabs: { label: string; icon: string; request: Open }[] = [
 
 function language(path: string) {
 	if (path.endsWith('.json')) { return json(); }
-	if (/\.(mjs|jsx?|tsx?)$/.test(path)) {
-		return javascript({ jsx: path.endsWith('x'), typescript: /\.tsx?$/.test(path) });
+	if (/\.(mjs|jsx?|mts|tsx?)$/.test(path)) {
+		return javascript({ jsx: path.endsWith('x'), typescript: /\.m?tsx?$/.test(path) });
 	}
 	return [];
 }
 
+/** Serialize design strings as literals. Inserting the example only edits the CodeMirror draft. */
+function RuleSnippet({ app, insert }: { app: Application; insert: (text: string) => void }) {
+	const [selected, select] = useState('');
+	const [tableId, fieldId] = selected.split('.');
+	const field = app.tables.find(item => item.id === tableId)?.fields.find(item => item.id === fieldId);
+	return <div className="row rule-snippet">
+		<select aria-label="业务函数字段" value={selected} onChange={event => select(event.target.value)}>
+			<option value="">选择要校验的字段</option>
+			{app.tables.map(table => <optgroup key={table.id} label={table.name}>
+				{table.fields.map(item => <option key={item.id} value={table.id + '.' + item.id}>{table.name} · {item.label}</option>)}
+			</optgroup>)}
+		</select>
+		<ActionButton icon="add" disabled={!field} onClick={() => {
+			if (!field) { return; }
+			insert('\nrules.push({ tableId: ' + JSON.stringify(tableId) + ', fieldId: ' + JSON.stringify(field.id) +
+				', check: required(' + JSON.stringify('请填写' + field.label) + ') });\n');
+		}}>插入非空校验示例</ActionButton>
+		<small>保存后在「规则」中运行样例或断点调试</small>
+	</div>;
+}
+
 /** Only remount on a successful file switch. Saving must preserve selection, scroll position and local undo. */
-function Editor({ source, change }: { source: CodeResult; change: (text: string) => void }) {
+function Editor({ app, source, change }: { app: Application; source: CodeResult; change: (text: string) => void }) {
 	const parent = useRef<HTMLDivElement>(null);
+	const view = useRef<EditorView | null>(null);
 	useLayoutEffect(() => {
-		const writable = source.file === 'validation';
+		const writable = 'revision' in source;
 		const lineSeparator = source.text.includes('\r\n') ? '\r\n' : '\n';
 		const editor = new EditorView({
 			parent: parent.current!,
@@ -48,14 +72,26 @@ function Editor({ source, change }: { source: CodeResult; change: (text: string)
 				})
 			]
 		});
+		view.current = editor;
 		if (writable) { editor.focus(); }
-		return () => editor.destroy();
+		return () => {
+			view.current = null;
+			editor.destroy();
+		};
 	}, [source, change]);
-	return <div ref={parent} className="code-editor" />;
+	return <>
+		{source.file === 'business' && app.tables.length > 0 && <RuleSnippet app={app} insert={text => {
+			const editor = view.current!;
+			const from = editor.state.doc.length;
+			editor.dispatch({ changes: { from, insert: text }, selection: { anchor: from + text.length }, scrollIntoView: true });
+			editor.focus();
+		}} />}
+		<div ref={parent} className="code-editor" />
+	</>;
 }
 
-/** Code preview is isolated from the page draft. Only the validation module has an explicit save action. */
-export function CodePanel({ file, close }: { file: 'design' | 'validation'; close: () => void }) {
+/** Project code is saved independently of the design. Only fixed module tabs can be written. */
+export function CodePanel({ app, file, close }: { app: Application; file: 'design' | 'validation'; close: () => void }) {
 	const [source, setSource] = useState<CodeResult>();
 	const [saved, setSaved] = useState<Module>();
 	const [text, setText] = useState('');
@@ -71,7 +107,7 @@ export function CodePanel({ file, close }: { file: 'design' | 'validation'; clos
 		try {
 			const next = await window.wiggly!.code(request);
 			setSource(next);
-			setSaved(next.file === 'validation' ? next : undefined);
+			setSaved('revision' in next ? next : undefined);
 			setText(next.text);
 		} catch (err) {
 			setError(err.message);
@@ -92,8 +128,8 @@ export function CodePanel({ file, close }: { file: 'design' | 'validation'; clos
 		setBusy(true);
 		setError('');
 		try {
-			const result = await window.wiggly!.code({ action: 'save', revision: saved.revision, text });
-			if (result.file === 'validation') { setSaved(result); }
+			const result = await window.wiggly!.code({ action: 'save', file: saved.file, revision: saved.revision, text });
+			if ('revision' in result) { setSaved(result); }
 		} catch (err) {
 			setError(err.message);
 		} finally {
@@ -141,14 +177,14 @@ export function CodePanel({ file, close }: { file: 'design' | 'validation'; clos
 				</div>}
 				{source?.file === 'git' ? <pre className="code-diff" aria-label="Git 变更">
 					{source.text.split('\n').map((line, index) => <span key={index} className={line.startsWith('+') ? 'added' : line.startsWith('-') ? 'removed' : undefined}>{line}{'\n'}</span>)}
-				</pre> : source && <Editor source={source} change={setText} />}
+				</pre> : source && <Editor app={app} source={source} change={setText} />}
 			</div>
 		</Dialog>
-		{discard && <Dialog title="校验模块尚未保存" cancel="继续编辑" confirm="放弃修改" danger close={() => setDiscard(undefined)}
+		{discard && <Dialog title="代码尚未保存" cancel="继续编辑" confirm="放弃修改" danger close={() => setDiscard(undefined)}
 			onConfirm={() => {
 				setDiscard(undefined);
 				if (discard === 'close') { close(); }
 				else { void open(discard); }
-			}}>放弃这次对校验模块的修改？</Dialog>}
+			}}>放弃这次对 <code>{saved?.path}</code> 的修改？</Dialog>}
 	</>;
 }

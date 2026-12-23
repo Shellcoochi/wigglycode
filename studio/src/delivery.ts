@@ -28,9 +28,11 @@ const deployment = z.object({
 const manifest = '.wiggly-deploy.json';
 const control = '.wiggly-service.json';
 const identityFiles = ['project-id.txt', 'version.txt'];
-const files = [
+const customModules = ['custom/validate.mjs', 'custom/business.mts'];
+/** Local copies, SSH uploads and release comparisons must cover the same application files. */
+export const deploymentFiles = [
 	...identityFiles, 'application.json', 'server.mjs', 'database.mjs', 'access.mjs', 'publication.mjs', 'sync.mjs',
-	'custom/validate.mjs', 'public/index.html', 'public/app.js', 'public/app.css', 'public/forms.json',
+	...customModules, 'public/index.html', 'public/app.js', 'public/app.css', 'public/forms.json',
 	'package.json', 'schema.sql', 'build.mjs', 'Dockerfile', 'compose.yaml'
 ];
 
@@ -64,7 +66,7 @@ async function readText(directory: string, name: string): Promise<string> {
 }
 
 /** Validate only known paths, never copying development databases, logs or .env files. */
-async function checkPackage(source: string, required = files): Promise<string> {
+async function checkPackage(source: string, required = deploymentFiles): Promise<string> {
 	for (const dir of new Set(required.map(name => dirname(join(source, name))))) {
 		if (!(await inspect(dir))?.isDirectory()) {
 			throw new Error('缺少应用目录 · ' + dir);
@@ -81,7 +83,7 @@ async function checkPackage(source: string, required = files): Promise<string> {
 
 /** Manual edits do not update version.txt. Compare every deployed file, excluding logs and application data. */
 async function samePackage(source: string, active: string): Promise<boolean> {
-	for (const name of files) {
+	for (const name of deploymentFiles) {
 		const [left, right] = await Promise.all([readFile(join(source, name)), readFile(join(active, name))]);
 		if (!left.equals(right)) { return false; }
 	}
@@ -182,7 +184,7 @@ async function saveState(target: Target, state: State): Promise<void> {
 /** Stopping needs proof of ownership, even when deployment assets or the database are damaged. */
 async function releasePath(target: Target, projectId: string, id: string, action: 'start' | 'stop' = 'start'): Promise<string> {
 	const path = join(target.directory, 'releases', id);
-	if (await checkPackage(path, action === 'stop' ? identityFiles : files) !== projectId) {
+	if (await checkPackage(path, action === 'stop' ? identityFiles : deploymentFiles) !== projectId) {
 		throw new Error('部署版本的工程标识不匹配 · ' + path);
 	}
 	if (action === 'stop') {
@@ -318,7 +320,7 @@ export class Delivery {
 	/** Read-only planning runs against the current database, before interrupting any requests. */
 	async plan(source: string, dataDir: string): Promise<Plan> {
 		await buildEnvironment(this.nodePath);
-		await this.command(source, dataDir, ['--check', 'custom/validate.mjs']);
+		await this.command(source, dataDir, ['build.mjs', '--check-modules']);
 		const output = await this.command(source, dataDir, ['server.mjs', '--plan']);
 		return parseValue(migration, JSON.parse(output));
 	}
@@ -532,7 +534,7 @@ export class Delivery {
 			for (const name of ['public', 'custom', 'data']) {
 				await mkdir(join(directory, name));
 			}
-			for (const name of files) {
+			for (const name of deploymentFiles) {
 				await copyFile(join(source, name), join(directory, name), constants.COPYFILE_EXCL);
 			}
 			if (await checkPackage(directory) !== state.projectId) {

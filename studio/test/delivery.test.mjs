@@ -30,6 +30,7 @@ function application(directory) {
 		copyFileSync(join(import.meta.dirname, '../runtime', name), join(root, name));
 	}
 	const write = (name, value) => writeFileSync(join(root, name), value);
+	copyFileSync(join(import.meta.dirname, '../runtime/business.mts'), join(root, 'custom/business.mts'));
 	write('package.json', '{}');
 	const build = readFileSync(join(import.meta.dirname, '../runtime/build.mjs'));
 	write('build.mjs', build);
