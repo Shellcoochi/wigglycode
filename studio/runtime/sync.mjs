@@ -4,7 +4,8 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { createHash } from 'node:crypto';
-import { allowedSources, authorize } from './access.mjs';
+import { authorize } from './access.mjs';
+import { allowedSources } from './projection.mjs';
 import { list, RequestError, transaction, write } from './database.mjs';
 
 /** Both execution and history require current authorization for the complete mapping. */

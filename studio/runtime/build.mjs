@@ -26,7 +26,7 @@ if (!app.pages.length && !app.site?.pages.length) {
 if (!app.tables.every(table => Object.hasOwn(forms, table.id))) {
 	throw new Error('每张数据表都需要对应的表单布局');
 }
-for (const file of ['server.mjs', 'database.mjs', 'access.mjs', 'publication.mjs', 'sync.mjs', 'public/app.js']) {
+for (const file of ['server.mjs', 'database.mjs', 'access.mjs', 'projection.mjs', 'publication.mjs', 'sync.mjs', 'public/app.js']) {
 	execFileSync(process.execPath, ['--check', file], { cwd: import.meta.dirname });
 }
 for (const file of ['public/index.html', 'public/app.css']) {

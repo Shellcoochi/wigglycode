@@ -10,7 +10,7 @@ import { devNull } from 'node:os';
 import { dirname, join } from 'node:path';
 import { createPatch } from 'diff';
 import { z } from 'zod';
-import { businessFile, customFile, hash, projectModules } from './generation';
+import { businessFile, customFile, hash, projectModules, runtimeModules } from './generation';
 import { parseValue } from './pageModel';
 
 const designFile = '.lowcode/application.json';
@@ -140,7 +140,7 @@ export class SourceEditor {
 		const manifest = read(this.root, generated + '.wiggly-files.json');
 		if (manifest === undefined) { throw new Error('请先在「发布」中选择「生成源码」'); }
 		const entries = parseValue(z.record(z.string()), JSON.parse(manifest));
-		const backend = ['server.mjs', 'database.mjs', 'access.mjs', 'publication.mjs', 'sync.mjs', 'schema.sql', 'openapi.json', 'build.mjs', customFile, businessFile];
+		const backend = [...runtimeModules, 'schema.sql', 'openapi.json', 'build.mjs', customFile, businessFile];
 		const frontend = /^frontend\/(?:webview-ui\/)?src\/(?:[\w-]+\/)*[\w.-]+\.(?:tsx?|css)$/;
 		const files = [...backend.filter(name => Object.hasOwn(entries, name)), ...Object.keys(entries).filter(name => frontend.test(name)).sort()];
 		const path = selected ?? files[0];

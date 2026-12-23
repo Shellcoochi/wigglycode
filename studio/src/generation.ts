@@ -27,6 +27,9 @@ export const hash = (text: string | Buffer) => createHash('sha256').update(text)
 export const customFile = 'custom/validate.mjs';
 export const businessFile = 'custom/business.mts';
 
+/** Include the same runtime modules in generated sources, source browsing and deployed releases. */
+export const runtimeModules = ['server.mjs', 'database.mjs', 'access.mjs', 'projection.mjs', 'publication.mjs', 'sync.mjs'] as const;
+
 /** Shared allowlist for the source editor, build templates and deployment review. */
 export const projectModules = {
 	validation: { path: customFile, template: 'runtime/validate.mjs', title: '校验模块' },
@@ -84,7 +87,7 @@ export async function buildSource(assets: string, node: string, directory: strin
 			}
 		})
 	};
-	for (const name of ['README.md', 'Dockerfile', 'compose.yaml', 'build.mjs', 'server.mjs', 'database.mjs', 'access.mjs', 'publication.mjs', 'sync.mjs', 'check-validation.mjs']) {
+	for (const name of ['README.md', 'Dockerfile', 'compose.yaml', 'build.mjs', ...runtimeModules, 'check-validation.mjs']) {
 		files[name] = await read('runtime/' + name);
 	}
 	const sources: Record<string, string> = JSON.parse(await read('webview-dist/client-sources.json'));

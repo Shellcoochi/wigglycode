@@ -4,6 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { RequestError, detail, transaction } from './database.mjs';
+import { editorialRole } from './projection.mjs';
 
 // A saved revision owns its snapshot. Approval never replaces the working copy or the previous live text.
 export const editionsSql = `CREATE TABLE "_wiggly_editions" (
@@ -12,13 +13,6 @@ export const editionsSql = `CREATE TABLE "_wiggly_editions" (
 	status TEXT NOT NULL, reviewer TEXT, reason TEXT, publishAt INTEGER, withdrawnBy TEXT,
 	PRIMARY KEY (tableId, recordId, version)
 ) STRICT`;
-
-/** Draft visibility belongs to the two assigned roles. A public grant never implies either. */
-export function editorialRole(table, session) {
-	if (!table.publication || !session?.member) { return; }
-	if (session.roleId === table.publication.authorRoleId) { return 'author'; }
-	if (session.roleId === table.publication.reviewerRoleId) { return 'reviewer'; }
-}
 
 /** Select the newest effective revision at read time. Scheduled releases need no timer or background worker. */
 export function publishedSource(table, identifier, values) {

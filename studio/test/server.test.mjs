@@ -12,6 +12,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
+import { runtimeModules } from '../out/generation.js';
 
 const { customerApp } = createRequire(import.meta.url)('../out/application.js');
 
@@ -24,7 +25,7 @@ function project(root) {
 	const app = customerApp();
 	const save = () => writeFileSync(join(root, 'application.json'), JSON.stringify(app));
 	save();
-	for (const name of ['server.mjs', 'database.mjs', 'access.mjs', 'publication.mjs', 'sync.mjs']) {
+	for (const name of runtimeModules) {
 		copyFileSync(join(import.meta.dirname, '../runtime', name), join(root, name));
 	}
 	const env = { HOST: '127.0.0.1', PORT: '0', DATA_DIR: join(root, 'db') };

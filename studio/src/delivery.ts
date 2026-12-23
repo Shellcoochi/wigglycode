@@ -13,7 +13,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import { z } from 'zod';
 import { assertRelease, fileDigest, historyLimit, releaseHistory, type DeploymentStatus, type ExpectedRelease, type ReleaseChange } from './deploymentStatus';
-import { buildEnvironment, businessFile, customFile, hash } from './generation';
+import { buildEnvironment, businessFile, customFile, hash, runtimeModules } from './generation';
 import { identifier, parseValue } from './pageModel';
 
 const execute = promisify(execFile);
@@ -32,7 +32,7 @@ const identityFiles = ['project-id.txt', 'version.txt'];
 const customModules = [customFile, businessFile];
 /** Local copies, SSH uploads and release comparisons must cover the same application files. */
 export const deploymentFiles = [
-	...identityFiles, 'application.json', 'server.mjs', 'database.mjs', 'access.mjs', 'publication.mjs', 'sync.mjs',
+	...identityFiles, 'application.json', ...runtimeModules,
 	...customModules, 'public/index.html', 'public/app.js', 'public/app.css', 'public/forms.json',
 	'package.json', 'schema.sql', 'build.mjs', 'Dockerfile', 'compose.yaml'
 ];

@@ -15,6 +15,7 @@ import { test } from 'node:test';
 import { promisify } from 'node:util';
 import { customerApp } from '../out/application.js';
 import { Delivery } from '../out/delivery.js';
+import { runtimeModules } from '../out/generation.js';
 import { openApi } from '../out/openApi.js';
 import { schemaSql } from '../runtime/database.mjs';
 
@@ -26,7 +27,7 @@ function application(directory) {
 	for (const name of ['custom', 'public', 'data']) {
 		mkdirSync(join(root, name));
 	}
-	for (const name of ['server.mjs', 'database.mjs', 'access.mjs', 'publication.mjs', 'sync.mjs', 'Dockerfile', 'compose.yaml']) {
+	for (const name of [...runtimeModules, 'Dockerfile', 'compose.yaml']) {
 		copyFileSync(join(import.meta.dirname, '../runtime', name), join(root, name));
 	}
 	const write = (name, value) => writeFileSync(join(root, name), value);

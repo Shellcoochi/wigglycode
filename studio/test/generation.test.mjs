@@ -125,6 +125,8 @@ test('单独导出不改写生成目录，离线解压、构建并执行包内�
 	const output = join(temp.path, '独立源码');
 	const names = await unpack(archive, output);
 	assert.ok(names.includes('check-validation.mjs'));
+	assert.equal(read(join(output, 'projection.mjs')), read(join(extension, 'runtime/projection.mjs')));
+	assert.match(read(join(output, 'Dockerfile')), /^COPY .*\bprojection\.mjs\b/m);
 	assert.ok(!names.includes('.env'));
 	assert.equal(read(join(output, customFile)), validator);
 	assert.equal(read(join(output, businessFile)), business);

@@ -4,7 +4,8 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { createHash } from 'node:crypto';
-import { editionsSql, editorialRole, publishedSource, saveDraft } from './publication.mjs';
+import { editionsSql, publishedSource, saveDraft } from './publication.mjs';
+import { editorialRole } from './projection.mjs';
 
 /** SQL parameters cannot stand for identifiers. Only interpolate checked design IDs, never labels or request values. */
 function identifier(id) {

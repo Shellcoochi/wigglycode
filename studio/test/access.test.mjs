@@ -9,6 +9,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { issueMember, revokeMember } from '../runtime/access.mjs';
 import { migrate, migrationPlan } from '../runtime/database.mjs';
+import { projectForms, projectSchema } from '../runtime/projection.mjs';
 import { endpoint } from './http.mjs';
 
 const require = createRequire(import.meta.url);
@@ -151,6 +152,11 @@ test('页面、表单、嵌套链接与数据区块按角色裁剪，拒绝隐�
 	assert.equal(schema.site.pages.length, 1);
 	assert.deepEqual(schema.site.pages[0].components[0].children[0].children.map(node => node.props['data-collection']), ['customers']);
 	const forms = await api('/forms.json', 200, editor);
+	// Studio has only the design-time policy. Its schema and forms must match the authenticated response.
+	const role = access.roles[1];
+	const selected = { roleId: role.id, grants: role.grants, member: true };
+	assert.deepEqual(JSON.parse(JSON.stringify(projectSchema(project.app, selected))), schema);
+	assert.deepEqual(JSON.parse(JSON.stringify(projectForms(project.forms, selected, project.app))), forms);
 	assert.deepEqual(Object.keys(forms), ['customers']);
 	assert.ok(!forms.customers.components[0].children.some(node => node.id === hiddenLink.id));
 	assert.deepEqual(await api('/forms.json', 200, reviewer), {});
