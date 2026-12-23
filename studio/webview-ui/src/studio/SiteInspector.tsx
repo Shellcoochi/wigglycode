@@ -20,7 +20,7 @@ import { NumberSetter } from '../components/web-designer/setter/number-setter';
 import type { NodePatch } from '../components/web-designer/types';
 import { ActionButton, Dialog, Icon } from './controls';
 import { CardDialog, cardFields, ChangeCardSource, FieldPicker } from './DataCards';
-import type { PageEditing } from './PagePalette';
+import { staticContent, type PageEditing } from './PagePalette';
 import { canMoveNode } from './pageMove';
 import { fieldFor, tableFor } from './RecordFields';
 import './siteInspector.css';
@@ -59,48 +59,67 @@ function PageFont({ page, commit }: { page: PageSchema; commit: (value: PageSche
 	</>;
 }
 
+/** Plain spreadsheet paste maps one line to one new sibling. Missing trailing columns keep the original text. */
+function RepeatLayers({ editing }: { editing: PageEditing }) {
+	const [open, show] = useState(false);
+	const [text, setText] = useState('');
+	const { labels, repeatable } = staticContent(editing.node!);
+	if (!repeatable || !labels.length) { return null; }
+	const rows = text.split(/\r?\n/).filter(line => line.trim()).map(line => line.split('\t'));
+	const invalid = rows.some(row => row.length > labels.length);
+	return <>
+		<ActionButton icon="copy" onClick={() => { setText(''); show(true); }}>批量复制</ActionButton>
+		{open && <Dialog title="批量复制" confirm={'新增 ' + rows.length + ' 份'} disabled={!rows.length || invalid}
+			onConfirm={() => editing.repeat(rows)} close={() => show(false)}>
+			<p>每行新增一份，保留原件。可直接粘贴表格，缺少的末尾列沿用原文。</p>
+			<ol className="repeat-columns">{labels.map(label => <li key={label.id}>{String(label.props!.children)}</li>)}</ol>
+			<textarea aria-label="批量内容" rows={7} value={text} placeholder="按上方列顺序粘贴，列之间用制表符分隔" onChange={event => setText(event.target.value)} />
+			{invalid && <small role="alert">每行最多可填 {labels.length} 列，请检查粘贴内容。</small>}
+		</Dialog>}
+	</>;
+}
+
 const imageTypes = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
 
 /** Use one transaction for the entire selection, including text, button labels and local images. */
 function SectionContent({ node, page, commit }: { node: DesignerNode; page: PageSchema; commit: (next: PageSchema) => void }) {
 	const [open, show] = useState(false);
-	const [images, setImages] = useState<string[]>([]);
+	const [images, setImages] = useState<Record<string, string>>({});
+	const [selected, select] = useState<string[]>([]);
+	const [filter, search] = useState('');
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState('');
 	const fields = useRef<HTMLDivElement>(null);
 	const readers = useRef<FileReader[]>([]);
 	useLayoutEffect(() => () => readers.current.forEach(reader => reader.abort()), [page]);
-	const pictures: DesignerNode[] = [];
-	const labels: DesignerNode[] = [];
-	visitPage(node, item => {
-		if (item.componentName === 'Image' && !item.bindings?.src) { pictures.push(item); }
-		if (['Text', 'Button'].includes(item.componentName) && !item.props?.['data-field'] && !item.bindings?.children &&
-			typeof item.props?.children === 'string') { labels.push(item); }
-	});
+	const { pictures, labels } = staticContent(node);
 	if (!pictures.length && !labels.length) { return null; }
 
 	async function load(files: File[]) {
 		setError('');
-		if (files.length > pictures.length || files.some(file => !imageTypes.includes(file.type))) {
-			setError('最多选择 ' + pictures.length + ' 张 PNG、JPEG、WebP 或 GIF 图片');
+		const targets = selected.length ? selected : pictures.map(item => item.id);
+		if (files.length > targets.length || files.some(file => !imageTypes.includes(file.type))) {
+			setError('最多选择 ' + targets.length + ' 张 PNG、JPEG、WebP 或 GIF 图片');
 			return;
 		}
 		setBusy(true);
 		try {
 			readers.current = files.map(() => new FileReader());
-			setImages(await Promise.all(files.map((file, index) => new Promise<string>((resolve, reject) => {
+			const results = await Promise.all(files.map((file, index) => new Promise<string>((resolve, reject) => {
 				const reader = readers.current[index];
 				reader.onload = () => resolve(String(reader.result));
 				reader.onerror = () => reject(new Error('无法读取 ' + file.name));
 				reader.onabort = () => reject(new Error('已取消读取图片'));
 				reader.readAsDataURL(file);
-			}))));
+			})));
+			setImages(previous => ({ ...previous, ...Object.fromEntries(results.map((src, index) => [targets[index], src])) }));
+			select([]);
 		} catch (issue) { setError(issue.message); }
 		finally { setBusy(false); }
 	}
 	function save() {
-		const operations: PageOperation[] = images.map((src, index) => ({
-			type: 'update', id: pictures[index].id, patch: { props: { src } }
+		const operations: PageOperation[] = Object.entries(images).map(([id, src]) => ({
+			type: 'update', id, patch: { props: { src } }
 		}));
 		fields.current!.querySelectorAll('textarea').forEach(({ value }, index) => {
 			const label = labels[index];
@@ -112,21 +131,29 @@ function SectionContent({ node, page, commit }: { node: DesignerNode; page: Page
 		show(false);
 	}
 	return <>
-		<ActionButton icon="edit" onClick={() => { setImages([]); setError(''); show(true); }}>批量改图文</ActionButton>
+		<ActionButton icon="edit" onClick={() => { setImages({}); select([]); search(''); setError(''); show(true); }}>{node.id === 'root' ? '整页改图文' : '批量改图文'}</ActionButton>
 		{open && <Dialog title={'编辑图文 · ' + node.title} confirm="应用修改" disabled={busy || !!error} onConfirm={save} close={() => show(false)}>
 			{pictures.length > 0 && <>
-				<label>按图层顺序替换前几张图片
+				<label>{selected.length ? '按点选顺序替换 ' + selected.length + ' 张图片' : '按图层顺序换图，也可先点选下方图片'}
 					<input type="file" multiple disabled={busy} accept={imageTypes.join(',')} onChange={event => {
 						const files = Array.from(event.target.files!);
 						event.target.value = '';
 						if (files.length) { void load(files); }
 					}} />
 				</label>
-				<div className="section-previews">{pictures.map((item, index) => <img key={item.id}
-					src={images[index] ?? String(item.props!.src)} alt={String(item.props!.alt)} />)}</div>
+				<div className="section-previews">{pictures.map((item, index) => {
+					const order = selected.indexOf(item.id);
+					return <button type="button" key={item.id} disabled={busy} aria-pressed={order >= 0} title={String(item.props!.alt)}
+						onClick={() => { setError(''); select(order >= 0 ? selected.filter(id => id !== item.id) : [...selected, item.id]); }}>
+						<img src={images[item.id] ?? String(item.props!.src)} alt={String(item.props!.alt)} />
+						<span>{order >= 0 ? '第 ' + (order + 1) + ' 张' : (images[item.id] ? '✓ ' : '') + (index + 1) + ' ' + item.props!.alt}</span>
+					</button>;
+				})}</div>
 				{error && <small role="alert">{error}</small>}
 			</>}
-			<div className="stack" ref={fields}>{labels.map(item => <label key={item.id}>{item.title}
+			{labels.length > 5 && <Input type="search" placeholder="筛选文案或图层名" value={filter} onChange={event => search(event.target.value)} />}
+			<div className="stack" ref={fields}>{labels.map(item => <label key={item.id}
+				style={{ display: (item.title + ' ' + item.props!.children).toLowerCase().includes(filter.toLowerCase()) ? undefined : 'none' }}>{item.title}
 				<textarea rows={String(item.props!.children).length > 24 ? 3 : 1} defaultValue={String(item.props!.children)} />
 			</label>)}</div>
 		</Dialog>}
@@ -507,7 +534,8 @@ export function SiteInspector({ editing, device, openPalette, column, setMode, a
 			</>}
 		</div>
 		<div className="section-tools">
-			{node?.isContainer && !scope.owner && !card && !part && <SectionContent key={'content:' + node.id} node={node} page={page} commit={commit} />}
+			{node && duplicate && !scope.owner && !card && !part && <RepeatLayers key={node.id} editing={editing} />}
+			{target.isContainer && !scope.owner && !card && !part && <SectionContent key={'content:' + target.id} node={target} page={page} commit={commit} />}
 			{!scope.locked && (target.isContainer || target.componentName === 'Button') &&
 				<div className="gradient-swatches">渐变
 					{Object.entries(gradients).map(([name, value]) => <button key={name} title={name + '渐变'}
@@ -515,7 +543,7 @@ export function SiteInspector({ editing, device, openPalette, column, setMode, a
 						onClick={() => patch({ style: { backgroundImage: value } })} />)}
 					<button title="清除渐变" onClick={() => patch({ style: { backgroundImage: undefined } })}>×</button>
 				</div>}
-			{!scope.locked && <AdvancedStyle key={target.id + device} style={styled.style} change={style => patch({ style })} />}
+			{!scope.locked && <AdvancedStyle key={target.id + device} page={page} node={target} commit={commit} device={device} />}
 		</div>
 		{card && card !== node && <button className="card-context" onClick={() => select(card.id)}>
 			<Icon name="arrow-left" /><span>{table!.name} · 全部卡片</span>

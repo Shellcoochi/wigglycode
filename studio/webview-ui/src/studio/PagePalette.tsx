@@ -91,12 +91,46 @@ export function pageEditing({ app, update }: Pick<Editor, 'app' | 'update'>, pag
 	}
 	const fixed = !!scope.owner?.instanceOf && node !== scope.owner && (scope.locked || node === scope.slot);
 	const duplicate = node && !fixed && !copyIssue ? () => insert(node, { parentId: parent.id, index: index + 1 }) : undefined;
+	/** Insert all rows as siblings in a single undo step. Copy before editing so internal links follow each clone. */
+	function repeat(rows: string[][]) {
+		const copies = rows.map(row => {
+			const copy = copyNode(independent(node!));
+			const labels = staticContent(copy).labels;
+			row.forEach((children, column) => {
+				const label = labels[column];
+				label.props = { ...label.props, children };
+			});
+			return copy;
+		});
+		commit(applyPageOperations(page, copies.map((copy, offset) => ({
+			type: 'insert', parentId: parent.id, index: index + offset + 1, node: copy
+		}))));
+		select(copies[copies.length - 1].id);
+	}
+
 	const remove = node && !fixed && !removalIssue ? () => {
 		commit(applyPageOperations(page, [{ type: 'remove', id: node.id }]));
 		select(parent === root ? undefined : parent.id);
 	} : undefined;
 
-	return { app, update, page, site, management, root, shared, scope, removalIssue, copyIssue, fixed, duplicate, remove, locate, node, parent, index, container, card, table, point, select, commit, insert };
+	return { app, update, page, site, management, root, shared, scope, removalIssue, copyIssue, fixed, duplicate, repeat, remove, locate, node, parent, index, container, card, table, point, select, commit, insert };
+}
+
+/** Keep bulk editing and pasted columns in canvas order, excluding system-owned content. */
+export function staticContent(node: DesignerNode) {
+	let repeatable = true;
+	const pictures: DesignerNode[] = [];
+	const labels: DesignerNode[] = [];
+	function collect(item: DesignerNode) {
+		// Do not edit locked components, repeated records or system-owned labels from a parent.
+		if (item.instanceOf || item.shared || item.props?.['data-collection'] || item.props?.['data-record-part']) { repeatable = false; return; }
+		if (item.componentName === 'Image' && !item.bindings?.src) { pictures.push(item); }
+		if (['Text', 'Button'].includes(item.componentName) && !item.props?.['data-field'] && !item.bindings?.children &&
+			typeof item.props?.children === 'string') { labels.push(item); }
+		item.children?.forEach(collect);
+	}
+	collect(node);
+	return { pictures, labels, repeatable };
 }
 
 export type PageEditing = ReturnType<typeof pageEditing>;

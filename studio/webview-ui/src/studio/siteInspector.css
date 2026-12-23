@@ -104,3 +104,19 @@
 .gradient-swatches button { width: 24px; height: 24px; padding: 0; border: 1px solid var(--line); border-radius: 50%; }
 .gradient-swatches button[aria-pressed=true] { outline: 2px solid currentColor; outline-offset: 2px; }
 .section-previews img { width: 80px; height: 56px; object-fit: contain; border: 1px solid var(--line); border-radius: 6px; }
+
+.studio dialog:has(.width-editor) { width: min(820px, 95vw); }
+.width-editor .width-head { position: sticky; top: -18px; padding-top: 12px; background: var(--background); z-index: 1; }
+.width-editor .width-head label { display: flex; flex-direction: row; white-space: nowrap; align-items: center; }
+.width-editor .width-head small { display: block; margin: 8px 0; }
+.width-editor .width-row { display: grid; grid-template-columns: 6em repeat(3,minmax(0,1fr)); gap: 8px; align-items: center; padding: 3px 0; }
+.width-editor .width-row strong { padding: 6px; }
+.width-editor [data-current=true] { color: #154bc1; background: #eef4ff; border-radius: 5px; }
+.width-editor h3 { border-top: 1px solid var(--line); margin: 8px 0 4px; padding: 8px 0 4px; }
+.width-editor .width-row input, .width-editor input[type=search] { padding: 6px 8px; border: 1px solid var(--line); border-radius: 5px; }
+.section-previews button { display: grid; width: 92px; gap: 3px; padding: 5px; border-radius: 6px; border: 1px solid var(--line); }
+.section-previews button[aria-pressed=true] { border-color: #276bef; color: #154bc1; background: #eef4ff; }
+.section-previews span { text-overflow: ellipsis; overflow: hidden; white-space: nowrap; width: 80px; text-align: left; }
+.section-tools .style-sources { display: grid; gap: 4px; width: 100%; grid-template-columns: minmax(0, 1fr); }
+.style-sources input, .section-tools textarea { width: 100%; padding: 6px 8px; border: 1px solid var(--line); border-radius: 5px; }
+.repeat-columns { max-height: 140px; overflow: auto; list-style: decimal inside; }

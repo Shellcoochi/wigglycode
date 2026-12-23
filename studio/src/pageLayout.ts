@@ -77,3 +77,17 @@ export function changeLayout(page: PageSchema, id: string, device: Device, style
 	next.meta.updatedAt = new Date().toISOString();
 	return validatePage(next);
 }
+
+/** Replace all width settings as one undoable edit. A source and target never share mutable style objects. */
+export function copyLayout(page: PageSchema, targetId: string, sourceId: string): PageSchema {
+	const next = structuredClone(page);
+	const source = findNode(sourceId, next.components);
+	const target = findNode(targetId, next.components);
+	if (!source || !target || source.componentName !== target.componentName) {
+		throw new Error('请选择同一类型的组件');
+	}
+	if (source.style) { target.style = structuredClone(source.style); } else { delete target.style; }
+	if (source.breakpoints) { target.breakpoints = structuredClone(source.breakpoints); } else { delete target.breakpoints; }
+	next.meta.updatedAt = new Date().toISOString();
+	return validatePage(next);
+}
