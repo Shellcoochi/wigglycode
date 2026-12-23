@@ -234,12 +234,11 @@ export function PageWorkspace({ app, update, send, base, layouts, template, show
 		{!expanded && current && !collapsed && <div className="page-sidebar">
 			<div className="page-rail">
 				<div className="row rail-heading"><h2 className="grow">页面</h2>
-					<ActionButton icon="add" variant="ghost" title="添加页面" onClick={() => show('add')} />
+					<ActionButton icon="add" variant="ghost" onClick={() => show('add')}>添加页面</ActionButton>
 				</div>
 				<div className="page-links">{items.map(item => <button key={item.id} aria-current={item === current ? 'page' : undefined} onClick={() => navigate(item.id)}>
 					<Icon name={item.icon} /><span>{item.title}</span>
 				</button>)}</div>
-				<button className="add-page" onClick={() => show('add')}><Icon name="add" />添加页面</button>
 				{page && <div className="page-options">
 					<ActionButton icon="edit" variant="ghost" title="重命名页面" onClick={() => { rename(page.meta.name); show('rename'); }} />
 					<ActionButton icon="chevron-up" variant="ghost" title="上移页面" disabled={!index} onClick={() => move(-1)} />
@@ -252,13 +251,13 @@ export function PageWorkspace({ app, update, send, base, layouts, template, show
 						<button key={id} aria-current={mode === id ? 'page' : undefined} onClick={() => setMode(id)}><Icon name={icon} /><span>{label}</span></button>
 					)}</div>
 				</div>}
-				<div className="rail-bottom">
-					{host.desktop && <button onClick={() => send('showHome')}><Icon name="home" />应用与模板</button>}
-					{!app.site && <button onClick={portal}><Icon name="globe" />门户网站模板</button>}
-					<button onClick={() => send('importDesign')}><Icon name="folder-opened" />导入设计</button>
-				</div>
+				{!app.site && <ActionButton variant="ghost" icon="globe" onClick={portal}>门户网站模板</ActionButton>}
 			</div>
 			{editing && <PagePalette key={editing.page.meta.id} editing={editing} drag={drag} search={search} />}
+			<div className="rail-bottom">
+				{host.desktop && <ActionButton variant="ghost" icon="home" onClick={() => send('showHome')}>应用与模板</ActionButton>}
+				<ActionButton variant="ghost" icon="folder-opened" onClick={() => send('importDesign')}>导入设计</ActionButton>
+			</div>
 		</div>}
 		{current ? <div className="canvas-area">
 			<div className="canvas-tools">

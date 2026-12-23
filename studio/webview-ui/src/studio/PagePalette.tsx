@@ -101,7 +101,7 @@ export function PagePalette({ editing, drag, search }: {
 	}
 	if (!card && !scope.owner && shared.definitions.size) {
 		groups.push({ name: '共享组件', items: [...shared.definitions.values()].map(({ node: source }) => ({
-			id: 'shared-' + source.shared!.id, label: source.shared!.name, icon: 'layers', linked: true,
+			id: 'shared-' + source.shared!.id, label: source.shared!.name, icon: 'symbol-class', linked: true,
 			insert: target => insert(source, target, app, true)
 		})) });
 	}

@@ -57,7 +57,7 @@
 .page-palette > small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex-shrink: 0; }
 .studio .palette-search { display: flex; align-items: center; position: relative; }
 .palette-search .search { position: absolute; left: 9px; color: var(--quiet); pointer-events: none; }
-.studio .palette-search input { padding-inline: 30px 8px; font-size: 12px; height: 33px; }
+.studio .palette-search input[type=search] { padding-inline: 30px 8px; font-size: 12px; height: 33px; }
 .palette-results { overflow: auto; padding-bottom: 12px; }
 .studio .palette-results h3 { font-size: 12px; margin: 4px 0 8px; overflow-wrap: anywhere; }
 .palette-results section + section { margin-top: 14px; }
@@ -71,7 +71,7 @@
 .page-inspector { border-left: 1px solid var(--line); }
 .studio .rail-heading { min-height: 47px; padding-left: 7px; }
 .studio :is(.rail-heading, .record-inspector) h2 { font-size: 13px; }
-.studio .page-rail :is(.page-links button, .add-page, .rail-bottom button, .layer-list button) {
+.studio .page-rail :is(.page-links button, .layer-list button) {
 	display: flex;
 	align-items: center;
 	gap: 9px;
@@ -82,8 +82,8 @@
 	min-height: 34px;
 }
 .page-rail button span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.page-rail .material-icon, .page-rail .add-page { color: var(--quiet); }
-.page-links button:hover, .add-page:hover, .rail-bottom button:hover, .start-options button:hover { background: var(--accent); }
+.page-rail .material-icon, .rail-bottom .material-icon { color: var(--quiet); }
+.page-links button:hover, .start-options button:hover { background: var(--accent); }
 .page-links button[aria-current], .page-links button[aria-current] .material-icon { color: var(--link); }
 .page-links button[aria-current] { background: var(--tint); font-weight: 550; }
 .page-options { justify-content: space-between; padding: 4px 0; }
@@ -103,8 +103,9 @@
 .layer-entry[data-drop=inside] { background: var(--tint); border-radius: 5px; outline: 1px solid currentColor; }
 .layer-entry[data-drop=top] { box-shadow: 0 -2px currentColor; }
 .layer-entry[data-drop=bottom] { box-shadow: 0 2px currentColor; }
-.rail-bottom { margin-top: auto; padding-block: 10px; border-top: 1px solid var(--line); }
-.rail-bottom button { font-size: 12px; }
+/* Project actions stay reachable beside a long page structure and a filtered component library. */
+.rail-bottom { display: flex; flex-shrink: 0; padding: 6px; border-top: 1px solid var(--line); }
+.studio .rail-bottom [data-slot=button] { flex: 1; padding-inline: 4px; gap: 5px; font-size: 12px; }
 .canvas-area { min-width: 0; min-height: 0; display: grid; grid-template-rows: auto minmax(0, 1fr); }
 .selection-path {
 	display: flex;
