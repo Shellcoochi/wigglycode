@@ -4,9 +4,10 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { useState } from 'react';
-import { readableFields, requiredWorkflowFields, writableFields } from '../../../src/access';
+import { readableFields, requiredWorkflowFields, writableFields, type Grant } from '../../../src/access';
 import { appendField, editableField, tablePageId, validateApplication, type Application, type Table } from '../../../src/application';
-import { participants, type Workflow } from '../../../src/workflow';
+import { autofillFields, formDependencies } from '../../../src/formEvents';
+import { participants, transitionFields, type Workflow } from '../../../src/workflow';
 import { Input } from '../components/ui/input';
 import { ActionButton, Dialog, Icon, nextId, type Editor } from './controls';
 import './workflow.css';
@@ -14,6 +15,7 @@ import './workflow.css';
 type Transition = Workflow['transitions'][number];
 type Edit = { kind: 'remove' } | { kind: 'edit'; focus?: string } | { kind: 'add'; from: string };
 type Props = Pick<Editor, 'app' | 'update'> & { table: Table };
+const handlers = { role: '角色范围内的成员', owner: '仅记录创建人', organization: '仅记录所属组织' } as const;
 
 /** Save the field, bindings and workflow as one undoable edit. Removing a flow never drops stored values. */
 function withWorkflow(app: Application, table: Table, flow?: Workflow, label?: string) {
@@ -31,8 +33,8 @@ function withWorkflow(app: Application, table: Table, flow?: Workflow, label?: s
 		delete target.workflow;
 		return validateApplication(next);
 	}
+	const page = next.pages.find(item => item.tableId === table.id)!;
 	if (!target.workflow) {
-		const page = next.pages.find(item => item.tableId === table.id)!;
 		const fresh = !target.fields.some(field => field.id === flow.fieldId);
 		if (fresh) {
 			appendField(next, target, { id: flow.fieldId, label: label!, type: 'text', required: false, unique: false });
@@ -46,10 +48,12 @@ function withWorkflow(app: Application, table: Table, flow?: Workflow, label?: s
 			}
 			if (grant.writeFields) { grant.writeFields = grant.writeFields.filter(id => id !== flow.fieldId); }
 		}
-		page.fields = page.fields.filter(id => id !== flow.fieldId);
 		if (!page.columns.includes(flow.fieldId)) { page.columns.push(flow.fieldId); }
 		if (!page.filters.includes(flow.fieldId)) { page.filters.push(flow.fieldId); }
 	}
+	// A node-only field remains a database column with its existing grants. Removing
+	// the restriction later must not silently insert a control into a custom form.
+	page.fields = page.fields.filter(id => id !== flow.fieldId && !flow.nodeOnly?.includes(id));
 	target.workflow = flow;
 	return validateApplication(next);
 }
@@ -59,6 +63,57 @@ function operation(from: string, existing: Transition[]): Transition {
 	return { id: nextId('step', existing), from, to: '', name: '', roleId: '' };
 }
 
+/** Field permissions narrow a transition. An incompatible role change stays visible until corrected. */
+function StepSettings({ table, fieldId, step, grant, patch, focused }: {
+	table: Table;
+	fieldId: string;
+	step: Transition;
+	grant?: Grant;
+	patch: (change: Partial<Transition>) => void;
+	focused: boolean;
+}) {
+	const handler = step.handler ?? 'role';
+	const fields = step.fields ?? [];
+	const required = step.required ?? [];
+	const allowed = new Set(grant && transitionFields(table, fieldId, grant).map(field => field.id));
+	const autofill = autofillFields(table);
+	const columns = table.fields.filter(field => field.id !== fieldId && field.id !== table.activeFieldId && !autofill.has(field.id));
+	const mandatory = columns.filter(field => fields.includes(field.id) && (field.required || required.includes(field.id)));
+	/** Changing a required entry to optional retains its position in the operation form. */
+	function change(id: string, mode: string) {
+		const next = mode === 'none' ? fields.filter(key => key !== id) : fields.includes(id) ? fields : [...fields, id];
+		patch({ fields: next, required: mode === 'required' ? [...required, id] : required.filter(key => key !== id) });
+	}
+	return <details className="workflow-settings" open={focused}>
+		<summary>处理人范围与填写项 <small>{handlers[handler]} · 填写 {fields.length} 项 · 必填 {mandatory.length} 项</small></summary>
+		<div className="row">
+			<label>处理人范围<select aria-label="处理人范围" value={handler} onChange={event => patch({ handler: event.target.value as Transition['handler'] })}>
+				{Object.entries(handlers).map(([value, name]) => <option key={value} value={value}>{name}</option>)}
+			</select></label>
+			<small>处理人须同时满足执行角色和记录范围。</small>
+		</div>
+		{!grant ? <small>选择执行角色后，可配置此操作要填写的字段。</small> : <>
+			<div className="workflow-fields">
+				{columns.map(({ id, label, required: fixed }) => {
+					const selected = fields.includes(id);
+					const permitted = allowed.has(id);
+					const mode = !selected ? 'none' : fixed || required.includes(id) ? 'required' : 'optional';
+					return <label key={id}>
+						<span>{label}{!permitted && (selected ? <small className="error">请取消填写或更换角色</small> : <small>无读写权限</small>)}</span>
+						<select aria-label={label + ' · 填写要求'} value={mode}
+							disabled={!permitted && !selected} onChange={event => change(id, event.target.value)}>
+							<option value="none">不填写</option>
+							{!fixed && <option value="optional" disabled={!permitted}>选填</option>}
+							<option value="required" disabled={!permitted}>必填</option>
+						</select>
+					</label>;
+				})}
+			</div>
+			<small>数据表中的必填字段不能改为选填。未修改的字段保留原值。字段权限在「权限」中设置。</small>
+		</>}
+	</details>;
+}
+
 /** Stage all transitions together so a return path can be changed without saving an unreachable graph. */
 function WorkflowDialog({ app, table, update, edit, close }: Props & { edit: Edit; close: () => void }) {
 	const flow = table.workflow;
@@ -66,6 +121,7 @@ function WorkflowDialog({ app, table, update, edit, close }: Props & { edit: Edi
 	const [fieldId, setFieldId] = useState(flow?.fieldId ?? freshId);
 	const [label, setLabel] = useState('流程状态');
 	const [initial, setInitial] = useState(flow?.initial ?? '草稿');
+	const [nodeOnly, setNodeOnly] = useState(flow?.nodeOnly ?? []);
 	const [steps, setSteps] = useState(() => {
 		const prior = flow?.transitions ?? [];
 		return edit.kind === 'add' ? [...prior, operation(edit.from, prior)] : prior;
@@ -75,7 +131,7 @@ function WorkflowDialog({ app, table, update, edit, close }: Props & { edit: Edi
 		const grant = role.grants.find(item => item.pageId === pageId)!;
 		const read = readableFields(table, grant);
 		const missing = table.fields.filter(field => (field.id === table.activeFieldId || field.id === fieldId) && !read.includes(field.id));
-		return { ...role, missing: missing.map(field => field.label).join('、') };
+		return { ...role, grant, missing: missing.map(field => field.label).join('、') };
 	});
 	if (edit.kind === 'remove') {
 		return <Dialog title="移除流程？" confirm="移除流程" danger close={close} onConfirm={() => {
@@ -89,6 +145,9 @@ function WorkflowDialog({ app, table, update, edit, close }: Props & { edit: Edi
 	const focus = edit.kind === 'add' ? steps.at(-1)?.id : edit.focus;
 	const states = new Set([initial, ...steps.flatMap(step => [step.from, step.to])].map(value => value.trim()).filter(Boolean));
 	const eligible = table.fields.filter(field => field.type === 'text' && !field.required && !field.unique);
+	const dependencies = formDependencies(table);
+	const optional = table.fields.filter(field => !field.required && field.id !== fieldId && field.id !== table.activeFieldId);
+	const used = new Set(steps.flatMap(step => step.fields ?? []));
 	function patch(index: number, change: Partial<Transition>) {
 		setSteps(steps.map((step, i) => i === index ? { ...step, ...change } : step));
 	}
@@ -100,7 +159,7 @@ function WorkflowDialog({ app, table, update, edit, close }: Props & { edit: Edi
 				throw new Error('请补全第 ' + (index + 1) + ' 条流转的状态、操作和角色');
 			}
 		}
-		update(withWorkflow(app, table, { fieldId, initial, transitions: steps }, label));
+		update(withWorkflow(app, table, { fieldId, initial, transitions: steps, ...(nodeOnly.length && { nodeOnly }) }, label));
 		close();
 	}
 	return <Dialog title={flow ? '编辑流程' : '创建流程'} confirm={flow ? '保存流程' : '创建流程'} close={close} onConfirm={save}>
@@ -112,15 +171,30 @@ function WorkflowDialog({ app, table, update, edit, close }: Props & { edit: Edi
 			}} /></label>
 			<label>状态字段<select disabled={!!flow} value={fieldId} onChange={event => setFieldId(event.target.value)}>
 				{!flow && <option value={freshId}>新建专用字段</option>}
-				{eligible.map(field => <option key={field.id} value={field.id}>{field.label} · {field.id}</option>)}
+				{eligible.map(field => <option key={field.id} value={field.id}
+					disabled={nodeOnly.includes(field.id) || used.has(field.id) || dependencies.has(field.id)}>{field.label} · {field.id}</option>)}
 			</select></label>
 			{fieldId === freshId && <label>字段名称<Input required value={label} onChange={event => setLabel(event.target.value)} /></label>}
 		</div>
 		<small>{flow
-			? '调整状态名称不会改写已有记录。请保留这些记录仍需使用的流转路径。'
+			? '调整状态名称不会改写已有记录。发布变更前，需按原流程办结或迁移办理中的记录。'
 			: '状态由流程维护，显示在列表和筛选项中。复用已有字段会保留其值，并从编辑表单中移除此字段。'}</small>
 		{fieldId === freshId && <small>新状态字段仅授权流转处理人和可编辑、停用此表记录的角色查看。</small>}
 		{roles.some(role => role.missing) && <small>灰色角色缺少字段读取权限，请先到「权限」中勾选相应字段。</small>}
+		{optional.length > 0 && <details className="workflow-settings">
+			<summary>仅流程可填 <small>已选 {nodeOnly.length} 项</small></summary>
+			<small>勾选后，保存流程时从普通新增和编辑表单移除控件，保留数据列。请在下方指定允许填写的操作。</small>
+			<div className="workflow-fields">
+				{optional.map(({ id, label }) => <label key={id}>
+					<input type="checkbox" aria-label={label + ' · 仅流程可填'} checked={nodeOnly.includes(id)}
+						disabled={dependencies.has(id)} onChange={event => setNodeOnly(event.target.checked
+							? [...nodeOnly, id] : nodeOnly.filter(key => key !== id))} />
+					<span>{label}{dependencies.has(id) ? <small>先移除对应表单事件</small>
+						: nodeOnly.includes(id) && !used.has(id) && <small>还没有操作填写此项</small>}</span>
+				</label>)}
+			</div>
+			<small>只可选非必填业务字段。取消勾选后，需手动将控件加回普通表单。</small>
+		</details>}
 		<div className="workflow-steps">
 			<datalist id="workflow-states">{[...states].map(state => <option key={state} value={state} />)}</datalist>
 			{steps.map((step, index) => <fieldset key={step.id} className="workflow-step" aria-label={'第 ' + (index + 1) + ' 条流转'}>
@@ -137,6 +211,8 @@ function WorkflowDialog({ app, table, update, edit, close }: Props & { edit: Edi
 				</select></label>
 				<ActionButton icon="trash" variant="ghost" title={'删除第 ' + (index + 1) + ' 条流转'} disabled={steps.length === 1}
 					onClick={() => setSteps(steps.filter(item => item !== step))} />
+				<StepSettings table={table} step={step} fieldId={fieldId} grant={roles.find(role => role.id === step.roleId)?.grant}
+					patch={change => patch(index, change)} focused={edit.kind === 'edit' && focus === step.id} />
 			</fieldset>)}
 			<ActionButton icon="add" onClick={() => setSteps([...steps, operation('', [...steps, ...flow?.transitions ?? []])])}>添加流转</ActionButton>
 		</div>
@@ -148,6 +224,7 @@ function WorkflowDialog({ app, table, update, edit, close }: Props & { edit: Edi
 function Diagram({ app, table, open }: Pick<Props, 'app' | 'table'> & { open: (edit: Edit) => void }) {
 	const flow = table.workflow!;
 	const roles = new Map(participants(app, tablePageId(table.id)).map(role => [role.id, role.name]));
+	const fields = new Map(table.fields.map(field => [field.id, field]));
 	const states = new Set([flow.initial, ...flow.transitions.flatMap(step => [step.from, step.to])]);
 	const outgoing = Map.groupBy(flow.transitions, step => step.from);
 	return <div className="workflow-map">
@@ -161,7 +238,14 @@ function Diagram({ app, table, open }: Pick<Props, 'app' | 'table'> & { open: (e
 			<div className="workflow-paths">
 				{outgoing.get(state)?.map(step => <button key={step.id} title={'编辑「' + step.name + '」'}
 					onClick={() => open({ kind: 'edit', focus: step.id })}>
-					<span className="workflow-action"><strong>{step.name}</strong><small><Icon name="person" />{roles.get(step.roleId)}</small></span>
+					<span className="workflow-action">
+						<strong>{step.name}</strong>
+						<small><Icon name="person" />{roles.get(step.roleId)}{step.handler && step.handler !== 'role' && ' · ' + handlers[step.handler]}</small>
+						{!!step.fields?.length && <small>填写 {step.fields.map(id => {
+							const field = fields.get(id)!;
+							return field.label + (field.required || step.required?.includes(id) ? '（必填）' : '');
+						}).join('、')}</small>}
+					</span>
 					<Icon name="arrow-right" /><span className="workflow-to">{step.to}</span><Icon name="edit" />
 				</button>)}
 				<ActionButton icon="add" variant="ghost" title={'从「' + state + '」添加流转'} onClick={() => open({ kind: 'add', from: state })}>添加流转</ActionButton>
@@ -189,7 +273,8 @@ export function Workflows({ app, update, onAccess }: Editor & { onAccess: () => 
 			</>}
 		</div>
 		{flow ? <>
-			<p>新记录从「{flow.initial}」开始。离开初始状态后不能直接编辑，退回「{flow.initial}」后可以修改并重新提交。</p>
+			<p>新记录从「{flow.initial}」开始。离开初始状态后，只能通过流转操作填写指定字段。</p>
+			{!!flow.nodeOnly?.length && <small>仅流程可填 · {table.fields.filter(field => flow.nodeOnly!.includes(field.id)).map(field => field.label).join('、')}</small>}
 			<Diagram app={app} table={table} open={open} />
 			<div className="row"><small className="grow">状态字段 · {table.fields.find(field => field.id === flow.fieldId)!.label}</small>
 				<ActionButton icon="shield" variant="ghost" onClick={onAccess}>管理角色权限</ActionButton>

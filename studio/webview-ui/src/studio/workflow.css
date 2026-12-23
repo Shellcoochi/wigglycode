@@ -46,10 +46,11 @@
 
 .studio .workflow-panel dialog:has(.workflow-steps) { width: min(800px, 94vw); }
 .workflow-setup { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr)); gap: 12px; }
-.workflow-steps { display: grid; gap: 12px; }
+.workflow-steps { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
 .workflow-steps > button { justify-self: start; }
 .workflow-step {
 	display: grid;
+	min-width: 0;
 	grid-template-columns: repeat(4, minmax(0, 1fr)) 28px;
 	align-items: end;
 	gap: 10px;
@@ -57,6 +58,21 @@
 	padding-top: 12px;
 }
 .workflow-step :is(input, select), .workflow-setup :is(input, select) { min-width: 0; width: 100%; }
+.workflow-settings { grid-column: 1 / -1; padding: 8px 12px; border-radius: 6px; background: var(--surface); }
+.workflow-settings summary { line-height: 1.7; }
+.workflow-settings summary small { margin-left: 6px; }
+.workflow-settings > :is(div, small) { margin-top: 10px; }
+.workflow-settings > small { display: block; }
+.workflow-fields {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 264px), 1fr));
+	gap: 6px 18px;
+}
+.studio .workflow-fields label { align-items: center; grid-template-columns: minmax(0, 1fr) 104px; padding: 4px 0; }
+.workflow-fields span { overflow-wrap: anywhere; }
+.workflow-fields small { display: block; }
+.workflow-settings > .row { align-items: end; }
+.workflow-settings > .row small { padding-block: 6px; }
 
 @container (max-width: 540px) {
 	.workflow-source { grid-template-columns: minmax(0, 1fr); }

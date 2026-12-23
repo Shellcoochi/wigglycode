@@ -7,6 +7,7 @@ import { useState } from 'react';
 import { actionIssue, organizationPath, publicGrant, readableFields, requiredWorkflowFields, writableFields,
 	type Access, type AccessAction, type Grant, type Organization, type Role } from '../../../src/access';
 import { editableField, tablePageId, validateApplication, type Application, type Table } from '../../../src/application';
+import { autofillFields } from '../../../src/formEvents';
 import { tableFor } from './RecordFields';
 import { Input } from '../components/ui/input';
 import { ActionButton, Dialog, Icon, type Editor } from './controls';
@@ -75,7 +76,8 @@ function TableGrant({ app, role, table, save }: GrantEditor & { table: Table }) 
 	if (!grant) { return <section className="grant-table">{heading}</section>; }
 	const change = (patch: Partial<Grant>) => save(role.grants.map(item => item === grant ? { ...grant, ...patch } : item));
 	const read = readableFields(table, grant);
-	const write = writableFields(table, grant, editableField);
+	const derived = autofillFields(table);
+	const write = writableFields(table, grant, editableField).filter(id => !derived.has(id));
 	const writing = grant.actions.includes('create') || grant.actions.includes('update');
 	const scope = grant.scope ?? 'all';
 	const operations = actions.filter(action => action !== 'view' && (action !== 'disable' || table.activeFieldId) &&
@@ -119,7 +121,7 @@ function TableGrant({ app, role, table, save }: GrantEditor & { table: Table }) 
 		</>}
 		<details className="grant-fields" open={guest}>
 			<summary>字段权限 · 可读 {read.length} / {table.fields.length}{writing && ' · 可写 ' + write.length}</summary>
-			<small>编号和创建时间始终可读。{!guest && '字段可写权限在启用新增或编辑后生效。'}</small>
+			<small>编号和创建时间始终可读。{!guest && '字段可写权限用于新增、编辑和流程填值。'}</small>
 			<div className="access-matrix">
 				<table aria-label={table.name + '的字段权限'}>
 					<thead><tr><th scope="col">字段</th><th scope="col">可读</th>{!guest && <th scope="col">可写</th>}</tr></thead>
@@ -127,7 +129,7 @@ function TableGrant({ app, role, table, save }: GrantEditor & { table: Table }) 
 						const id = field.id;
 						const visible = read.includes(id);
 						const missing = !allowed.includes(field);
-						const mutable = editableField(table, id);
+						const mutable = editableField(table, id) && !derived.has(id);
 						const required = mutable && field.required && grant.actions.includes('create');
 						const flow = workflow.get(id);
 						const disable = id === table.activeFieldId && grant.actions.includes('disable');
@@ -135,7 +137,7 @@ function TableGrant({ app, role, table, save }: GrantEditor & { table: Table }) 
 							(id === table.activeFieldId || Object.values(table.catalog).includes(id));
 						const note = missing ? '先授权查看' + tableFor(app, field.reference!).name
 							: flow ? flow : order ? '订单操作须可见' : disable ? '停用操作须可见'
-								: !mutable ? '状态由专用操作修改' : required ? '新增必填' : '';
+								: derived.has(id) ? '按表单规则回填' : !mutable ? '状态由专用操作修改' : table.workflow?.nodeOnly?.includes(id) ? '仅流程可填' : required ? '新增必填' : '';
 						return <tr key={id}>
 							<th scope="row">{field.label}{note && <small>{note}</small>}</th>
 							<td><input type="checkbox" aria-label={field.label + ' · 可读'} checked={visible} disabled={missing || required || !!flow || order || disable}
