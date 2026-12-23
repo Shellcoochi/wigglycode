@@ -5,6 +5,7 @@
 
 import { z } from 'zod';
 import { accessSchema, validateAccess } from './access';
+import { formDependencies, formSchema, validateFormEvents } from './formEvents';
 import { validateWorkflow, workflowSchema } from './workflow';
 import { findNode, identifier as pageId, pageSchema, routePath, parseValue, validatePage, type DesignerNode } from './pageModel';
 import { syncShared, validateShared } from './sharedComponents';
@@ -20,7 +21,7 @@ const field = z.object({
 }).strict();
 const table = z.object({
 	id: key, name: label, x: z.number().finite(), y: z.number().finite(),
-	fields: z.array(field).min(1, '每张表至少需要一个业务字段'), activeFieldId: key.optional(), workflow: workflowSchema.optional(),
+	fields: z.array(field).min(1, '每张表至少需要一个业务字段'), activeFieldId: key.optional(), workflow: workflowSchema.optional(), form: formSchema.optional(),
 	catalog: z.object({ nameField: key, priceField: key, stockField: key }).strict().optional()
 }).strict();
 const rule = z.object({
@@ -283,7 +284,7 @@ export function validateApplication(input: unknown): Application {
 		for (const k of ['fields', 'columns', 'filters'] as const) {
 			distinct(p[k], p.title + '.' + k);
 			for (const id of p[k]) {
-				if (k === 'fields' ? !ids.includes(id) || !editableField(t, id) : !readable.includes(id)) {
+				if (k === 'fields' ? !ids.includes(id) || !editableField(t, id) || t.workflow?.nodeOnly?.includes(id) : !readable.includes(id)) {
 					throw new Error(`${p.title}.${k} 无法绑定字段 ${id}`);
 				}
 			}
@@ -293,6 +294,7 @@ export function validateApplication(input: unknown): Application {
 				throw new Error(`${p.title}.fields 缺少必填字段 ${f.id}`);
 			}
 		}
+		validateFormEvents(app, t, p.fields, tablePageId);
 		try {
 			renderDisplay(p.display, Object.fromEntries(readable.map(k => [k, ''])));
 		} catch (error) {
@@ -327,7 +329,7 @@ export function appendField(app: Application, table: Table, field: Field) {
 }
 
 export function defaultPage(t: Table): AppPage {
-	const fields = t.fields.filter(f => editableField(t, f.id)).map(f => f.id);
+	const fields = t.fields.filter(f => editableField(t, f.id) && !t.workflow?.nodeOnly?.includes(f.id)).map(f => f.id);
 	return {
 		tableId: t.id, title: t.name, fields, columns: t.fields.map(f => f.id),
 		filters: t.fields.filter(f => f.type === 'boolean' || f.type === 'reference').map(f => f.id),
@@ -349,6 +351,17 @@ export function referencesFor(app: Application, tableId: string, fieldId: string
 		});
 	}
 	const t = app.tables.find(t => t.id === tableId);
+	if (t && formDependencies(t).has(fieldId)) { result.push('表单事件 · 输入或回填'); }
+	for (const owner of app.tables) {
+		if (owner.form?.lookups.some(rule => rule.tableId === tableId && (rule.match === fieldId ||
+			[...rule.assign, ...rule.checks].some(item => item.source === fieldId)))) {
+			result.push(owner.name + ' · 表单事件来源');
+		}
+	}
+	if (t?.workflow?.nodeOnly?.includes(fieldId)) { result.push('流程节点专属字段'); }
+	for (const step of t?.workflow?.transitions ?? []) {
+		if (step.fields?.includes(fieldId)) { result.push('流程操作 · ' + step.name); }
+	}
 	if (t?.workflow?.fieldId === fieldId) { result.push('流程状态'); }
 	if (t?.catalog && Object.values(t.catalog).includes(fieldId)) { result.push('商品信息'); }
 	if (t?.activeFieldId === fieldId) {
@@ -411,6 +424,24 @@ export function renameField(app: Application, tableId: string, from: string, to:
 	}
 	if (t.activeFieldId === from) { t.activeFieldId = to; }
 	if (t.workflow?.fieldId === from) { t.workflow.fieldId = to; }
+	if (t.workflow?.nodeOnly) { t.workflow.nodeOnly = t.workflow.nodeOnly.map(replace); }
+	for (const step of t.workflow?.transitions ?? []) {
+		if (step.fields) { step.fields = step.fields.map(replace); }
+		if (step.required) { step.required = step.required.map(replace); }
+	}
+	for (const owner of result.tables) {
+		for (const rule of owner.form?.lookups ?? []) {
+			if (owner === t) {
+				rule.field = replace(rule.field);
+				for (const pair of rule.assign) { pair.target = replace(pair.target); }
+				for (const check of rule.checks) { check.field = replace(check.field); }
+			}
+			if (rule.tableId === tableId) {
+				rule.match = replace(rule.match);
+				for (const item of [...rule.assign, ...rule.checks]) { item.source = replace(item.source); }
+			}
+		}
+	}
 	if (t.catalog) {
 		for (const prop of ['nameField', 'priceField', 'stockField'] as const) {
 			t.catalog[prop] = replace(t.catalog[prop]);
@@ -483,7 +514,7 @@ const changes = z.array(z.discriminatedUnion('type', [
 		type: z.literal('createCardPage'), id: pageId, name: label, tableId: key, fields: z.array(key).min(1)
 	}).strict(),
 	z.object({ type: z.literal('setPageText'), pageId, nodeId: pageId, text: label }).strict(),
-	z.object({ type: z.literal('createTable'), table: table.omit({ x: true, y: true, workflow: true, catalog: true }) }).strict(),
+	z.object({ type: z.literal('createTable'), table: table.omit({ x: true, y: true, workflow: true, catalog: true, form: true }) }).strict(),
 	z.object({ type: z.literal('addField'), tableId: key, field, filter: z.boolean().optional() }).strict(),
 	z.object({ type: z.literal('setFieldLabel'), tableId: key, fieldId: key, label }).strict(),
 	z.object({ type: z.literal('setRule'), rule }).strict(),

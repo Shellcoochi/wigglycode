@@ -5,6 +5,7 @@
 
 import { z } from 'zod';
 import type { Application, Table } from './application';
+import { autofillFields } from './formEvents';
 import { identifier } from './pageModel';
 
 const name = z.string().trim().min(1, '请填写名称');
@@ -98,12 +99,17 @@ export function actionIssue(table: Table, grant: Grant, action: AccessAction, ed
 			return '订单操作须先授权查看商品名称、单价、库存和已设置的启用状态';
 		}
 	}
-	if (action === 'update' && !writableFields(table, grant, editable).length) {
-		return '编辑须至少有一个可写字段';
+	if (action === 'update') {
+		const derived = autofillFields(table);
+		const writable = writableFields(table, grant, editable);
+		if (!writable.some(id => !derived.has(id) && !table.workflow?.nodeOnly?.includes(id))) {
+			return '编辑须至少有一个可写字段';
+		}
 	}
 	if (action === 'create') {
 		const write = writableFields(table, grant, editable);
-		const missing = table.fields.filter(field => field.required && editable(table, field.id) && !write.includes(field.id));
+		const derived = autofillFields(table);
+		const missing = table.fields.filter(field => field.required && editable(table, field.id) && !derived.has(field.id) && !write.includes(field.id));
 		if (missing.length) { return '新增须先授权填写必填字段 · ' + missing.map(field => field.label).join('、'); }
 	}
 	return undefined;
