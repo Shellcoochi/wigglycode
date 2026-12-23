@@ -3,6 +3,8 @@ services:
     build: .
     restart: unless-stopped
     init: true
+    environment:
+      WIGGLY_PAYMENT_TOKEN: ${WIGGLY_PAYMENT_TOKEN:-}
     ports:
       - "127.0.0.1:${PORT:-3000}:3000"
     volumes:

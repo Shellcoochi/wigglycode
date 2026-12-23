@@ -70,6 +70,17 @@ const ordersSql = `CREATE TABLE "_wiggly_orders" (
 	createdAt TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
 	totalCents INTEGER NOT NULL CHECK (totalCents > 0), items TEXT NOT NULL, UNIQUE (tableId, memberId, requestId)
 ) STRICT`;
+// A receipt has at most one payment, shipment and full refund. Carrier references can
+// repeat across carriers, but a money movement must never be posted against two orders.
+const orderEventsSql = `CREATE TABLE "_wiggly_order_events" (
+	id INTEGER PRIMARY KEY, orderId INTEGER NOT NULL REFERENCES "_wiggly_orders"(id),
+	createdAt TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+	action TEXT NOT NULL CHECK (action IN ('pay', 'ship', 'refund', 'cancel')),
+	channel TEXT NOT NULL, actorId TEXT, actor TEXT NOT NULL, reference TEXT,
+	amountCents INTEGER NOT NULL CHECK (amountCents >= 0),
+	moneyReference TEXT AS (CASE WHEN amountCents > 0 THEN reference END) UNIQUE,
+	UNIQUE (orderId, action)
+) STRICT`;
 // Unlike order snapshots, favorites belong to the lifetime of a member identity.
 const favoritesSql = `CREATE TABLE "_wiggly_favorites" (
 	memberId TEXT NOT NULL REFERENCES "_wiggly_members"(id) ON DELETE CASCADE,
@@ -128,6 +139,7 @@ export function migrationPlan(database, application) {
 		{ name: '_wiggly_history_fields', sql: historyFieldsSql, enabled: hasWorkflow },
 		{ name: '_wiggly_instances', sql: instancesSql, enabled: hasWorkflow },
 		{ name: '_wiggly_orders', sql: ordersSql, enabled: hasCatalog },
+		{ name: '_wiggly_order_events', sql: orderEventsSql, enabled: hasCatalog },
 		{ name: '_wiggly_favorites', sql: favoritesSql, enabled: hasCatalog }
 	];
 	for (const system of internal) {
@@ -740,9 +752,22 @@ function orderLines(input) {
 
 const orderColumns = 'id, createdAt, member, totalCents, items';
 
-function orderSnapshot(row) {
-	return { ...row, items: JSON.parse(row.items) };
+/** Members see logistics and progress, but never staff names or transfer references. */
+function orderSnapshot({ items, events, ...row }, manager) {
+	return {
+		...row, items: JSON.parse(items),
+		events: JSON.parse(events).map(event => {
+			const { action, amountCents, createdAt, reference } = event;
+			return manager ? event : { action, amountCents, createdAt, ...(action === 'ship' && { reference }) };
+		})
+	};
 }
+
+const receiptColumns = `${orderColumns}, (
+	SELECT json_group_array(json_object('action', e.action, 'amountCents', e.amountCents, 'createdAt', e.createdAt,
+		'actor', e.actor, 'channel', e.channel, 'reference', e.reference) ORDER BY e.id)
+	FROM _wiggly_order_events e WHERE e.orderId = _wiggly_orders.id
+) AS events`;
 
 /** A cart is one immutable receipt. Never expose a partial order or a total for invisible lines. */
 export function orders(database, table, session, scope) {
@@ -754,8 +779,76 @@ export function orders(database, table, session, scope) {
 	}
 	const allowed = ownership(session, table.id, "json_extract(line.value, '$.productId')", values);
 	if (allowed) { filters.push('NOT EXISTS (SELECT 1 FROM json_each(items) line WHERE NOT ' + allowed + ')'); }
-	const sql = 'SELECT ' + orderColumns + ' FROM _wiggly_orders WHERE ' + filters.join(' AND ') + ' ORDER BY id DESC';
-	return database.prepare(sql).all(...values).map(orderSnapshot);
+	const sql = 'SELECT ' + receiptColumns + ' FROM _wiggly_orders WHERE ' + filters.join(' AND ') + ' ORDER BY id DESC';
+	return database.prepare(sql).all(...values).map(row => orderSnapshot(row, scope === 'all'));
+}
+
+/** Only explicit cash movements accept an amount. A carrier reference is not a receipt. */
+function orderEvent(input) {
+	const { action, reference, amountCents } = input;
+	const monetary = action === 'pay' || action === 'refund';
+	if (!monetary && action !== 'ship' && action !== 'cancel') {
+		throw new RequestError(400, '请选择收款、发货、全额退款或取消订单');
+	}
+	if (Object.keys(input).length !== (monetary ? 3 : action === 'ship' ? 2 : 1)) {
+		throw new RequestError(400, '请仅提交当前订单操作需要的字段');
+	}
+	if (action !== 'cancel' && (typeof reference !== 'string' || !/^[^\s\x00-\x1F\x7F]{1,96}$/u.test(reference))) {
+		throw new RequestError(400, '请输入有效的流水号或物流单号，不含空白，最多 96 个字符');
+	}
+	if (monetary && (!Number.isSafeInteger(amountCents) || amountCents < 1)) {
+		throw new RequestError(400, '收退款金额须为以分为单位的正整数');
+	}
+	return { action, reference: action === 'cancel' ? null : reference, amountCents: monetary ? amountCents : 0 };
+}
+
+/** Reverse checkout against the current stock, including products taken off sale after checkout. */
+function returnStock(database, table, rows, validate) {
+	const { stockField } = table.catalog;
+	const update = database.prepare('UPDATE ' + identifier(table.id) + ' SET ' + identifier(stockField) + ' = ? WHERE id = ?');
+	for (const { previous, quantity } of rows) {
+		const stock = previous[stockField] + quantity;
+		if (!Number.isSafeInteger(stock)) { throw new RequestError(409, '退回后库存超过有效范围'); }
+		const record = candidate(table, previous, { [stockField]: stock });
+		validateChange(validate, { tableId: table.id, operation: 'update', previous, record });
+		update.run(stock, previous.id);
+	}
+}
+
+/** Serialize the state check, stock reversal and one ledger entry under the checkout write lock.
+ * An exact retry returns the original acknowledgment even after a later shipment or refund. */
+export function fulfillOrder(database, table, id, input, validate, { channel, staff }) {
+	const { action, reference, amountCents } = orderEvent(input);
+	return transaction(database, () => {
+		const order = database.prepare('SELECT totalCents, items FROM _wiggly_orders WHERE tableId = ? AND id = ?').get(table.id, id);
+		if (!order) { throw new RequestError(404, '订单不存在'); }
+		// An adapter may only attest a payment. Staff must still see every line of the receipt.
+		if (channel === 'callback' && action !== 'pay') { throw new RequestError(403, '回调只能确认收款'); }
+		const rows = channel === 'callback' ? [] : JSON.parse(order.items).map(item => ({
+			quantity: item.quantity, previous: previousRow(database, table, item.productId, staff)
+		}));
+		if (amountCents && amountCents !== order.totalCents) { throw new RequestError(409, '收退款金额与订单不一致'); }
+		const events = database.prepare('SELECT * FROM _wiggly_order_events WHERE orderId = ? ORDER BY id').all(id);
+		const prior = events.find(event => event.action === action);
+		const actorId = channel === 'callback' ? null : staff.memberId;
+		const actor = channel === 'callback' ? '支付回调' : staff.member.name;
+		if (prior) {
+			if (prior.reference !== reference || prior.channel !== channel || prior.actorId !== actorId || prior.amountCents !== amountCents) {
+				throw new RequestError(409, '该操作已由其他凭据或流水完成，请先核对订单');
+			}
+			return { orderId: id, action, reference, amountCents, createdAt: prior.createdAt };
+		}
+		const last = events.at(-1)?.action;
+		const allowed = !last ? ['pay', 'cancel'] : last === 'pay' ? ['ship', 'refund'] : last === 'ship' ? ['refund'] : [];
+		if (!allowed.includes(action)) { throw new RequestError(409, '当前订单状态不支持该操作，请刷新订单'); }
+		if (amountCents && database.prepare('SELECT 1 FROM _wiggly_order_events WHERE moneyReference = ?').get(reference)) {
+			throw new RequestError(409, '收退款流水号已经使用');
+		}
+		if (action === 'refund' || action === 'cancel') { returnStock(database, table, rows, validate); }
+		return database.prepare(`INSERT INTO _wiggly_order_events (orderId, action, channel, actorId, actor, reference, amountCents)
+			VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING orderId, action, reference, amountCents, createdAt`)
+			.get(id, action, channel, actorId, actor, reference, amountCents);
+	});
 }
 
 /** Serialize retries, stock deductions and the immutable order snapshot under one SQLite write lock. */
@@ -763,7 +856,7 @@ export function placeOrder(database, table, session, input, validate) {
 	const lines = orderLines(input);
 	const requestId = input.requestId.toLowerCase();
 	return transaction(database, () => {
-		const existing = database.prepare('SELECT ' + orderColumns + ' FROM _wiggly_orders WHERE tableId = ? AND memberId = ? AND requestId = ?')
+		const existing = database.prepare('SELECT ' + receiptColumns + ' FROM _wiggly_orders WHERE tableId = ? AND memberId = ? AND requestId = ?')
 			.get(table.id, session.memberId, requestId);
 		if (existing) {
 			const order = orderSnapshot(existing);
@@ -801,6 +894,6 @@ export function placeOrder(database, table, session, input, validate) {
 			VALUES (?, ?, ?, ?, ?, ?) RETURNING ${orderColumns}`).get(
 			table.id, session.memberId, session.member.name, requestId, totalCents, JSON.stringify(items)
 		);
-		return { created: true, order: orderSnapshot(saved) };
+		return { created: true, order: orderSnapshot({ ...saved, events: '[]' }) };
 	});
 }

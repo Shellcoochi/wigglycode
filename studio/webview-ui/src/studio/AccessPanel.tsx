@@ -15,10 +15,10 @@ import './access.css';
 
 const tabs = { roles: '角色权限', organizations: '组织管理', members: '成员令牌' } as const;
 const labels = {
-	view: '查看数据', open: '打开管理页', export: '导出', create: '新增', update: '编辑', disable: '停用', order: '下单', manageOrders: '查看全部订单'
+	view: '查看数据', open: '打开管理页', export: '导出', create: '新增', update: '编辑', disable: '停用', order: '下单', manageOrders: '查看全部订单', fulfill: '收款与履约'
 } as const;
 const actions = Object.keys(labels) as AccessAction[];
-const orderAction = (action: AccessAction) => action === 'order' || action === 'manageOrders';
+const orderAction = (action: AccessAction) => action === 'order' || action === 'manageOrders' || action === 'fulfill';
 type Entity = 'roles' | 'organizations';
 type Change = { kind: 'disable' } | { kind: 'add'; entity: Entity } | { kind: 'rename' | 'remove'; entity: Entity; item: Role | Organization };
 
@@ -113,7 +113,10 @@ function TableGrant({ app, role, table, save }: GrantEditor & { table: Table }) 
 			<div className="grant-options">
 				{operations.map(action => <label key={action}>
 					<input type="checkbox" aria-label={table.name + ' · ' + labels[action]} checked={grant.actions.includes(action)}
-						disabled={!!reasons.get(action)} onChange={event => change({ actions: checked(grant.actions, action, event.target.checked) })} />
+						disabled={!!reasons.get(action)} onChange={event => {
+							const next = checked(grant.actions, action, event.target.checked);
+							change({ actions: action === 'manageOrders' && !event.target.checked ? next.filter(item => item !== 'fulfill') : next });
+						}} />
 					{labels[action]}
 				</label>)}
 			</div>

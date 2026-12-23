@@ -9,7 +9,7 @@ import { autofillFields } from './formEvents';
 import { identifier } from './pageModel';
 
 const name = z.string().trim().min(1, '请填写名称');
-const action = z.enum(['view', 'open', 'export', 'create', 'update', 'disable', 'order', 'manageOrders']);
+const action = z.enum(['view', 'open', 'export', 'create', 'update', 'disable', 'order', 'manageOrders', 'fulfill']);
 const grant = z.object({
 	pageId: z.string().min(1), actions: z.array(action),
 	scope: z.enum(['all', 'own', 'organization', 'subtree']).optional(),
@@ -90,7 +90,10 @@ export function actionIssue(table: Table, grant: Grant, action: AccessAction, ed
 		if (!table.activeFieldId) { return '未设置启用状态，不能授权停用'; }
 		if (!read.includes(table.activeFieldId)) { return '停用须先授权查看启用状态'; }
 	}
-	if (action === 'order' || action === 'manageOrders') {
+	if (action === 'fulfill' && !grant.actions.includes('manageOrders')) {
+		return '收款与履约须先授权查看全部订单';
+	}
+	if (action === 'order' || action === 'manageOrders' || action === 'fulfill') {
 		if (!table.catalog) { return '只有商品表能授权下单与查看全部订单'; }
 		const { nameField, priceField, stockField } = table.catalog;
 		const required = [nameField, priceField, stockField];

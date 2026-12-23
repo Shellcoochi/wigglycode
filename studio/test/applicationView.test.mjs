@@ -366,6 +366,24 @@ test('商城预览整单校验库存，分为单位计价，重复下单只扣�
 	assert.deepEqual(await previewRecords(app).orders(table), []);
 });
 
+test('商城预览中店员收款、发货和退款后恢复库存，重试与重新进入预览互不影响', async () => {
+	const app = storefront();
+	const [table] = app.tables;
+	const store = previewRecords(app);
+	const first = await store.detail(table, 1);
+	const order = await store.placeOrder(table, { requestId: crypto.randomUUID(), items: [{ productId: first.id, quantity: 2 }] });
+	const pay = { action: 'pay', reference: 'P01', amountCents: order.totalCents };
+	const refund = { action: 'refund', reference: 'R01', amountCents: order.totalCents };
+	await assert.rejects(store.fulfill(table, order.id, refund), /当前订单状态/);
+	await store.fulfill(table, order.id, pay);
+	await store.fulfill(table, order.id, { action: 'ship', reference: 'ST01' });
+	await store.fulfill(table, order.id, refund);
+	await store.fulfill(table, order.id, refund);
+	assert.deepEqual((await store.orders(table))[0].events.map(item => item.action), ['pay', 'ship', 'refund']);
+	assert.equal((await store.detail(table, 1)).stock, first.stock);
+	assert.deepEqual(await previewRecords(app).orders(table), []);
+});
+
 test('订单接口只接收标识和数量，断线重试复用原请求，修改购物车才生成新请求', async () => {
 	const app = storefront();
 	const [table] = app.tables;

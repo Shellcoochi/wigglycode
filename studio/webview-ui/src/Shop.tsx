@@ -5,8 +5,9 @@
 
 import { createContext, useCallback, useContext, useState, type ComponentProps, type PropsWithChildren, type ReactNode } from 'react';
 import type { Table } from '../../src/application';
-import { priceCents, useQuery, type Order, type OrderItem, type Records } from './applicationRecords';
+import { nextOrderActions, priceCents, useQuery, type Fulfillment, type Order, type OrderItem, type Records } from './applicationRecords';
 import { Button } from './components/ui/button';
+import { Input } from './components/ui/input';
 import { ActionButton } from './studio/controls';
 import { dateFormat, type Row } from './studio/RecordFields';
 import './shop.css';
@@ -20,7 +21,7 @@ interface Cart {
 }
 
 interface ShopSession {
-	allowed: (table: Table, action: 'order' | 'manageOrders') => boolean;
+	allowed: (table: Table, action: 'order' | 'manageOrders' | 'fulfill') => boolean;
 	designing: boolean;
 	login?: () => void;
 	records: Records;
@@ -64,8 +65,10 @@ export function ShoppingSession({ children, ...session }: PropsWithChildren<Shop
 }
 
 const yuan = new Intl.NumberFormat('zh-CN');
-export function money(cents: number) {
-	return '¥' + yuan.format(Math.floor(cents / 100)) + '.' + String(cents % 100).padStart(2, '0');
+export function money(cents: number | bigint) {
+	const amount = BigInt(cents);
+	const absolute = amount < 0n ? -amount : amount;
+	return (amount < 0n ? '−¥' : '¥') + yuan.format(absolute / 100n) + '.' + String(absolute % 100n).padStart(2, '0');
 }
 
 /** A changed line starts a new order. Retrying an unchanged checkout keeps its request ID. */
@@ -79,10 +82,88 @@ export function reviewOrder(cart: Cart): Cart {
 	return { ...cart, requestId: cart.requestId ?? crypto.randomUUID(), phase: 'review' };
 }
 
+const orderLabels = { pay: '登记收款', ship: '登记发货', cancel: '取消订单', refund: '登记全额退款' };
+const completed = { pay: '已收款', ship: '已发货', cancel: '已取消', refund: '已退款' };
+
+/** Each confirmation identifies the order and records an already completed offline action. */
+function FulfillmentForm({ order, apply }: { order: Order; apply: (operation: Fulfillment) => Promise<void> }) {
+	const [action, choose] = useState<Fulfillment['action']>();
+	const [pending, setPending] = useState(false);
+	const [error, report] = useState('');
+	if (!action) {
+		return <footer className="order-actions">{nextOrderActions(order).map(value =>
+			<Button key={value} variant={value === 'pay' || value === 'ship' ? 'default' : 'outline'}
+				onClick={() => { choose(value); report(''); }}>{orderLabels[value]}</Button>
+		)}</footer>;
+	}
+	const notice = {
+		pay: '核实款项到账后登记，系统不会发起扣款。',
+		ship: '物流单号会显示在会员的订单中。',
+		refund: '确认全额退款已完成，已发货的商品须先收回。登记后商品全部回库。',
+		cancel: '确认尚未收款。取消后商品全部回库，不能再收款。'
+	};
+	return <form className="order-confirm" onSubmit={async event => {
+		event.preventDefault();
+		const reference = String(new FormData(event.currentTarget).get('reference') ?? '').trim();
+		if (action !== 'cancel' && (!reference || /\s/.test(reference))) { report('请输入不含空白的单号'); return; }
+		const operation: Fulfillment = action === 'cancel' ? { action }
+			: action === 'ship' ? { action, reference } : { action, reference, amountCents: order.totalCents };
+		report('');
+		setPending(true);
+		try {
+			await apply(operation);
+		} catch (error) {
+			report(error.message);
+			setPending(false);
+		}
+	}}>
+		<strong>{orderLabels[action]} · 订单 #{order.id} · {money(order.totalCents)}</strong>
+		<small>{notice[action]}</small>
+		{action !== 'cancel' && <label>{action === 'ship' ? '物流单号' : action === 'pay' ? '收款流水号' : '退款流水号'}
+			<Input name="reference" disabled={pending} maxLength={96} required />
+		</label>}
+		{error && <p className="issue" role="alert">{error}</p>}
+		<footer className="order-actions">
+			<Button disabled={pending} type="submit">{pending ? '提交中…' : '确认' + orderLabels[action]}</Button>
+			<Button disabled={pending} type="button" variant="outline" onClick={() => choose(undefined)}>返回</Button>
+		</footer>
+	</form>;
+}
+
+/** Sum only visible posted movements, keeping cents exact across large order batches. */
+function Reconciliation({ orders }: { orders: Order[] }) {
+	const [statement, change] = useState('');
+	let paid = 0n;
+	let refunded = 0n;
+	for (const order of orders) {
+		for (const entry of order.events) {
+			if (entry.action === 'pay') { paid += BigInt(entry.amountCents); }
+			if (entry.action === 'refund') { refunded += BigInt(entry.amountCents); }
+		}
+	}
+	const net = paid - refunded;
+	const [whole, fraction = ''] = statement.split('.');
+	const diff = /^\d+(?:\.\d{1,2})?$/.test(statement) ? BigInt(whole + fraction.padEnd(2, '0')) - net : undefined;
+	return <details className="order-check">
+		<summary>对账 · 净收款 <strong>{money(net)}</strong></summary>
+		<p>当前可见的全部订单 · 收款 {money(paid)} · 退款 {money(refunded)}</p>
+		<label>外部账单净收款（元）
+			<Input value={statement} maxLength={26} inputMode="decimal" placeholder="输入同一范围的账单金额" onChange={event => change(event.target.value)} />
+		</label>
+		{statement && <p role="status">{diff === undefined ? '请输入金额，最多两位小数' : diff === 0n ? '账单相符' : '账单与系统差额 ' + money(diff)}</p>}
+	</details>;
+}
+
 /** Receipts contain the product names and prices at checkout, independent of later edits. */
-function Orders({ records, table, manager, latest }: { records: Records; table: Table; manager: boolean; latest?: number }) {
+function Orders({ records, table, manager, latest, refresh, fulfill }: {
+	records: Records; table: Table; manager: boolean; latest?: number; refresh: () => void; fulfill: boolean;
+}) {
 	const [revision, setRevision] = useState(0);
+	const [recent, setRecent] = useState<number>();
+	const [filter, search] = useState('');
 	const { data, error } = useQuery(useCallback(signal => records.orders(table, signal), [records, table, latest, revision]));
+	const query = filter.trim();
+	const visible = data?.filter(order => !query || String(order.id) === query || order.events.some(event => event.reference?.includes(query)));
 	return <section className="shop-orders">
 		<header><h3>{manager ? '全部订单' : '我的订单'}</h3>
 			<ActionButton title="刷新订单" icon="refresh" variant="ghost" onClick={() => setRevision(value => value + 1)} />
@@ -90,8 +171,14 @@ function Orders({ records, table, manager, latest }: { records: Records; table: 
 		{error && <p role="alert" className="issue">{error}</p>}
 		{!data && !error && <p className="muted">正在加载订单…</p>}
 		{data?.length === 0 && <p className="muted">暂无订单</p>}
-		{data?.map(order => <details key={order.id}>
+		{manager && !!data?.length && <>
+			<Reconciliation orders={data} />
+			<Input aria-label="查找订单" placeholder="按订单编号、流水号或物流单号查找" value={filter} onChange={event => search(event.target.value)} />
+			{!visible?.length && <p className="muted">没有匹配的订单</p>}
+		</>}
+		{visible?.map(order => <details className="order-receipt" key={order.id} open={recent === order.id}>
 			<summary>订单 #{order.id}
+				<span className="order-state">{order.events.length ? completed[order.events.at(-1)!.action] : '待收款'}</span>
 				{manager && <span>{order.member}</span>}
 				<small>{dateFormat.format(new Date(order.createdAt))}</small>
 				<strong>{money(order.totalCents)}</strong>
@@ -100,6 +187,20 @@ function Orders({ records, table, manager, latest }: { records: Records; table: 
 				<span>{line.name}</span><small>{money(line.priceCents)} × {line.quantity}</small>
 				<span>{money(line.priceCents * line.quantity)}</span>
 			</div>)}
+			{!!order.events.length && <ol className="order-events">
+				{order.events.map(event => <li key={event.action}>
+					<small>{dateFormat.format(new Date(event.createdAt))}</small>
+					<span>{completed[event.action]}{event.amountCents > 0 && ' ' + money(event.amountCents)}</span>
+					{event.reference && <span>{event.action === 'ship' ? '物流单号 ' : '流水号 '}{event.reference}</span>}
+					{event.actor && <small>{event.actor}</small>}
+				</li>)}
+			</ol>}
+			{fulfill && <FulfillmentForm order={order} apply={async operation => {
+				await records.fulfill(table, order.id, operation);
+				setRecent(order.id);
+				setRevision(value => value + 1);
+				if (operation.action === 'cancel' || operation.action === 'refund') { refresh(); }
+			}} />}
 		</details>)}
 	</section>;
 }
@@ -227,6 +328,7 @@ export function Shop({ table, rows, columns, favoritesOnly, children, refresh }:
 			</section>}
 		</div>
 		{login && <Button onClick={login}>登录后下单</Button>}
-		{!favoritesOnly && (buyer || manager) && <Orders records={records} table={table} manager={manager} latest={cart.receipt?.id} />}
+		{!favoritesOnly && (buyer || manager) && <Orders records={records} table={table} manager={manager} latest={cart.receipt?.id}
+			refresh={refresh} fulfill={allowed(table, 'fulfill')} />}
 	</section>;
 }

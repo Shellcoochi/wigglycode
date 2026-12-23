@@ -221,7 +221,7 @@ export function storefront(): Application {
 	};
 	const staff: Role = {
 		id: crypto.randomUUID(), name: '店员',
-		grants: [readHome, { pageId, actions: ['view', 'open', 'export', 'create', 'update', 'disable', 'manageOrders'] }]
+		grants: [readHome, { pageId, actions: ['view', 'open', 'export', 'create', 'update', 'disable', 'manageOrders', 'fulfill'] }]
 	};
 	return validateApplication({
 		version: 1, name: '野里小店', tables: [products], rules: [],

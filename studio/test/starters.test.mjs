@@ -126,7 +126,7 @@ test('小店模板把匿名浏览、会员下单和店员管理分开授权', ()
 	const rights = role => role.grants.find(grant => grant.pageId === tablePageId(products.id)).actions;
 	assert.deepEqual(rights(guest), ['view']);
 	assert.deepEqual(rights(member), ['view', 'order']);
-	assert.deepEqual(rights(staff), ['view', 'open', 'export', 'create', 'update', 'disable', 'manageOrders']);
+	assert.deepEqual(rights(staff), ['view', 'open', 'export', 'create', 'update', 'disable', 'manageOrders', 'fulfill']);
 	const renamed = renameField(app, products.id, 'stock', 'available');
 	assert.equal(renamed.tables[0].catalog.stockField, 'available');
 	for (const page of renamed.site.pages) {

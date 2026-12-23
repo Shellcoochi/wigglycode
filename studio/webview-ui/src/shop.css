@@ -17,3 +17,18 @@
 }
 .shop-catalog [data-shop-action="favorite"][aria-pressed=true] { border-color: var(--site-accent); }
 .shop-catalog .issue { margin-bottom: 12px; }
+
+.shop-orders { min-width: 0; overflow-wrap: anywhere; }
+.shop-orders .order-check { margin-bottom: 12px; padding: 12px 16px; }
+.order-state, .order-check, .order-confirm {
+	border-radius: 8px;
+	background: color-mix(in srgb, var(--site-accent) 7%, transparent);
+}
+.order-state { display: inline-block; padding: 2px 8px; font-size: 13px; }
+.order-check p, .order-events { margin-block: 10px; }
+.order-confirm { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin-top: 12px; padding: 16px; }
+.order-confirm label, .order-check label { display: grid; gap: 6px; max-width: 360px; }
+.order-actions, .order-events li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.order-actions:not(:empty) { margin-top: 12px; }
+.order-events { display: grid; gap: 8px; border-left: 2px solid var(--site-accent); padding-inline-start: 14px; }
+.order-events small { color: var(--muted-foreground); }

@@ -7,9 +7,10 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, unlinkSync, unwatchF
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { backup, DatabaseSync } from 'node:sqlite';
-import { authenticate, authorize, authorizeStore, authorizeWorkflow, issueMember, revokeMember, visibleForms, visibleSchema } from './access.mjs';
-import { actions, count, detail, favorites, history, list, migrate, migrationPlan, orders, placeOrder, RequestError, schemaSql, setFavorite, transition, write } from './database.mjs';
+import { authenticate, authorize, authorizePayment, authorizeStore, authorizeWorkflow, issueMember, revokeMember, visibleForms, visibleSchema } from './access.mjs';
+import { actions, count, detail, favorites, fulfillOrder, history, list, migrate, migrationPlan, orders, placeOrder, RequestError, schemaSql, setFavorite, transition, write } from './database.mjs';
 
+const orderPath = /^\/api\/(?<tableId>[^/]+)\/orders\/(?<orderId>[1-9]\d*)\/(?<operation>payment|fulfill)$/;
 const root = import.meta.dirname;
 const directory = process.env.DATA_DIR ?? join(root, 'data');
 const filename = join(directory, 'app.sqlite');
@@ -72,6 +73,28 @@ async function route(request, response, { application, database, validate, versi
 		response.writeHead(200, { 'Content-Type': assetTypes.get(asset) + '; charset=utf-8' }).end(assets.get(asset));
 		return;
 	}
+	const origin = request.headers.origin;
+	if (method !== 'GET' && origin && origin !== 'http://' + request.headers.host && origin !== 'https://' + request.headers.host) {
+		throw new RequestError(403, '不允许跨站写入');
+	}
+	const order = orderPath.exec(pathname)?.groups;
+	if (order) {
+		const catalog = application.tables.find(item => item.id === order.tableId && item.catalog);
+		if (!catalog) { throw new RequestError(404, '接口不存在'); }
+		if (method !== 'POST') { throw new RequestError(405, '此接口仅接收 POST 请求'); }
+		const id = Number(order.orderId);
+		if (!Number.isSafeInteger(id)) { throw new RequestError(400, '订单编号无效'); }
+		if (order.operation === 'payment') {
+			authorizePayment(request.headers.authorization);
+			const data = await readRecord(request);
+			if ('action' in data) { throw new RequestError(400, '收款回调只允许流水号和金额'); }
+			return send(response, 200, fulfillOrder(database, catalog, id, { ...data, action: 'pay' }, validate, { channel: 'callback' }));
+		}
+		const staff = authenticate(database, application, request.headers.authorization);
+		if (authorizeStore(staff, catalog, 'orders') !== 'all') { throw new RequestError(403, '需要查看全部订单权限'); }
+		authorize(staff, catalog, 'fulfill');
+		return send(response, 200, fulfillOrder(database, catalog, id, await readRecord(request), validate, { channel: 'staff', staff }));
+	}
 	const session = authenticate(database, application, request.headers.authorization);
 	if (method === 'GET' && pathname === '/auth/session') {
 		const { required, guest, member, grants } = session;
@@ -117,10 +140,6 @@ async function route(request, response, { application, database, validate, versi
 	if (method === 'GET' && match.action === 'history' && table.workflow) {
 		authorizeWorkflow(session, table);
 		return send(response, 200, history(database, table, id, session));
-	}
-	const origin = request.headers.origin;
-	if (origin && origin !== 'http://' + request.headers.host && origin !== 'https://' + request.headers.host) {
-		throw new RequestError(403, '不允许跨站写入');
 	}
 	if (method === 'POST' && match.store === 'favorites') {
 		authorizeStore(session, table, 'favorites');

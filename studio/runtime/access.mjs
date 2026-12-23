@@ -3,7 +3,7 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { RequestError } from './database.mjs';
 
 /** Resolve the current role assignment on every request, including after organization changes. */
@@ -152,6 +152,19 @@ export function authorize(session, table, action) {
 		throw new RequestError(403, '当前角色没有访问权限');
 	}
 	return grant;
+}
+
+/** The server adapter uses a separate token alphabet and cannot impersonate a member. */
+export function authorizePayment(authorization) {
+	const token = process.env.WIGGLY_PAYMENT_TOKEN;
+	if (!token || !/^pay\.[A-Za-z0-9_-]{32,}$/.test(token)) {
+		throw new RequestError(503, '服务端尚未配置收款回调');
+	}
+	const expected = Buffer.from('Bearer ' + token);
+	const provided = Buffer.from(authorization ?? '');
+	if (provided.length !== expected.length || !timingSafeEqual(provided, expected)) {
+		throw new RequestError(401, '收款回调凭据无效');
+	}
 }
 
 /** Managing orders never grants access to private favorites or the right to act as a buyer. */

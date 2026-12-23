@@ -32,12 +32,37 @@ export interface OrderItem {
 	quantity: number;
 }
 
+export type Fulfillment =
+	| { action: 'pay' | 'refund'; reference: string; amountCents: number }
+	| { action: 'ship'; reference: string }
+	| { action: 'cancel' };
+
+interface OrderEvent {
+	action: Fulfillment['action'];
+	amountCents: number;
+	createdAt: string;
+	reference?: string | null;
+	actor?: string;
+	channel?: 'staff' | 'callback';
+}
+
 export interface Order {
 	id: number;
 	createdAt: string;
 	member: string;
 	totalCents: number;
 	items: (OrderItem & { name: string; priceCents: number })[];
+	events: OrderEvent[];
+}
+
+/** Each full-order action is terminal for that operation, including stock reversal. */
+export function nextOrderActions(order: Order): Fulfillment['action'][] {
+	switch (order.events.at(-1)?.action) {
+		case undefined: return ['pay', 'cancel'];
+		case 'pay': return ['ship', 'refund'];
+		case 'ship': return ['refund'];
+		case 'refund': case 'cancel': return [];
+	}
 }
 
 /** Parse decimal prices in yuan without multiplying a binary fraction by 100. */
@@ -60,6 +85,7 @@ export interface Records {
 	actions(table: Table, id: number, signal: AbortSignal): Promise<string[]>;
 	transition(table: Table, id: number, transitionId: string, fields?: Record<string, Value>): Promise<Row>;
 	orders(table: Table, signal: AbortSignal): Promise<Order[]>;
+	fulfill(table: Table, orderId: number, operation: Fulfillment): Promise<void>;
 	favorites(table: Table, signal: AbortSignal): Promise<number[]>;
 	setFavorite(table: Table, productId: number, favorite: boolean): Promise<number[]>;
 	placeOrder(table: Table, order: { requestId: string; items: OrderItem[] }): Promise<Order>;
@@ -209,6 +235,36 @@ export function previewRecords(app: Application): Records & { initialRows: Choic
 		async orders(table) {
 			return [...orders.get(table.id)?.values() ?? []].reverse();
 		},
+		async fulfill(table, id, input) {
+			const receipts = [...orders.values()].flatMap(store => [...store.values()]);
+			const order = [...orders.get(table.id)?.values() ?? []].find(item => item.id === id);
+			if (!order) { throw new Error('订单不存在'); }
+			const { action } = input;
+			const reference = 'reference' in input ? input.reference : null;
+			const amountCents = 'amountCents' in input ? input.amountCents : 0;
+			const prior = order.events.find(event => event.action === action);
+			if (prior && prior.reference === reference && prior.amountCents === amountCents) { return; }
+			if (!nextOrderActions(order).includes(action)) { throw new Error('当前订单状态不支持该操作，请刷新订单'); }
+			if ('amountCents' in input) {
+				if (amountCents !== order.totalCents) { throw new Error('收退款金额与订单不一致'); }
+				if (receipts.some(item => item.events.some(event => event.amountCents && event.reference === reference))) {
+					throw new Error('收退款流水号已经使用');
+				}
+			}
+			if (action === 'refund' || action === 'cancel') {
+				const { stockField } = table.catalog!;
+				const quantities = new Map(order.items.map(item => [item.productId, item.quantity]));
+				const returned = tables.get(table.id)!.map(row => {
+					const amount = quantities.get(row.id);
+					if (!amount) { return row; }
+					const stock = Number(row[stockField]) + amount;
+					if (!Number.isSafeInteger(stock)) { throw new Error('退回后库存超过有效范围'); }
+					return { ...row, [stockField]: stock };
+				});
+				tables.set(table.id, returned);
+			}
+			order.events.push({ action, reference, amountCents, actor: '店员', channel: 'staff', createdAt: new Date().toISOString() });
+		},
 		async favorites(table) {
 			return favoriteIds(table);
 		},
@@ -250,7 +306,7 @@ export function previewRecords(app: Application): Records & { initialRows: Choic
 			});
 			const totalCents = lines.reduce((sum, item) => sum + item.quantity * item.priceCents, 0);
 			if (!Number.isSafeInteger(totalCents)) { throw new Error('订单金额超出范围'); }
-			const order = { id: submitted.size + 1, createdAt: new Date().toISOString(), member: '预览', totalCents, items: lines };
+			const order: Order = { id: submitted.size + 1, createdAt: new Date().toISOString(), member: '预览', totalCents, items: lines, events: [] };
 			tables.set(table.id, rows.map(row => quantities.has(row.id)
 				? { ...row, [stockField]: Number(row[stockField]) - quantities.get(row.id)! } : row));
 			submitted.set(requestId, order);

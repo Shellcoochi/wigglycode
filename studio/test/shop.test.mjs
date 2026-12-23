@@ -45,7 +45,7 @@ test('小店访客只能浏览，会员按库内单价下单，店员可查全�
 	const order = await api(orders, 201, buyer, 'POST', request);
 	assert.equal(new Date(order.createdAt).toISOString(), order.createdAt);
 	assert.deepEqual(order, {
-		id: 1, createdAt: order.createdAt, member: '小李', totalCents: 2587,
+		id: 1, createdAt: order.createdAt, member: '小李', totalCents: 2587, events: [],
 		items: [
 			{ productId: 1, name: '杯子', priceCents: 29, quantity: 3 },
 			{ productId: 2, name: '茶壶', priceCents: 1250, quantity: 2 }

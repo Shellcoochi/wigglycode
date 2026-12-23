@@ -67,6 +67,9 @@ export async function openSession(token: string, lifetime: AbortSignal, expired:
 			...(fields && { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fields }) })
 		}),
 		orders: (table, signal) => request<Order[]>(pathFor(table) + '/orders', { signal }),
+		fulfill: (table, id, operation) => request<void>(pathFor(table) + '/orders/' + id + '/fulfill', {
+			method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(operation)
+		}),
 		favorites: (table, signal) => request<number[]>(pathFor(table) + '/favorites', { signal }),
 		setFavorite: (table, productId, favorite) => request<number[]>(pathFor(table) + '/favorites', {
 			method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ productId, favorite })

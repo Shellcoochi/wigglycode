@@ -61,7 +61,7 @@ export async function buildSource(assets: string, node: string, directory: strin
 		'public/app.css': await read('webview-dist/app.css'),
 		'frontend/build.mjs': await read('runtime/frontend.mjs'),
 		[customFile]: custom ?? await read('runtime/validate.mjs'),
-		'.env.example': 'HOST=127.0.0.1\nPORT=3000\nDATA_DIR=./data\n',
+		'.env.example': 'HOST=127.0.0.1\nPORT=3000\nDATA_DIR=./data\nWIGGLY_PAYMENT_TOKEN=\n',
 		'.dockerignore': '.env\ndata/\n.git/\n*.log\nfrontend/\n',
 		'package.json': json({
 			name: 'wiggly-application', private: true, type: 'module', engines: { node: '>=24' },

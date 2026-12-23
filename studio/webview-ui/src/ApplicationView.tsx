@@ -436,7 +436,9 @@ export function ApplicationView({ app, forms, preview, navigation, records: supp
 	}
 	const body = <AccountContext.Provider value={account}>
 		<ShoppingSession designing={mode === 'design'} key={mode} records={records} login={guest ? login : undefined}
-			allowed={(table, action) => preview ? action === 'order' : !!account && 'member' in account && can(account, table, action)}>
+			allowed={(table, action) => preview ? action === 'order' || mode !== 'design' && !!app.access?.roles.some(role =>
+				role.grants.some(grant => grant.pageId === tablePageId(table.id) && grant.actions.includes(action)))
+				: !!account && 'member' in account && can(account, table, action)}>
 			{content ? <PortalPage viewport={preview?.viewport} key={current} app={app} forms={forms} records={records} samples={samples} page={content} selectPage={selectPage} />
 				: page ? <RecordList key={current} app={app} page={page} forms={forms} records={records} preview={preview} />
 					: <main className="empty"><h2>找不到该页面</h2><Button onClick={() => selectPage(home)}>返回首页</Button></main>}

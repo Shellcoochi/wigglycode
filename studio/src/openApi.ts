@@ -340,10 +340,50 @@ export function openApi(app: Application) {
 				requestId: { type: 'string', format: 'uuid', description: '每次新下单生成 UUID v4，重试时沿用原值' },
 				items: { type: 'array', minItems: 1, description: '每个商品只能出现一次', items: complete(line) }
 			});
+			const receiptNumber = { type: 'string', minLength: 1, maxLength: 96, pattern: '^\\S+$' };
+			const payment = { reference: receiptNumber, amountCents: positiveInteger };
+			const posted = {
+				action: { enum: ['pay', 'ship', 'refund', 'cancel'] }, amountCents: { ...positiveInteger, minimum: 0 },
+				createdAt: generated.createdAt
+			};
+			schemas.OrderEvent = {
+				...complete(posted),
+				properties: {
+					...posted, actor: text, channel: { enum: ['staff', 'callback'] },
+					reference: { type: ['string', 'null'], description: '会员仅可读取物流单号，订单管理员可核对全部流水及办理人。' }
+				}
+			};
 			schemas.Order = complete({
 				...generated, member: text, totalCents: positiveInteger,
+				events: { type: 'array', items: reference('OrderEvent'), description: '按办理顺序排列，空数组表示待收款。' },
 				items: { type: 'array', minItems: 1, items: complete({ ...line, name: text, priceCents: positiveInteger }) }
 			});
+			const receiptPath = path + '/orders/{id}';
+			const confirmation = response('操作已登记，原样重试返回首次登记结果', complete({
+				...posted, orderId: positiveInteger, reference: { type: ['string', 'null'] }
+			}));
+			paths[receiptPath + '/payment'] = {
+				parameters: [idParameter],
+				post: {
+					...operation('payment', '确认收款回调 · '), security: [{ paymentToken: [] }],
+					description: '仅供受信服务器确认已到账款项。金额以分为单位，必须与订单总额一致，同一流水只登记一次。',
+					requestBody: { required: true, ...json(complete(payment)) },
+					responses: { 200: confirmation, ...bodyErrors, ...missing, 401: failure('回调凭据无效'), 503: failure('回调未配置') }
+				}
+			};
+			paths[receiptPath + '/fulfill'] = {
+				parameters: [idParameter],
+				post: {
+					...operation('fulfill', '办理订单 · '),
+					description: '需查看全部订单和收款与履约权限。收款、全额退款按分登记，发货提供物流单号，取消和退款会恢复库存。',
+					requestBody: { required: true, ...json({ oneOf: [
+						complete({ action: { enum: ['pay', 'refund'] }, ...payment }),
+						complete({ action: { const: 'ship' }, reference: receiptNumber }),
+						complete({ action: { const: 'cancel' } })
+					] }) },
+					responses: { 200: confirmation, ...bodyErrors, ...missing }
+				}
+			};
 			paths[path + '/orders'] = {
 				get: {
 					...operation('orders', '查看订单 · '), description: '会员查看本人订单，订单管理员可查看其他会员的订单。仅返回所有商品均在当前数据范围内的订单。',
@@ -412,7 +452,10 @@ export function openApi(app: Application) {
 		paths, components: {
 			schemas,
 			...(app.access && { securitySchemes: {
-				bearerAuth: { type: 'http', scheme: 'bearer', description: '由部署管理员在服务端签发的成员令牌' }
+				bearerAuth: { type: 'http', scheme: 'bearer', description: '由部署管理员在服务端签发的成员令牌' },
+				...(app.tables.some(table => table.catalog) && {
+					paymentToken: { type: 'http', scheme: 'bearer', description: '独立的服务端收款回调凭据，不能用成员令牌替代' }
+				})
 			} })
 		}
 	};
