@@ -112,3 +112,22 @@ test('节点专属与状态字段不进入普通表单，回填绑定不能单�
 		assert.equal(grant.readFields.includes(next.tables[0].fields.at(-1).id), false);
 	}
 });
+
+test('新表单预览保存后返回列表保留本次填写，退出预览才清除示例数据', async t => {
+	const { find, edit, click, canvas, hit, draft } = await workspace(t, emptyApp());
+	await click('从表单开始');
+	await edit(find('dialog [placeholder="例如 场地申请"]'), '场地预约');
+	await click('单行文本');
+	await edit(find('[aria-label="字段名 1"]'), '用途');
+	await click('核对数据表');
+	await click('创建表单');
+	const design = structuredClone(draft());
+	await click('预览');
+	await edit(canvas().querySelector('dialog [name="field1"]'), '春季路演');
+	await hit('dialog button[type="submit"]');
+	assert.equal(canvas().querySelector('dialog[open]'), null);
+	assert.match(canvas().querySelector('tbody').textContent, /春季路演/);
+	assert.deepEqual(structuredClone(draft()), design);
+	await click('退出预览');
+	assert.doesNotMatch(canvas().querySelector('tbody').textContent, /春季路演/);
+});

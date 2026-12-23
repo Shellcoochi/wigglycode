@@ -473,7 +473,8 @@ export function ApplicationView({ app, forms, preview, navigation, records: supp
 				role.grants.some(grant => grant.pageId === tablePageId(table.id) && grant.actions.includes(action)))
 				: !!account && 'member' in account && can(account, table, action)}>
 			{content ? <PortalPage viewport={preview?.viewport} key={current} app={app} forms={forms} records={reader} samples={samples} page={content} selectPage={selectPage} />
-				: page ? <RecordList key={current} app={app} page={page} forms={forms} records={records} preview={preview} />
+				// Reset the list dialog when switching form mode, keeping the preview's records alive.
+				: page ? <RecordList key={current + '/' + !!preview?.form} app={app} page={page} forms={forms} records={records} preview={preview} />
 					: <main className="empty"><h2>找不到该页面</h2><Button onClick={() => selectPage(home)}>返回首页</Button></main>}
 		</ShoppingSession>
 	</AccountContext.Provider>;

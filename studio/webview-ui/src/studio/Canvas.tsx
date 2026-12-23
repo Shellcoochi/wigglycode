@@ -220,7 +220,7 @@ export function Canvas({ app, forms, viewport, pageId, selectPage, selectedId, s
 
 	return <>
 		<iframe title="应用画布" ref={frame} />
-		{body && createPortal(<ApplicationView key={String(form)} app={app} forms={forms}
+		{body && createPortal(<ApplicationView app={app} forms={forms}
 			preview={{ viewport, pageId, selectPage, mode: preview ? 'preview' : 'design', form, closeForm }} />, body)}
 	</>;
 }
