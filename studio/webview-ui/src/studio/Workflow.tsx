@@ -116,6 +116,20 @@ function StepSettings({ table, fieldId, step, grant, patch, focused }: {
 	</details>;
 }
 
+/** Report each role once across branches. A card can open record details without a management page. */
+function ParticipantAccess({ app, table, steps }: Pick<Props, 'app' | 'table'> & { steps: Transition[] }) {
+	const pageId = tablePageId(table.id);
+	const selected = new Set(steps.map(step => step.roleId));
+	const roles = participants(app, pageId).filter(role => selected.has(role.id));
+	const unassigned = roles.filter(role => !app.access!.organizations.some(item => item.roleIds.includes(role.id)));
+	const noManagement = roles.filter(role => !role.grants.some(item => item.pageId === pageId && item.actions.includes('open')));
+	if (!unassigned.length && !noManagement.length) { return null; }
+	return <div className="workflow-settings" role="status" aria-label="执行角色检查">
+		{unassigned.length > 0 && <p>{unassigned.map(role => role.name).join('、')}未分配组织。请在「角色权限」中勾选组织，才能签发成员令牌。</p>}
+		{noManagement.length > 0 && <p>{noManagement.map(role => role.name).join('、')}未开放「{table.name}」管理页。请在「角色权限」中勾选「打开管理页」，或在可访问的页面上通过数据卡片打开记录详情办理。</p>}
+	</div>;
+}
+
 /** Stage all transitions together so a return path can be changed without saving an unreachable graph. */
 function WorkflowDialog({ app, table, update, edit, close }: Props & { edit: Edit; close: () => void }) {
 	const flow = table.workflow;
@@ -218,6 +232,7 @@ function WorkflowDialog({ app, table, update, edit, close }: Props & { edit: Edi
 			</fieldset>)}
 			<ActionButton icon="add" onClick={() => setSteps([...steps, operation('', [...steps, ...flow?.transitions ?? []])])}>添加流转</ActionButton>
 		</div>
+		<ParticipantAccess app={app} table={table} steps={steps} />
 		<small>只有可查看此表的成员角色才能执行操作。新状态可直接输入，也可以选择已有状态。</small>
 	</Dialog>;
 }
@@ -282,6 +297,7 @@ export function Workflows({ app, update, onAccess, scopeRef }: Editor & { onAcce
 			<p>新记录从「{flow.initial}」开始。离开初始状态后，只能通过流转操作填写指定字段。</p>
 			{!!flow.nodeOnly?.length && <small>仅流程可填 · {table.fields.filter(field => flow.nodeOnly!.includes(field.id)).map(field => field.label).join('、')}</small>}
 			<Diagram app={app} table={table} open={open} />
+			<ParticipantAccess app={app} table={table} steps={flow.transitions} />
 			<div className="row"><small className="grow">状态字段 · {table.fields.find(field => field.id === flow.fieldId)!.label}</small>
 				<ActionButton icon="shield" variant="ghost" onClick={onAccess}>管理角色权限</ActionButton>
 			</div>

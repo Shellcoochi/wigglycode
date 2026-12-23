@@ -39,7 +39,10 @@
 .access-list button[aria-pressed="true"] { color: var(--link); background: var(--tint); font-weight: 600; }
 .access-detail :is(h3, strong, label) { overflow-wrap: anywhere; }
 .access-detail h4 { font-size: 13px; font-weight: 600; }
-.studio .access-detail h4 + small { margin-top: -10px; }
+.studio .access-detail > h4 + small { margin-top: -10px; }
+.role-organizations { display: grid; gap: 10px; padding: 12px 14px; background: var(--surface); border-radius: 8px; }
+.role-organizations .grant-options { max-height: 9rem; overflow: auto; padding: 3px; }
+.role-organizations > button { justify-self: start; }
 .grant-table { padding: 12px 14px; border: 1px solid var(--line); border-radius: 8px; }
 .studio .access-detail .grant-table.stack { gap: 10px; }
 .studio .access-detail .table-access { color: var(--foreground); }

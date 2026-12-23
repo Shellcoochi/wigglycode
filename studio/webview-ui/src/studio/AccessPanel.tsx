@@ -179,6 +179,27 @@ function Grants({ app, role, save }: GrantEditor) {
 	</>;
 }
 
+/** Anonymous visitors use the public role directly. Only a member token needs a role assignment. */
+function RoleOrganizations({ access, role, assign, add }: {
+	access: Access; role: Role; assign: (organization: Organization, enabled: boolean) => void; add: () => void;
+}) {
+	const guest = role.id === access.publicRoleId;
+	const count = access.organizations.filter(item => item.roleIds.includes(role.id)).length;
+	return <section className="role-organizations">
+		<div className="row">
+			<h4>可分配此角色的组织</h4>
+			<small role="status">{count ? '已分配 ' + count + ' 个组织' : guest ? '可选' : '未分配组织，无法签发成员令牌'}</small>
+		</div>
+		{guest && <small>未登录访客无需加入组织。这里的设置仅影响使用此角色的成员。</small>}
+		{access.organizations.length ? <div className="grant-options">
+			{access.organizations.map(item => <label key={item.id}>
+				<input type="checkbox" aria-label={item.name + ' · 分配角色'} checked={item.roleIds.includes(role.id)}
+					onChange={event => assign(item, event.target.checked)} />{item.name}
+			</label>)}
+		</div> : <ActionButton icon="add" variant="ghost" onClick={add}>新增组织</ActionButton>}
+	</section>;
+}
+
 /** A parent controls the subtree scope. Role assignment remains local to each organization. */
 function ParentOrganization({ organizations, item, change }: {
 	organizations: Organization[]; item: Organization; change: (organization: Organization) => void;
@@ -285,6 +306,12 @@ export function AccessPanel({ app, update }: Pick<Editor, 'app' | 'update'>) {
 			setError(err.message);
 		}
 	}
+	/** Both views edit the same assignment. Keep the selected organization for the member command. */
+	const assignRole = (item: Organization, memberRole: Role, enabled: boolean) => {
+		const roleIds = checked(item.roleIds, memberRole.id, enabled);
+		commit({ ...access, organizations: organizations.map(org => org === item ? { ...org, roleIds } : org) });
+		if (enabled) { setOrg(item.id); }
+	};
 	/** Apply a role or organization change as a single undo step across all assignments. */
 	function confirm(action: Change, name: string) {
 		const next = structuredClone(app);
@@ -353,21 +380,21 @@ export function AccessPanel({ app, update }: Pick<Editor, 'app' | 'update'>) {
 							<ActionButton icon="trash" variant="ghost" title={'删除' + label} onClick={() => setChange({ kind: 'remove', entity: tab, item: current })} />
 						</div>
 						{error && <p className="error" role="alert">{error}</p>}
-						{tab === 'roles'
-							? <Grants key={role.id} app={app} role={role} save={grants => commit({ ...access, roles: roles.map(item => item === role ? { ...item, grants } : item) })} />
-							: <>
-								<ParentOrganization organizations={organizations} item={organization} change={next => commit({
-									...access, organizations: organizations.map(item => item === organization ? next : item)
-								})} />
-								<p>上级组织的成员仅在授权「本组织及下级」时可访问下级记录。每个组织分别分配角色。</p>
-								{!roles.length && <small>请先在「角色权限」中新增角色。</small>}
-								{roles.map(item => <label key={item.id}>
-									<input type="checkbox" checked={organization.roleIds.includes(item.id)} onChange={event => {
-										const roleIds = event.target.checked ? [...organization.roleIds, item.id] : organization.roleIds.filter(id => id !== item.id);
-										commit({ ...access, organizations: organizations.map(org => org === organization ? { ...org, roleIds } : org) });
-									}} />{item.name}
-								</label>)}
-							</>}
+						{tab === 'roles' ? <>
+							<RoleOrganizations access={access} role={role} assign={(item, enabled) => assignRole(item, role, enabled)}
+								add={() => setChange({ kind: 'add', entity: 'organizations' })} />
+							<Grants key={role.id} app={app} role={role} save={grants => commit({ ...access, roles: roles.map(item => item === role ? { ...item, grants } : item) })} />
+						</> : <>
+							<ParentOrganization organizations={organizations} item={organization} change={next => commit({
+								...access, organizations: organizations.map(item => item === organization ? next : item)
+							})} />
+							<p>上级组织的成员仅在授权「本组织及下级」时可访问下级记录。每个组织分别分配角色。</p>
+							{!roles.length && <small>请先在「角色权限」中新增角色。</small>}
+							{roles.map(item => <label key={item.id}>
+								<input type="checkbox" checked={organization.roleIds.includes(item.id)}
+									onChange={event => assignRole(organization, item, event.target.checked)} />{item.name}
+							</label>)}
+						</>}
 					</> : <p>请先新增{label}。</p>}
 				</div>
 			</div>}

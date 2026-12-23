@@ -7,8 +7,8 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { buildSync } from 'esbuild';
-import { customerApp, tablePageId, validateApplication } from '../out/application.js';
-import { blankSitePage } from '../out/site.js';
+import { customerApp, defaultPage, emptyApp, tablePageId, validateApplication } from '../out/application.js';
+import { blankSitePage, cardPage } from '../out/site.js';
 import { expenseApproval, storefront } from '../out/starters.js';
 import { setupEditor } from './editorFixture.mjs';
 
@@ -75,6 +75,44 @@ async function startWorkflow(t) {
 	const confirm = () => window.simulate(() => find('dialog button[type="submit"]').click());
 	return { ...editor, confirm };
 }
+
+test('从空白应用显式分配组织，成员令牌沿用所选组织，撤销分配不影响访客', async t => {
+	const { click, edit, choose, toggle, policy, find, field, window } = await fixture(t, emptyApp());
+	await click('启用访问控制');
+	const guest = policy().roles[0];
+	await choose(find('.access-guest select'), guest.id);
+	await toggle('默认组织 · 分配角色');
+	assert.match(find('.role-organizations').textContent, /未登录访客无需加入组织/);
+	assert.doesNotMatch(find('.role-organizations').textContent, /无法签发/);
+
+	await click('组织管理');
+	await click('新增组织');
+	await edit(find('dialog input'), '运营部');
+	await click('确定');
+	await click('默认组织');
+	await click('角色权限');
+	await click('新增角色');
+	await edit(find('dialog input'), '主管');
+	await click('确定');
+	const manager = policy().roles[1];
+	assert.equal(field('运营部 · 分配角色').checked, false);
+	assert.match(find('.role-organizations').textContent, /未分配组织/);
+	await toggle('运营部 · 分配角色');
+	const department = policy().organizations[1];
+	assert.deepEqual(policy().organizations.map(item => item.roleIds), [[], [manager.id]]);
+	assert.deepEqual(policy().roles[1].grants, []);
+	assert.match(find('.role-organizations').textContent, /已分配 1 个组织/);
+	await click('成员令牌');
+	await edit(find('.access-fields input'), '王主管');
+	assert.ok(find('.access-command code').textContent.endsWith('--member 王主管 ' + department.id + ' ' + manager.id));
+
+	await click('组织管理');
+	await window.simulate(() => find('.access-detail input[type="checkbox"]:checked').click());
+	await click('角色权限');
+	assert.equal(field('运营部 · 分配角色').checked, false);
+	assert.equal(policy().publicRoleId, guest.id);
+	assert.deepEqual(policy().roles, [guest, manager]);
+});
 
 test('页面、数据、管理页及导出独立设置，调整字段保留记录范围与其他授权', async t => {
 	const { toggle, field, policy, choose, window, find } = await fixture(t);
@@ -190,6 +228,42 @@ test('订单操作必须可读商品关键字段，审批人必须可读流程�
 	const grant = app.access.roles.find(role => role.id === reviewer).grants[0];
 	grant.readFields = ['amount'];
 	assert.throws(() => validateApplication(app), /须能查看流程状态/);
+});
+
+test('流程提示随执行角色更新，主管可仅通过数据卡片办理，无需自动授予管理页', async t => {
+	const table = {
+		id: 'requests', name: '场地申请', x: 0, y: 0,
+		fields: [{ id: 'room', type: 'text', label: '场地', required: true, unique: false }]
+	};
+	const pageId = tablePageId(table.id);
+	const app = validateApplication({
+		...emptyApp(), tables: [table], pages: [defaultPage(table)],
+		site: { pages: [cardPage('待办', table, ['room'], 'tasks')], accent: '#136e65', footer: '' },
+		access: {
+			roles: [
+				{ id: 'staff', name: '员工', grants: [{ pageId, actions: ['view', 'open'] }] },
+				{ id: 'manager', name: '主管', grants: [{ pageId: 'tasks', actions: ['view'] }, { pageId, actions: ['view'] }] }
+			],
+			organizations: [{ id: 'office', name: '办公室', roleIds: ['manager'] }]
+		}
+	});
+	const { click, edit, choose, find, window, policy } = await fixture(t, app, true);
+	await click('创建流程');
+	await edit(find('.workflow-setup input'), '待审批');
+	await edit(find('[placeholder="如 提交审批"]'), '通过');
+	await edit(find('[placeholder="如 待审批"]'), '已通过');
+	await choose(find('.workflow-step select'), 'staff');
+	const notice = () => find('[aria-label="执行角色检查"]').textContent;
+	assert.match(notice(), /员工未分配组织/);
+	assert.doesNotMatch(notice(), /未开放/);
+	await choose(find('.workflow-step select'), 'manager');
+	assert.match(notice(), /主管未开放「场地申请」管理页.*数据卡片/);
+	assert.doesNotMatch(notice(), /未分配组织/);
+	await window.simulate(() => find('dialog button[type="submit"]').click());
+	assert.equal(find('dialog'), null);
+	assert.match(notice(), /主管未开放/);
+	assert.deepEqual(policy().roles[1].grants[1].actions, ['view']);
+	assert.deepEqual(policy().organizations, app.access.organizations);
 });
 
 test('新建流程只为处理人与编辑角色开放新状态，访客的可读字段保持不变', async t => {
