@@ -330,6 +330,8 @@ dt { color: #67757e; }
 }
 .site-brand svg { flex: none; color: var(--site-accent); }
 .site-header .member { flex: none; max-width: 30%; }
+.site-account { display: flex; justify-content: flex-end; padding-block: 16px; }
+.site-account .member { min-width: 0; }
 .site nav {
 	display: flex;
 	column-gap: clamp(18px, 3vw, 42px);
@@ -385,8 +387,6 @@ dt { color: #67757e; }
 	.site-header .member:has(div) { max-width: none; width: 100%; }
 	.site-brand { max-width: 100%; font-size: 18px; }
 	.site nav a { font-size: 14px; }
-	.site-content .site-row { flex-direction: column; }
-	.site-content .site-row > * { width: 100%; flex: none; }
 }
 
 /* These layouts adapt to the bound container, even when nested inside a narrow column. */
@@ -396,10 +396,10 @@ dt { color: #67757e; }
 	grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
 	gap: var(--card-gap, 16px);
 }
-/* Reserve the chosen column count, then reduce it as the enclosing container narrows. */
+/* Base columns adapt to narrow containers. Explicit breakpoint columns can be narrower. */
 [data-columns] > .site-cards {
 	--card-width: calc((100% + var(--card-gap, 16px)) / var(--card-columns) - var(--card-gap, 16px));
-	grid-template-columns: repeat(auto-fill, minmax(min(100%, max(200px, var(--card-width))), 1fr));
+	grid-template-columns: repeat(auto-fill, minmax(min(100%, max(var(--card-min-width, 200px), var(--card-width))), 1fr));
 }
 .site-card-item {
 	display: flex;

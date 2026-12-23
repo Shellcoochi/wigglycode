@@ -12,7 +12,7 @@ import { spawnSync } from 'node:child_process';
 const suites = [
 	'access', 'application', 'applicationAI', 'checkApplication', 'applicationView', 'cardDelivery', 'debugSample', 'desktop', 'deploymentStatus', 'deploymentView',
 	'designArchive', 'formEditor', 'layoutSettings', 'openApi', 'pageAI', 'pageDocument', 'pageMove', 'pageWorkspace', 'projectImport',
-	'releaseUpgrade', 'remoteStatus', 'shop', 'site', 'siteAI', 'sourceEditor', 'standalone',
+	'releaseUpgrade', 'remoteStatus', 'responsive', 'shop', 'site', 'siteAI', 'sourceEditor', 'standalone',
 	'starters', 'storefrontView', 'studioDeployment', 'validation', 'validationRunner', 'workflow'
 ];
 const groups = [

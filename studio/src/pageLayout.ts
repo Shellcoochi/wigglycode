@@ -3,7 +3,7 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-
+import { repeatsRecords } from './application';
 import { applyPageOperations, findNode, validatePage, type DesignerNode, type PageSchema } from './pageModel';
 
 export type Device = 'desktop' | 'tablet' | 'mobile';
@@ -19,6 +19,11 @@ export function layoutStyle(node: DesignerNode, device: Device): Style {
 	const style = { ...node.style };
 	for (const key of ['tablet', 'mobile'] as const) {
 		if (device === 'desktop' || key === 'mobile' && device !== 'mobile') { break; }
+		// Template rows stack by default on phones. An explicit phone layout takes precedence.
+		const classes = node.props?.className;
+		if (key === 'mobile' && typeof classes === 'string' && classes.split(/\s+/).includes('site-row')) {
+			style.flexDirection = 'column';
+		}
 		for (const [name, value] of Object.entries(node.breakpoints?.[key] ?? {})) {
 			if (value === null) { delete style[name]; }
 			else { style[name] = value; }
@@ -31,6 +36,18 @@ export function layoutStyle(node: DesignerNode, device: Device): Style {
 export function layoutTree(nodes: DesignerNode[], device: Device): DesignerNode[] {
 	return nodes.map(node => {
 		const item = { ...node, style: layoutStyle(node, device) };
+		// Cards and shops read the same projected prop. Zero restores automatic sizing locally.
+		const columns = item.style['--card-columns'];
+		if (repeatsRecords(node) && typeof columns === 'number') {
+			item.props = { ...node.props };
+			if (columns === 0) {
+				delete item.props['data-columns'];
+			} else {
+				item.props['data-columns'] = columns;
+				item.style['--card-min-width'] = '0px';
+			}
+			delete item.style['--card-columns'];
+		}
 		if (item.children) { item.children = layoutTree(item.children, device); }
 		return item;
 	});
@@ -48,7 +65,8 @@ export function changeLayout(page: PageSchema, id: string, device: Device, style
 	const points = node.breakpoints ??= {};
 	if (style) {
 		const values = points[device] ??= {};
-		const inherited = layoutStyle(node, device === 'mobile' ? 'tablet' : 'desktop');
+		// Resolve the same viewport without its overrides, including its automatic row layout.
+		const inherited = layoutStyle({ ...node, breakpoints: { ...points, [device]: undefined } }, device);
 		for (const [name, value] of Object.entries(style)) {
 			if (value === inherited[name]) { delete values[name]; }
 			else { values[name] = value ?? null; }

@@ -6,7 +6,7 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type FormEvent } from 'react';
 import { toast } from 'sonner';
 import type { AccessAction } from '../../src/access';
-import { tablePageId, type Application, type AppPage, type Field, type Table } from '../../src/application';
+import { tablePageId, visitPage, type Application, type AppPage, type Field, type Table } from '../../src/application';
 import { deviceAt, layoutTree, type Device } from '../../src/pageLayout';
 import type { PageSchema } from '../../src/pageModel';
 import type { Account } from './applicationClient';
@@ -46,6 +46,17 @@ const AccountContext = createContext<Account | undefined>(undefined);
 /** Studio and public deployments have no member. A signed-in member needs an explicit grant. */
 function can(account: Account | undefined, table: Table, action: AccessAction) {
 	return !account || account.grants.some(grant => grant.pageId === tablePageId(table.id) && grant.actions.includes(action));
+}
+
+/** Checkout lives inside a storefront. Only search pages available to the current account. */
+function hasStorefront(app: Application, table: Table) {
+	return app.site?.pages.some(page => {
+		let found = false;
+		visitPage(page.components[0], node => {
+			if (node.props?.['data-view'] === 'shop' && node.props['data-collection'] === table.id) { found = true; }
+		});
+		return found;
+	});
 }
 
 function referencedTables(table: Table) {
@@ -214,7 +225,7 @@ function RecordDialog({ app, forms, records, task, open, close, refresh, revisio
 						<dt>{field.label}</dt><dd>{valueOf(app, table, field, row, data.choices)}</dd>
 					</div>
 				)}</dl>
-				{table.catalog && <ProductAction table={table} row={row} action="cart">加入购物车</ProductAction>}
+				{table.catalog && hasStorefront(app, table) && <ProductAction table={table} row={row} action="cart">加入购物车</ProductAction>}
 				{data.history && <Timeline entries={data.history} />}
 				{data.related.map(({ child, field, rows }) => <section className="related" key={child.id + '.' + field.id}>
 					<header><h3>{child.name} <small>{rows.length}</small></h3>
@@ -445,6 +456,7 @@ export function ApplicationView({ app, forms, preview, navigation, records: supp
 				</div>
 			</header>}
 			{body}
+			{content?.meta.header === 'hidden' && controls && <div className="site-section site-account">{controls}</div>}
 			{site.footer && <footer className="site-footer"><div className="site-section">{site.footer}</div></footer>}
 		</div>;
 	}

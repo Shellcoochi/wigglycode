@@ -113,7 +113,8 @@ function Properties({ app, node, patch, table, shop }: {
 				<label>字重<select value={style.fontWeight ?? 400} onChange={event => patch({ style: { fontWeight: Number(event.target.value) } })}>
 					<option value="400">常规</option><option value="500">中等</option><option value="600">半粗</option><option value="700">加粗</option>
 				</select></label>
-				<label>对齐<select value={String(props.align ?? 'left')} onChange={event => patch({ props: { align: event.target.value } })}>
+				<label>对齐<select aria-label="文字对齐" value={String(style.textAlign ?? props.align ?? 'left')}
+					onChange={event => patch({ style: { textAlign: event.target.value } })}>
 					<option value="left">居左</option><option value="center">居中</option><option value="right">居右</option>
 				</select></label>
 				<label>字体<select value={style.fontFamily ? 'serif' : 'system'} onChange={event => patch({
@@ -175,8 +176,8 @@ function CardAppearance({ style, patch }: { style: NonNullable<DesignerNode['sty
 }
 
 /** Changing a card's source or switching away from cards discards its child layout. Confirm before committing. */
-function CollectionSettings({ app, page, node, commit, patch, addField, addDetail }: {
-	app: Application; page: PageSchema; node: DesignerNode; commit: (page: PageSchema) => void;
+function CollectionSettings({ app, page, node, device, commit, patch, addField, addDetail }: {
+	app: Application; page: PageSchema; node: DesignerNode; device: Device; commit: (page: PageSchema) => void;
 	patch: ChangeProperties; addField: (id: string) => void; addDetail: () => void;
 }) {
 	const [replace, setReplace] = useState<View>();
@@ -184,6 +185,12 @@ function CollectionSettings({ app, page, node, commit, patch, addField, addDetai
 	const table = tableFor(app, String(node.props!['data-collection']));
 	const choices = view === 'shop' ? app.tables.filter(item => item.catalog) : app.tables;
 	const cards = repeatsRecords(node);
+	/** Keep the base binding intact when a narrower viewport requests its own column count. */
+	function setColumns(count: number) {
+		if (device !== 'desktop') { patch({ style: { '--card-columns': count } }); }
+		else if (count) { patch({ props: { 'data-columns': count } }); }
+		else { patch({}, ['data-columns']); }
+	}
 	function switchView(next: View) {
 		if (cards || next === 'cards') { setReplace(next); }
 		else { commit(bindCollection(page, node.id, next, table)); }
@@ -204,8 +211,8 @@ function CollectionSettings({ app, page, node, commit, patch, addField, addDetai
 			<ChangeCardSource app={app} page={page} node={node} commit={commit} />
 			<div className="columns-control" role="group" aria-label="每行卡片数">
 				{[0, 1, 2, 3, 4].map(count => <button key={count} type="button"
-					aria-pressed={(node.props!['data-columns'] ?? 0) === count}
-					onClick={() => count ? patch({ props: { 'data-columns': count } }) : patch({}, ['data-columns'])}>
+					aria-pressed={(node.style?.['--card-columns'] ?? node.props!['data-columns'] ?? 0) === count}
+					onClick={() => setColumns(count)}>
 					{count ? count + ' 列' : '自动'}
 				</button>)}
 			</div>
@@ -293,7 +300,7 @@ export function SiteInspector({ editing, device, openPalette }: { editing: PageE
 				}} />
 			</div>
 			{node.props?.['data-collection']
-				? <CollectionSettings app={app} page={page} node={styled} commit={commit} patch={patch} addField={addField} addDetail={addDetail} />
+				? <CollectionSettings app={app} page={page} node={styled} device={device} commit={commit} patch={patch} addField={addField} addDetail={addDetail} />
 				: <Properties shop={card?.props?.['data-view'] === 'shop'} app={app} node={styled} table={table} patch={patch} />}
 			<LayoutSettings node={styled} change={style => patch({ style })} />
 			{node.isContainer && container === node && <ActionButton variant="default" icon="add" onClick={openPalette}>
