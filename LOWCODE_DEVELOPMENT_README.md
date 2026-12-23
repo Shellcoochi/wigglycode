@@ -11,6 +11,8 @@
 | 更新工程快照、保存和冲突处理 | [workspace.ts](studio/src/workspace.ts)、[applicationProject.ts](studio/src/applicationProject.ts)、[projectFiles.ts](studio/src/projectFiles.ts) |
 | 修改工作台界面 | [studio.tsx](studio/webview-ui/src/studio.tsx)、[PageWorkspace.tsx](studio/webview-ui/src/studio/PageWorkspace.tsx) |
 | 修改表单设计器或应用预览 | [表单编辑器](studio/webview-ui/src/index.tsx)、[共享画布](studio/webview-ui/src/studio/Canvas.tsx)、[应用视图](studio/webview-ui/src/ApplicationView.tsx) |
+| 从表单建表和配置回填 | [建表向导](studio/webview-ui/src/studio/FormBuilder.tsx)、[事件编辑](studio/webview-ui/src/studio/FormEvents.tsx)、[事件约束](studio/src/formEvents.ts)、[运行表单](studio/webview-ui/src/RecordForm.tsx) |
+| 配置节点和检查流转 | [流程编辑](studio/webview-ui/src/studio/Workflow.tsx)、[流转事务](studio/runtime/database.mjs)、[场地申请回归](studio/test/venueFlow.test.mjs) |
 | 增加校验与设计操作 | [模型](studio/src/application.ts)、[表单](studio/src/forms.ts)、[组织角色](studio/src/access.ts)、[流程](studio/src/workflow.ts) |
 | 配置和调用模型 | [密钥存储](studio/src/modelSettings.ts)、[传输](studio/src/modelRequest.ts)、[方案](studio/src/applicationAI.ts)、[离线校验](studio/src/checkApplication.ts) |
 | 扩展代码模式 | [代码面板](studio/webview-ui/src/studio/CodePanel.tsx)、[文件与 Git 读取](studio/src/sourceEditor.ts) |
