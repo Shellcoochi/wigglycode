@@ -60,7 +60,9 @@ export function previewEditions(tables: Map<string, Row[]>) {
 	function view(table: Table, id: number, selected?: number): Versions {
 		const items = find(table, id);
 		const item = selected === undefined ? items[0] : items.find(item => item.entry.version === selected)!;
-		return { role: 'preview', version: item.entry.version, record: { ...item.record }, entries: items.map(({ entry }) => ({ ...entry })) };
+		const role = 'editorialRole' in table && (table.editorialRole === 'author' || table.editorialRole === 'reviewer')
+			? table.editorialRole : 'preview';
+		return { role, version: item.entry.version, record: { ...item.record }, entries: items.map(({ entry }) => ({ ...entry })) };
 	}
 	return {
 		view,

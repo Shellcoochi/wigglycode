@@ -3,9 +3,11 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
+import { useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { DesignerNode } from '../../../src/pageModel';
+import type { Role } from '../../../src/access';
+import { projectForms, projectSchema } from '../../../runtime/projection.mjs';
 import type { Design } from '../../../src/forms';
 import { connectLayoutHandles } from './layoutHandles';
 import { ApplicationView } from '../ApplicationView';
@@ -15,6 +17,7 @@ import { connectPageMoves, findCard, type PageDrag, type PageSource } from './pa
 export interface CardOccurrence { page: string; card: string; row: string }
 
 export type CanvasProps = Design & {
+	role?: Role;
 	occurrence?: CardOccurrence;
 	setOccurrence?: (value: CardOccurrence) => void;
 	viewport: number;
@@ -49,11 +52,24 @@ function revealSelection(element: HTMLElement) {
  * Mount the exported client inside an empty document. Its CSS, viewport units and media
  * queries use the artboard dimensions. No application script or server is loaded here.
  */
-export function Canvas({ app, forms, viewport, pageId, selectPage, selectedId, selectNode, moveNode, resize, occurrence, setOccurrence, drag, shortcut, preview, form, closeForm, exitPreview }: CanvasProps) {
+export function Canvas({ app, forms, role, viewport, pageId, selectPage, selectedId, selectNode, moveNode, resize, occurrence, setOccurrence, drag, shortcut, preview, form, closeForm, exitPreview }: CanvasProps) {
 	const frame = useRef<HTMLIFrameElement>(null);
 	const [body, setBody] = useState<HTMLElement>();
 	const page = app.site?.pages.find(item => item.meta.id === pageId);
 	const movable = !!moveNode;
+	// Use the release's schema filters. Sample rows live on the original design across role changes.
+	const projection = useMemo(() => {
+		if (!role) { return { app, forms }; }
+		const guest = role.id === app.access!.publicRoleId;
+		const session = { roleId: role.id, grants: role.grants, guest, member: !guest };
+		return {
+			app: projectSchema(app, session),
+			forms: projectForms(forms, session, app),
+			identity: { source: app, id: role.id, account: guest
+				? { grants: role.grants, guest: true as const }
+				: { grants: role.grants, member: true as const } }
+		};
+	}, [app, forms, role]);
 	// Keep desktop media queries active even when the inspector narrows the drawing area.
 	useLayoutEffect(() => {
 		const element = frame.current!;
@@ -220,7 +236,7 @@ export function Canvas({ app, forms, viewport, pageId, selectPage, selectedId, s
 
 	return <>
 		<iframe title="应用画布" ref={frame} />
-		{body && createPortal(<ApplicationView app={app} forms={forms}
-			preview={{ viewport, pageId, selectPage, mode: preview ? 'preview' : 'design', form, closeForm }} />, body)}
+		{body && createPortal(<ApplicationView app={projection.app} forms={projection.forms}
+			preview={{ identity: projection.identity, viewport, pageId, selectPage, mode: preview ? 'preview' : 'design', form, closeForm }} />, body)}
 	</>;
 }

@@ -137,6 +137,12 @@ export function PageWorkspace({ app, update, send, scopeRef, base, layouts, temp
 	const [binding, setBinding] = useState<{ pageId: string; mode: BindingMode }>();
 	const [collapsed, collapse] = useState(false);
 	const [templatePage, setTemplatePage] = useState('');
+	// Role navigation must never change the page being edited. Keep one shared preview session.
+	const [identity, setIdentity] = useState<{ roleId: string; pageId?: string }>();
+	useEffect(() => {
+		if (!preview) { setIdentity(undefined); }
+	}, [preview]);
+	const role = preview && !template ? app.access?.roles.find(item => item.id === identity?.roleId) : undefined;
 	const visible = template ?? app;
 	const site = visible.site;
 	const items = [
@@ -144,6 +150,10 @@ export function PageWorkspace({ app, update, send, scopeRef, base, layouts, temp
 		...visible.pages.map(page => ({ id: tablePageId(page.tableId), title: page.title, icon: 'table' }))
 	];
 	const current = items.find(item => item.id === (template ? templatePage : route)) ?? items[0];
+	const routes = role && new Set(role.grants.filter(grant => grant.actions.includes('view') &&
+		(!grant.pageId.startsWith('table:') || grant.actions.includes('open'))).map(grant => grant.pageId));
+	const viewing = routes ? items.find(item => item.id === (identity?.pageId ?? current.id) && routes.has(item.id)) ??
+		items.find(item => routes.has(item.id)) : current;
 	const mode = binding && binding.pageId === current?.id ? binding.mode : 'columns';
 	const setMode = (mode: BindingMode) => setBinding({ pageId: current.id, mode });
 	const page = site?.pages.find(item => item.meta.id === current?.id);
@@ -290,7 +300,7 @@ export function PageWorkspace({ app, update, send, scopeRef, base, layouts, temp
 			<div className="canvas-tools">
 				<div className="row">
 					{!expanded && <ActionButton icon="layout-sidebar-left" title={collapsed ? '展开页面栏' : '收起页面栏'} variant="ghost" onClick={() => collapse(!collapsed)} />}
-					<strong>{template ? template.name + ' · 模板预览' : current.title}</strong>
+					<strong>{template ? template.name + ' · 模板预览' : viewing?.title ?? '无可访问页面'}</strong>
 				</div>
 				<div className="viewport-controls">
 					<div className="devices">{(Object.keys(devices) as Device[]).map(id =>
@@ -302,16 +312,26 @@ export function PageWorkspace({ app, update, send, scopeRef, base, layouts, temp
 				{template ? <div className="row">
 					<ActionButton icon="close" variant="ghost" onClick={leave}>退出预览</ActionButton>
 					<ActionButton icon="add" variant="default" onClick={() => useTemplate(template)}>{app.tables.length ? '添加到当前应用' : '使用模板'}</ActionButton>
-				</div> : <small>{preview ? '交互预览' : table ? '示例数据' : editing?.card ? '编辑全部卡片' : '点击编辑 · 拖动排版'}</small>}
+				</div> : preview && app.access ? <div className="preview-role">
+					<label><Icon name="person" /><select aria-label="预览角色" value={role?.id ?? ''} onChange={event =>
+						setIdentity({ roleId: event.target.value, pageId: viewing?.id })}>
+						<option value="">全部操作</option>
+						{app.access.roles.map(item => <option key={item.id} value={item.id}>
+							{item.name}{item.id === app.access!.publicRoleId ? ' · 未登录' : ''}
+						</option>)}
+					</select></label>
+					<small>示例数据 · 不区分记录归属</small>
+				</div> : <small>{preview ? '交互预览 · 示例数据' : table ? '示例数据' : editing?.card ? '编辑全部卡片' : '点击编辑 · 拖动排版'}</small>}
 			</div>
 			<div className="canvas-stage" data-device={device}>
 				<div className="artboard" style={{ width: viewport, maxWidth: '100%' }}>
 					{!template && layouts?.error ? <p role="alert">{layouts.error}</p> : !design ? <p>正在加载页面…</p>
 						: 'error' in design ? <p role="alert">{design.error}</p>
-							: <Canvas {...design} drag={drag} shortcut={shortcut} viewport={viewport} pageId={current.id} selectPage={template ? setTemplatePage : navigate} selectedId={selected}
+							: <Canvas {...design} drag={drag} shortcut={shortcut} viewport={viewport} pageId={viewing?.id ?? ''} role={role}
+								selectPage={template ? setTemplatePage : role ? pageId => setIdentity({ roleId: role.id, pageId }) : navigate} selectedId={selected}
 								resize={editing?.node ? style => editing.commit(changeLayout(editing.page, editing.node!.id, device, style)) : undefined}
 								selectNode={pick} occurrence={occurrence} setOccurrence={setOccurrence} moveNode={page && !expanded ? moveNode : undefined}
-								preview={expanded} form={!template && mode === 'fields'} closeForm={() => setMode('columns')} exitPreview={leave} />}
+								preview={expanded} form={!template && !role && mode === 'fields'} closeForm={() => setMode('columns')} exitPreview={leave} />}
 				</div>
 			</div>
 			{editing && <SelectionPath editing={editing} />}

@@ -32,7 +32,11 @@ interface Navigation {
 	selectPage: (id: string) => void;
 }
 
+/** The designer supplies capabilities without inventing a signed-in member or a token. */
+type Viewer = Account | { grants: Account['grants']; member: true };
+
 interface Preview extends Navigation {
+	identity?: { source: Application; id: string; account: Viewer };
 	viewport?: number;
 	mode: 'design' | 'preview';
 	form?: boolean;
@@ -44,10 +48,10 @@ interface DataView {
 	preview?: Preview;
 }
 
-const AccountContext = createContext<Account | undefined>(undefined);
+const AccountContext = createContext<Viewer | undefined>(undefined);
 
-/** Studio and public deployments have no member. A signed-in member needs an explicit grant. */
-function can(account: Account | undefined, table: Table, action: AccessAction) {
+/** Both a selected preview role and a signed-in account need an explicit grant. */
+function can(account: Viewer | undefined, table: Table, action: AccessAction) {
 	return !account || account.grants.some(grant => grant.pageId === tablePageId(table.id) && grant.actions.includes(action));
 }
 
@@ -188,7 +192,7 @@ function RecordDialog({ app, forms, records, task, open, close, refresh, revisio
 					initial={task.action === 'create' ? task.initial : row} busy={busy} submit={save} />}
 			{data && row && action === 'detail' && <fieldset disabled={busy}>
 				<div className="identity"><h3>{caption(app, table, row)}</h3>
-					{!selected && !(records.reading && table.publication) && (!data.publication || data.publication.version === data.publication.entries[0].version &&
+					{!selected && !(records.reading && editorial(table)) && (!data.publication || data.publication.version === data.publication.entries[0].version &&
 						data.publication.entries[0].status !== 'pending') && page.fields.length > 0 && editableRecord(table, row) && can(account, table, 'update') &&
 						<ActionButton icon="edit" onClick={() => open({ action: 'update', table, id: row.id })}>编辑</ActionButton>}
 				</div>
@@ -445,7 +449,8 @@ function PortalPage({ page, selectPage, app, forms, records, samples, viewport }
 		const target = (event.target as Element).closest<HTMLButtonElement>('button[data-page]');
 		if (target?.dataset.page && !event.defaultPrevented) { selectPage(target.dataset.page); }
 	}}>
-		<CollectionContext.Provider value={{ app, open, records, samples, revision, data: data?.rows, totals: data?.totals, error, refresh, allowed: (target, action) => can(account, target, action) && (action !== 'update' || pageFor(app, target).fields.length > 0) }}>
+		<CollectionContext.Provider value={{ app, open, records, samples, revision, data: data?.rows, totals: data?.totals, error, refresh, allowed: (target, action) => can(account, target, action) && (action !== 'update' ||
+				pageFor(app, target).fields.length > 0 && (!!samples || !editorial(target))) }}>
 			<SafeRenderer schema={components} components={collectionComponents} {...bindings} />
 		</CollectionContext.Provider>
 		{dialogs}
@@ -456,14 +461,16 @@ function PortalPage({ page, selectPage, app, forms, records, samples, viewport }
  * Runtime and canvas own navigation separately but render the same page tree.
  * The canvas cannot supply a live record transport, even for a linked business page.
  */
-export function ApplicationView({ app, forms, preview, navigation, records: supplied, account, login, logout }: ViewProps) {
+export function ApplicationView({ app, forms, preview, navigation, records: supplied, account: session, login, logout }: ViewProps) {
+	const account = preview?.identity?.account ?? session;
+	const source = preview?.identity?.source ?? app;
 	const { pageId, selectPage: navigate } = preview ?? navigation;
 	const mode = preview?.mode;
 	const { records, samples } = useMemo(() => {
 		if (supplied) { return { records: supplied }; }
-		const records = previewRecords(app);
+		const records = previewRecords(source);
 		return { records, samples: mode === 'design' ? records.initialRows : undefined };
-	}, [app, mode, supplied]);
+	}, [source, mode, supplied]);
 	const site = app.site;
 	const reader = useMemo(() => app.tables.some(editorial) ? { ...records, reading: true } : records, [app, records]);
 	// Record bindings also serve embedded cards. Only an explicit route grant opens management.
@@ -485,11 +492,11 @@ export function ApplicationView({ app, forms, preview, navigation, records: supp
 	useLayoutEffect(() => {
 		frame.current!.ownerDocument.defaultView!.scrollTo(0, 0);
 	}, [current]);
-	const controls = account && <div className="member">
-		{guest ? <Button variant="outline" size="sm" onClick={login}>成员登录</Button> : <>
+	const controls = session && <div className="member">
+		{'guest' in session ? <Button variant="outline" size="sm" onClick={login}>成员登录</Button> : <>
 			<div>
-				<strong>{account.member.name}</strong>
-				<small>{account.member.organization} · {account.member.role}</small>
+				<strong>{session.member.name}</strong>
+				<small>{session.member.organization} · {session.member.role}</small>
 			</div>
 			<Button variant="ghost" size="sm" onClick={logout}>退出登录</Button>
 		</>}
@@ -498,8 +505,8 @@ export function ApplicationView({ app, forms, preview, navigation, records: supp
 		return <div className="entry" ref={frame}><section><h2>{account ? '当前角色没有可访问的页面' : '还没有页面'}</h2>{controls}</section></div>;
 	}
 	const body = <AccountContext.Provider value={account}>
-		<ShoppingSession designing={mode === 'design'} key={mode} records={records} login={guest ? login : undefined}
-			allowed={(table, action) => preview ? action === 'order' || mode !== 'design' && !!app.access?.roles.some(role =>
+		<ShoppingSession designing={mode === 'design'} key={preview?.identity ? 'role:' + preview.identity.id : mode} records={records} login={guest ? login : undefined}
+			allowed={(table, action) => preview && !account ? action === 'order' || mode !== 'design' && !!app.access?.roles.some(role =>
 				role.grants.some(grant => grant.pageId === tablePageId(table.id) && grant.actions.includes(action)))
 				: !!account && 'member' in account && can(account, table, action)}>
 			{content ? <PortalPage viewport={preview?.viewport} key={current} app={app} forms={forms} records={reader} samples={samples} page={content} selectPage={selectPage} />

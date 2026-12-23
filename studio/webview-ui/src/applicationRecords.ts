@@ -6,7 +6,7 @@
 import { useEffect, useState } from 'react';
 import { visitPage, type Application, type Table } from '../../src/application';
 import { autofillFields } from '../../src/formEvents';
-import { previewEditions, type Decision, type Versions } from './publication';
+import { editorial, previewEditions, type Decision, type Versions } from './publication';
 import type { SyncRequest, SyncRun } from '../../src/syncFiles';
 import { assignedValues, dependsOn, lookupProblem } from './formLookups';
 import type { AggregateBucket, AggregateQuery } from '../../src/dashboard';
@@ -112,7 +112,7 @@ export function requiresOwnership(step: NonNullable<Table['workflow']>['transiti
 	return step.handler === 'owner' || step.handler === 'organization';
 }
 
-/** Studio simulates all roles. Members also need the per-record decision for restricted handlers. */
+/** The projected workflow defines role actions. A live session may narrow these further per record. */
 export function availableTransitions({ workflow, activeFieldId }: Table, row: Row, allowed?: string[]) {
 	if (!workflow || (activeFieldId && !row[activeFieldId])) { return []; }
 	return workflow.transitions.filter(step => step.from === row[workflow.fieldId] && (!allowed || allowed.includes(step.id)));
@@ -186,6 +186,18 @@ export function previewRecords(app: Application): Records & { initialRows: Choic
 	}
 	const tables = new Map(app.tables.map(table => [table.id, sampleRows(table, repeated.has(table.id))]));
 	const editions = previewEditions(tables);
+	const definitions = new Map(app.tables.map(table => [table.id, table]));
+	/** All roles share sample rows, but only the projected fields may participate in searches and details.
+	 * The public schema omits publication settings. Resolve live editions from the full design first. */
+	function visibleRows(table: Table, reading?: boolean): Row[] {
+		const original = definitions.get(table.id)!;
+		const rows = editions.rows(original, reading || !editorial(table));
+		if (original.fields.length === table.fields.length) { return rows; }
+		return rows.map(row => ({
+			id: row.id, createdAt: row.createdAt,
+			...Object.fromEntries(table.fields.map(field => [field.id, row[field.id]]))
+		}));
+	}
 	// Seed dependent inputs from a real preview row so first-run edits have a valid match.
 	for (const table of app.tables) {
 		for (const lookup of table.form?.lookups ?? []) {
@@ -253,7 +265,11 @@ export function previewRecords(app: Application): Records & { initialRows: Choic
 		initialRows: Object.fromEntries(tables),
 		async versions(table, id, _signal, selected) { return editions.view(table, id, selected); },
 		async decide(table, id, decision) { return editions.decide(table, id, decision); },
-		async syncRuns(table) { return batches.get(table.id) ?? []; },
+		async syncRuns(table) {
+			// A role change can remove a source while retaining the sample rows from its import.
+			const sources = new Set(table.sources!.map(source => source.id));
+			return (batches.get(table.id) ?? []).filter(batch => sources.has(batch.sourceId));
+		},
 		async synchronize(table, input) {
 			const source = table.sources!.find(item => item.id === input.sourceId)!;
 			const rows = tables.get(table.id)!;
@@ -292,8 +308,8 @@ export function previewRecords(app: Application): Records & { initialRows: Choic
 			const limit = filters.get('$limit');
 			filters.delete('$before');
 			filters.delete('$limit');
-			const source = editions.rows(table, this.reading);
-			const queue = table.publication && !this.reading && fields?.includes('$status');
+			const source = visibleRows(table, this.reading);
+			const queue = editorial(table) && !this.reading && fields?.includes('$status');
 			let rows = (queue ? source.map(row => editions.queue(table, row)) : source)
 				.filter(row => (!before || row.id < Number(before)) && matches(row, filters));
 			if (limit) { rows = rows.sort((a, b) => b.id - a.id).slice(0, Number(limit)); }
@@ -302,14 +318,18 @@ export function previewRecords(app: Application): Records & { initialRows: Choic
 				id: row.id, createdAt: row.createdAt, ...Object.fromEntries(fields.map(id => [id, row[id]]))
 			}));
 		},
-		async count(table) { return editions.rows(table, this.reading).length; },
-		async aggregate(table, query) { return previewSummary(editions.rows(table, this.reading), query); },
+		async count(table) { return visibleRows(table, this.reading).length; },
+		async aggregate(table, query) { return previewSummary(visibleRows(table, this.reading), query); },
 		exportRows(table, query, signal) { return this.list(table, query, signal); },
 		async detail(table, id) {
-			return editions.rows(table, this.reading).find(row => row.id === id)!;
+			return visibleRows(table, this.reading).find(row => row.id === id)!;
 		},
 		async history(table, id) {
-			return history.get(table.id + '/' + id) ?? [];
+			const entries = history.get(table.id + '/' + id) ?? [];
+			const allowed = new Set(table.fields.map(field => field.id));
+			return entries.map(entry => entry.changes ? {
+				...entry, changes: Object.fromEntries(Object.entries(entry.changes).filter(([key]) => allowed.has(key)))
+			} : entry);
 		},
 		async orders(table) {
 			return [...orders.get(table.id)?.values() ?? []].reverse();
@@ -424,8 +444,8 @@ export function previewRecords(app: Application): Records & { initialRows: Choic
 			return rows[index];
 		},
 		async write(task, record) {
-			const { table } = task;
-			if (table.publication && task.action === 'update') {
+			const table = definitions.get(task.table.id)!;
+			if (editorial(table) && task.action === 'update') {
 				const { $version, ...fields } = record!;
 				if ($version !== editions.view(table, task.id).version) { throw new Error('内容已更新，请重新打开详情'); }
 				record = fields;
@@ -448,7 +468,7 @@ export function previewRecords(app: Application): Records & { initialRows: Choic
 			};
 			if (!previous && table.workflow) { row[table.workflow.fieldId] = table.workflow.initial; }
 			validateRecord(table, row, values, previous);
-			if (table.publication) { editions.save(table, row, previous); }
+			if (editorial(table)) { editions.save(table, row, previous); }
 			if (previous) { rows[rows.indexOf(previous)] = row; }
 			else { rows.unshift(row); }
 			return row;
