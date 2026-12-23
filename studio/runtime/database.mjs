@@ -49,6 +49,11 @@ const ordersSql = `CREATE TABLE "_wiggly_orders" (
 	createdAt TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
 	totalCents INTEGER NOT NULL CHECK (totalCents > 0), items TEXT NOT NULL, UNIQUE (tableId, memberId, requestId)
 ) STRICT`;
+// Unlike order snapshots, favorites belong to the lifetime of a member identity.
+const favoritesSql = `CREATE TABLE "_wiggly_favorites" (
+	memberId TEXT NOT NULL REFERENCES "_wiggly_members"(id) ON DELETE CASCADE,
+	tableId TEXT NOT NULL, productId INTEGER NOT NULL, PRIMARY KEY (memberId, tableId, productId)
+) STRICT`;
 
 /** The exported bootstrap script and live deployments share a single schema definition. */
 export function schemaSql(application) {
@@ -98,7 +103,8 @@ export function migrationPlan(database, application) {
 	const internal = [
 		{ name: '_wiggly_members', sql: membersSql, enabled: application.access },
 		{ name: '_wiggly_history', sql: historySql, enabled: hasWorkflow },
-		{ name: '_wiggly_orders', sql: ordersSql, enabled: hasCatalog }
+		{ name: '_wiggly_orders', sql: ordersSql, enabled: hasCatalog },
+		{ name: '_wiggly_favorites', sql: favoritesSql, enabled: hasCatalog }
 	];
 	for (const system of internal) {
 		if (system.enabled && !existing.some(row => row.name === system.name)) {
@@ -410,6 +416,38 @@ export function history(database, table, id) {
 	detail(database, table, id);
 	return database.prepare(`SELECT id, createdAt, member, organization, role, action, "from", "to"
 		FROM _wiggly_history WHERE tableId = ? AND recordId = ? ORDER BY id DESC`).all(table.id, id);
+}
+
+/** Read only this member's visible IDs. A disabled item disappears without exposing its data. */
+export function favorites(database, table, session) {
+	const active = table.activeFieldId ? ' AND p.' + identifier(table.activeFieldId) + ' = 1' : '';
+	return database.prepare(`SELECT p.id FROM _wiggly_favorites f
+		JOIN ${identifier(table.id)} p ON p.id = f.productId
+		WHERE f.memberId = ? AND f.tableId = ?${active} ORDER BY p.id`)
+		.all(session.memberId, table.id).map(row => row.id);
+}
+
+/** Set the desired state, never toggle on retry. Availability and the resulting set share one transaction. */
+export function setFavorite(database, table, session, input) {
+	const { productId, favorite } = input;
+	if (Object.keys(input).length !== 2 || !Number.isSafeInteger(productId) || productId < 1 || typeof favorite !== 'boolean') {
+		throw new RequestError(400, '只允许提交正整数商品标识和布尔值收藏状态');
+	}
+	return transaction(database, () => {
+		if (favorite) {
+			const product = detail(database, table, productId);
+			if (table.activeFieldId && !product[table.activeFieldId]) {
+				throw new RequestError(409, '商品已停用');
+			}
+			database.prepare(`INSERT INTO _wiggly_favorites (memberId, tableId, productId)
+				VALUES (?, ?, ?) ON CONFLICT (memberId, tableId, productId) DO NOTHING`)
+				.run(session.memberId, table.id, productId);
+		} else {
+			database.prepare('DELETE FROM _wiggly_favorites WHERE memberId = ? AND tableId = ? AND productId = ?')
+				.run(session.memberId, table.id, productId);
+		}
+		return favorites(database, table, session);
+	});
 }
 
 /** The client supplies product IDs and quantities only. Prices and buyer identity are server-owned. */

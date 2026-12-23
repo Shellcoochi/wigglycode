@@ -17,6 +17,7 @@ import { endpoint } from './http.mjs';
 
 const products = '/api/products';
 const orders = products + '/orders';
+const favorites = products + '/favorites';
 const product = { name: '杯子', price: 0.29, stock: 10 };
 const line = (productId = 1, quantity = 1) => ({ productId, quantity });
 const cart = (...items) => ({ requestId: randomUUID(), items });
@@ -76,7 +77,7 @@ test('重试命中首次快照，轮换令牌保留订单，撤销后同名成�
 	assert.deepEqual(await api(orders, 200, staff), [order]);
 });
 
-test('请求标识与订单查询按商品表及真实会员隔离', async () => {
+test('请求标识、订单和收藏查询按商品表及真实会员隔离', async () => {
 	using database = new DatabaseSync(':memory:');
 	const design = storefront();
 	const other = productTable('goods', '另一个商品表', 0, 0);
@@ -99,6 +100,86 @@ test('请求标识与订单查询按商品表及真实会员隔离', async () =>
 	assert.deepEqual(await api(orders, 200, buyer), [first]);
 	assert.deepEqual(await api(orders, 200, staff), [next, first]);
 	assert.deepEqual(await api('/api/goods/orders', 200, staff), [elsewhere]);
+	const save = { productId: 1, favorite: true };
+	assert.deepEqual(await api(favorites, 200, buyer, 'POST', save), [1]);
+	assert.deepEqual(await api(favorites + '?member=小李&scope=all', 200, second), []);
+	assert.deepEqual(await api('/api/goods/favorites', 200, buyer), []);
+	assert.deepEqual(await api('/api/goods/favorites', 200, second, 'POST', save), [1]);
+	assert.deepEqual(await api(favorites, 200, second, 'POST', { ...save, favorite: false }), []);
+	assert.deepEqual(await api(favorites, 200, buyer), [1]);
+});
+
+test('收藏设置可重试且不预留库存，停用商品从收藏移除，身份撤销后清除本人收藏', async () => {
+	using database = new DatabaseSync(':memory:');
+	const { api, buyer, member, staff } = shop(database);
+	await api(products, 201, staff, 'POST', product);
+	await api(products, 201, staff, 'POST', { ...product, name: '茶碗', stock: 0 });
+	const save = { productId: 1, favorite: true };
+	for (const token of [undefined, staff]) {
+		await api(favorites, 403, token);
+		await api(favorites, 403, token, 'POST', save);
+	}
+	for (const invalid of [{ ...save, memberId: '小李' }, { ...save, favorite: 1 }, { productId: 1 }, { ...save, productId: 0 },
+		{ ...save, productId: 1.2 }, { ...save, productId: '1' }, { ...save, productId: 1e16 }]) {
+		await api(favorites, 400, buyer, 'POST', invalid);
+	}
+	await api(favorites, 404, buyer, 'POST', { ...save, productId: 3 });
+	assert.deepEqual(await api(favorites, 200, buyer), []);
+	assert.deepEqual(await api(favorites, 200, buyer, 'POST', { ...save, productId: 2 }), [2]);
+	assert.deepEqual(await api(favorites, 200, buyer, 'POST', save), [1, 2]);
+	assert.deepEqual(await api(favorites, 200, buyer, 'POST', save), [1, 2]);
+	assert.equal((await api(products + '/1', 200)).stock, product.stock);
+	assert.deepEqual(await api(orders, 200, buyer), []);
+	assert.deepEqual(await api(favorites, 200, buyer, 'POST', { ...save, favorite: false }), [2]);
+	assert.deepEqual(await api(favorites, 200, buyer, 'POST', { ...save, favorite: false }), [2]);
+	await api(favorites, 200, buyer, 'POST', save);
+	await api(products + '/1/disable', 200, staff, 'POST');
+	await api(favorites, 409, buyer, 'POST', save);
+	const rotated = member('小李');
+	await api(favorites, 401, buyer);
+	assert.deepEqual(await api(favorites, 200, rotated), [2]);
+	revokeMember(database, '小李');
+	await api(favorites, 401, rotated);
+	assert.deepEqual(await api(favorites, 200, member('小李')), []);
+	assert.equal(database.prepare('SELECT COUNT(*) AS total FROM _wiggly_favorites').get().total, 0);
+});
+
+test('会员授权变更即时生效，表查看权和订单管理权都不能替代个人收藏授权', async () => {
+	using database = new DatabaseSync(':memory:');
+	const { api, app, buyer, staff } = shop(database);
+	await api(products, 201, staff, 'POST', product);
+	const save = { productId: 1, favorite: true };
+	await api(favorites, 200, buyer, 'POST', save);
+	const grant = app.access.roles[1].grants.find(item => item.pageId === tablePageId('products'));
+	for (const actions of [['view'], ['view', 'manageOrders'], []]) {
+		grant.actions = actions;
+		await api(favorites, 403, buyer);
+		await api(favorites, 403, buyer, 'POST', { ...save, favorite: false });
+	}
+	grant.actions = ['view', 'order'];
+	assert.deepEqual(await api(favorites, 200, buyer), [1]);
+});
+
+test('既有商城升级仅创建收藏表，商品库存和原有会员身份保留', async () => {
+	using database = new DatabaseSync(':memory:');
+	const design = materialize(storefront());
+	// Recreate the pre-favorites schema in memory, including its original member table.
+	for (const statement of migrationPlan(undefined, design.app).sql) {
+		if (!statement.includes('_wiggly_favorites')) { database.exec(statement); }
+	}
+	database.prepare('INSERT INTO products (name, price, stock) VALUES (?, ?, ?)').run(product.name, product.price, product.stock);
+	const { access } = design.app;
+	const buyer = issueMember(database, access, '小李', access.organizations[0].id, access.roles[1].id);
+	const plan = migrationPlan(database, design.app);
+	assert.deepEqual(plan.blocked, []);
+	assert.equal(plan.sql.length, 1);
+	assert.match(plan.sql[0], /^CREATE TABLE "_wiggly_favorites"/);
+	const api = endpoint(database, design);
+	assert.deepEqual(await api(favorites, 200, buyer, 'POST', { productId: 1, favorite: true }), [1]);
+	assert.deepEqual(migrationPlan(database, design.app), { blocked: [], sql: [] });
+	const reopened = endpoint(database, design);
+	assert.deepEqual(await reopened(favorites, 200, buyer), [1]);
+	assert.equal((await reopened(products + '/1', 200)).stock, product.stock);
 });
 
 test('拒绝伪造金额、身份、重复商品、越界数量以及无效的商品价格和库存', async () => {
@@ -152,4 +233,12 @@ test('订单接口须带令牌，单价、库存和订单明细在接口清单�
 	assert.deepEqual(spec.paths[orders].get.security ?? spec.security, [{ bearerAuth: [] }]);
 	const { responses } = spec.paths[orders].post;
 	for (const status of [200, 201, 400, 401, 403, 404, 409, 422]) { assert.ok(responses[status]); }
+	const favoritesApi = spec.paths[favorites];
+	for (const method of [favoritesApi.get, favoritesApi.post]) {
+		assert.deepEqual(method.security ?? spec.security, [{ bearerAuth: [] }]);
+		assert.equal(method.responses[200].content['application/json'].schema.uniqueItems, true);
+	}
+	const schema = favoritesApi.post.requestBody.content['application/json'].schema;
+	assert.deepEqual(schema.required, ['productId', 'favorite']);
+	assert.equal(schema.additionalProperties, false);
 });

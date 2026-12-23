@@ -102,7 +102,13 @@ function applicationSchema(app: Application) {
 		tables: objects, rules: objects, pages: objects
 	});
 	if (app.site) {
-		schema.properties.site = complete({ pages: objects, accent: text, footer: text });
+		const header = {
+			type: 'object', properties: { brand: text, background: text, foreground: text, sticky: { type: 'boolean' } },
+			additionalProperties: false
+		};
+		schema.properties.site = complete({
+			pages: objects, accent: text, footer: text, ...(app.site.header && { header })
+		});
 		if (!app.access) { schema.required.push('site'); }
 	}
 	return schema;
@@ -169,7 +175,8 @@ export function openApi(app: Application) {
 		...readErrors, 403: failure(app.access ? '没有操作权限、直接写入状态字段或跨站写入' : '不允许跨站写入'),
 		409: failure('唯一字段冲突、违反关联规则或记录状态不允许此操作'), 422: failure('手写校验未通过')
 	};
-	const bodyErrors = { ...writeErrors, 413: failure('请求内容超过 1 MiB'), 415: failure('请提交 JSON 数据') };
+	const inputErrors = { 413: failure('请求内容超过 1 MiB'), 415: failure('请提交 JSON 数据') };
+	const bodyErrors = { ...writeErrors, ...inputErrors };
 	for (const table of app.tables) {
 		Object.assign(schemas, recordSchemas(table, !!app.access));
 		const publicRead = guest?.grants.some(grant => grant.pageId === tablePageId(table.id) && grant.actions.includes('view'));
@@ -212,6 +219,21 @@ export function openApi(app: Application) {
 			};
 		}
 		if (table.catalog) {
+			const favorites = response('本人收藏且仍启用的商品 ID，按编号升序排列', {
+				type: 'array', items: positiveInteger, uniqueItems: true
+			});
+			paths[path + '/favorites'] = {
+				get: {
+					...operation('favorites', '我的收藏 · '), description: '需要会员身份及该商品表的查看和下单权限。',
+					responses: { 200: favorites, ...accessErrors, 500: failure('服务内部错误') }
+				},
+				post: {
+					...operation('setFavorite', '设置收藏 · '),
+					requestBody: { required: true, ...json(complete({ productId: positiveInteger, favorite: { type: 'boolean' } })) },
+					description: '会员设置本人的收藏状态。true 收藏，false 取消。重复提交相同状态不会反转结果。',
+					responses: { 200: favorites, ...readErrors, ...inputErrors, ...missing, 409: failure('不能收藏已停用的商品') }
+				}
+			};
 			const line = { productId: positiveInteger, quantity: positiveInteger };
 			schemas.OrderRequest = complete({
 				requestId: { type: 'string', format: 'uuid', description: '每次新下单生成 UUID v4，重试时沿用原值' },

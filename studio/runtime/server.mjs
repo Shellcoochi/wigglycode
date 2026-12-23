@@ -7,8 +7,8 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, unlinkSync, unwatchF
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { backup, DatabaseSync } from 'node:sqlite';
-import { authenticate, authorize, authorizeOrders, authorizeWorkflow, issueMember, revokeMember, visibleForms, visibleSchema } from './access.mjs';
-import { detail, history, list, migrate, migrationPlan, orders, placeOrder, RequestError, schemaSql, transition, write } from './database.mjs';
+import { authenticate, authorize, authorizeStore, authorizeWorkflow, issueMember, revokeMember, visibleForms, visibleSchema } from './access.mjs';
+import { detail, favorites, history, list, migrate, migrationPlan, orders, placeOrder, RequestError, schemaSql, setFavorite, transition, write } from './database.mjs';
 
 const root = import.meta.dirname;
 const directory = process.env.DATA_DIR ?? join(root, 'data');
@@ -16,7 +16,7 @@ const filename = join(directory, 'app.sqlite');
 const assetTypes = new Map([
 	['/index.html', 'text/html'], ['/app.js', 'text/javascript'], ['/app.css', 'text/css']
 ]);
-const recordPath = /^\/api\/(?<tableId>[^/]+)(?:\/(?<orders>orders)|\/(?<recordId>[1-9]\d*)(?:\/(?<action>disable|history|transitions\/(?<transitionId>[a-zA-Z0-9_-]+)))?)?$/;
+const recordPath = /^\/api\/(?<tableId>[^/]+)(?:\/(?<store>orders|favorites)|\/(?<recordId>[1-9]\d*)(?:\/(?<action>disable|history|transitions\/(?<transitionId>[a-zA-Z0-9_-]+)))?)?$/;
 
 function send(response, status, data) {
 	response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' }).end(JSON.stringify(data));
@@ -73,15 +73,19 @@ async function route(request, response, { application, database, validate, versi
 	authorize(session);
 	const match = recordPath.exec(pathname)?.groups;
 	const table = match && application.tables.find(table => table.id === match.tableId);
-	if (!table || (match.orders && !table.catalog)) {
+	if (!table || (match.store && !table.catalog)) {
 		throw new RequestError(404, '接口不存在');
 	}
 	const id = match.recordId && Number(match.recordId);
 	if (id !== undefined && !Number.isSafeInteger(id)) {
 		throw new RequestError(400, '记录标识无效');
 	}
-	if (method === 'GET' && match.orders) {
-		const scope = authorizeOrders(session, table, 'list');
+	if (method === 'GET' && match.store === 'favorites') {
+		authorizeStore(session, table, 'favorites');
+		return send(response, 200, favorites(database, table, session));
+	}
+	if (method === 'GET' && match.store === 'orders') {
+		const scope = authorizeStore(session, table, 'orders');
 		return send(response, 200, orders(database, table, session, scope));
 	}
 	if (method === 'GET' && !match.action) {
@@ -96,8 +100,12 @@ async function route(request, response, { application, database, validate, versi
 	if (origin && origin !== 'http://' + request.headers.host && origin !== 'https://' + request.headers.host) {
 		throw new RequestError(403, '不允许跨站写入');
 	}
-	if (method === 'POST' && match.orders) {
-		authorizeOrders(session, table, 'place');
+	if (method === 'POST' && match.store === 'favorites') {
+		authorizeStore(session, table, 'favorites');
+		return send(response, 200, setFavorite(database, table, session, await readRecord(request)));
+	}
+	if (method === 'POST' && match.store === 'orders') {
+		authorizeStore(session, table, 'place');
 		const result = placeOrder(database, table, session, await readRecord(request), validate);
 		return send(response, result.created ? 201 : 200, result.order);
 	}

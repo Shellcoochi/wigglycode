@@ -91,14 +91,19 @@ test('报销流程声明状态枚举、独立流转与只读审批历史，未�
 
 test('纯门户构建产物保留页面、会话和健康检查，表单为空且没有业务接口', async () => {
 	using directory = mkdtempDisposableSync(join(tmpdir(), 'wiggly-openapi-'));
-	const site = { accent: '#123456', footer: '联系', pages: [blankSitePage('首页')] };
+	const site = { accent: '#123456', footer: '联系', pages: [blankSitePage('首页')], header: { brand: '工作室', sticky: true } };
 	const design = materialize({ ...emptyApp(), site });
 	const { files } = await buildSource(join(import.meta.dirname, '..'), process.execPath, directory.path, 'portal', design);
 	const spec = JSON.parse(files['openapi.json']);
 	assert.deepEqual(spec.tags, []);
 	assert.deepEqual(Object.keys(spec.paths).sort(), ['/api/schema', '/auth/session', '/forms.json', '/health']);
 	assert.equal(body(spec.paths['/auth/session'].get.responses[200]).properties.required.const, false);
-	assert.ok(body(spec.paths['/api/schema'].get.responses[200]).required.includes('site'));
+	const schema = body(spec.paths['/api/schema'].get.responses[200]);
+	assert.ok(schema.required.includes('site'));
+	const header = schema.properties.site.properties.header;
+	assert.equal(header.properties.sticky.type, 'boolean');
+	assert.equal(header.properties.brand.type, 'string');
+	assert.equal(header.additionalProperties, false);
 	assert.deepEqual(body(spec.paths['/forms.json'].get.responses[200]).properties, {});
 	assert.deepEqual(JSON.parse(files['public/forms.json']), {});
 });

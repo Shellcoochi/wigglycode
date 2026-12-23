@@ -118,17 +118,17 @@ export function authorize(session, table, action) {
 	return grant;
 }
 
-/** Store staff can inspect the catalog's orders without acquiring the right to buy on a member's behalf. */
-export function authorizeOrders(session, table, operation) {
+/** Managing orders never grants access to private favorites or the right to act as a buyer. */
+export function authorizeStore(session, table, operation) {
 	const grant = authorize(session, table, 'view');
 	if (!session.member) {
-		throw new RequestError(403, '请使用会员身份访问订单');
+		throw new RequestError(403, '请使用会员身份访问商城');
 	}
-	if (operation === 'list' && grant.actions.includes('manageOrders')) {
+	if (operation === 'orders' && grant.actions.includes('manageOrders')) {
 		return 'all';
 	}
 	if (!grant.actions.includes('order')) {
-		throw new RequestError(403, '当前角色没有下单权限');
+		throw new RequestError(403, '当前角色没有该商品表的会员权限');
 	}
 	return 'own';
 }
@@ -158,7 +158,9 @@ export function visibleSchema(application, session) {
 	};
 	const pages = application.site?.pages.filter(page => visible.has(page.meta.id)).map(page => visiblePage(page, visible));
 	if (pages?.length) {
-		schema.site = { ...application.site, pages };
+		// A shared header carries presentation only. Navigation comes from the caller's visible pages.
+		const { accent, footer, header } = application.site;
+		schema.site = { accent, footer, ...(header && { header }), pages };
 	}
 	return schema;
 }

@@ -125,6 +125,7 @@ test('仅凭部署库令牌登录，组织限角色，重发、撤销与设计�
 test('页面、表单、嵌套链接与数据区块按角色裁剪，拒绝隐藏表的列表、详情及写入', async () => {
 	using database = new DatabaseSync(':memory:');
 	const project = design();
+	project.app.site.header = { brand: '体验中心', sticky: true };
 	const hiddenLink = siteBlock('button', tablePageId('followups'));
 	project.forms.customers.components[0].children.push(hiddenLink);
 	const api = endpoint(database, project);
@@ -137,6 +138,8 @@ test('页面、表单、嵌套链接与数据区块按角色裁剪，拒绝隐�
 		await api(path, 403, pending);
 	}
 	const home = await api('/api/schema', 200, visitor);
+	assert.deepEqual(home.site.header, project.app.site.header);
+	assert.doesNotMatch(JSON.stringify(home), /内部说明/);
 	assert.deepEqual(home.site.pages[0].components[0].children[0].children, []);
 	assert.deepEqual(home.tables, []);
 	assert.deepEqual(await api('/forms.json', 200, visitor), {});
@@ -155,6 +158,8 @@ test('页面、表单、嵌套链接与数据区块按角色裁剪，拒绝隐�
 	await api('/api/followups/1', 403, editor);
 	await api('/api/followups', 403, editor, 'POST', {});
 	await api('/api/followups/1', 403, editor, 'PATCH', {});
+	await api('/api/customers/favorites', 404, editor);
+	await api('/api/customers/favorites', 404, editor, 'POST', { productId: 1, favorite: true });
 	assert.equal((await api('/api/schema', 200, reviewer)).site, undefined);
 	access.roles[2].grants.shift();
 	await api('/api/followups', 403, reviewer);
