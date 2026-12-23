@@ -34,7 +34,7 @@ interface CartStore extends ShopSession {
 }
 
 interface FavoriteUpdate {
-	ids: number[];
+	ids?: number[];
 	pending?: number;
 	error?: string;
 }
@@ -56,7 +56,8 @@ export function ShoppingSession({ children, ...session }: PropsWithChildren<Shop
 		try {
 			publish({ ids: await session.records.setFavorite(table, productId, favorite) });
 		} catch (error) {
-			publish({ ids: before, error: error.message });
+			// The server may have committed before the response was lost. Re-read instead of rolling back.
+			publish({ error: error.message });
 		}
 	}
 	return <CartContext.Provider value={{ ...session, carts, save, favorites, setFavorite }}>{children}</CartContext.Provider>;
@@ -150,10 +151,14 @@ export function Shop({ table, rows, columns, favoritesOnly, children, refresh }:
 	const { nameField, priceField, stockField } = table.catalog!;
 	const products = rows.filter(row => !table.activeFieldId || row[table.activeFieldId]);
 	const [revision, retry] = useState(0);
-	const updated = favorites.get(table.id);
+	// A write updates all mounted storefronts. Reopening a page or refreshing stock mounts
+	// a new storefront, which needs fresh member data unless a write is still pending.
+	const latest = favorites.get(table.id);
+	const [onEntry] = useState(latest);
+	const updated = latest !== onEntry || latest?.pending !== undefined ? latest : undefined;
 	// Sample products stay editable on a favorites-only canvas. Preview uses its own member data.
 	const snapshot = designing && favoritesOnly ? products.map(row => row.id) : !buyer || designing ? [] : updated?.ids;
-	const { data: saved, error } = useQuery(useCallback(signal => records.favorites(table, signal), [records, table, revision]), snapshot);
+	const { data: saved, error } = useQuery(useCallback(signal => records.favorites(table, signal), [records, table, revision, updated]), snapshot);
 	const visible = favoritesOnly ? products.filter(row => saved?.includes(row.id)) : products;
 	const stock = new Map(products.map(row => [row.id, Number(row[stockField])]));
 	const cart: Cart = carts.get(table.id) ?? { items: [] };
@@ -187,7 +192,7 @@ export function Shop({ table, rows, columns, favoritesOnly, children, refresh }:
 				{error && <p role="alert" className="issue">{error}
 					<ActionButton icon="refresh" onClick={() => retry(value => value + 1)}>重新加载收藏</ActionButton>
 				</p>}
-				{updated?.error && <p role="alert" className="issue">收藏更新失败 · {updated.error}</p>}
+				{updated?.error && <p role="alert" className="issue">未能确认收藏操作 · {updated.error}</p>}
 				{favoritesOnly && !saved && !error && <p className="muted">正在加载收藏…</p>}
 				{!visible.length && (!favoritesOnly || saved) && <p className="muted">{favoritesOnly ? '还没有收藏的在售商品' : '暂无在售商品'}</p>}
 				<FavoritesContext.Provider value={saved}>{children(visible)}</FavoritesContext.Provider>
