@@ -7,6 +7,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { customerApp, emptyApp, pageCount, tablePageId, type Application } from '../../../src/application';
 import { materialize, type Forms } from '../../../src/forms';
 import { applyPageOperations, findNode, findParentNodeId, type PageSchema } from '../../../src/pageModel';
+import { deviceAt, type Device } from '../../../src/pageLayout';
 import { blankSitePage, cardPage, collectionBlock, portalTemplate } from '../../../src/site';
 import { contentStudio, expenseApproval, salesBoard, storefront } from '../../../src/starters';
 import { host } from './host';
@@ -23,7 +24,6 @@ import { ActionButton, Dialog, Icon, type Editor } from './controls';
 import './workspace.css';
 
 export interface Layouts { version: number; forms?: Forms; error?: string }
-type Device = 'desktop' | 'tablet' | 'mobile';
 const devices = {
 	desktop: { title: '桌面', icon: 'window' }, tablet: { title: '平板', icon: 'layout-sidebar-left' },
 	mobile: { title: '手机', icon: 'device-mobile' }
@@ -118,7 +118,8 @@ function SelectionPath({ editing }: { editing: PageEditing }) {
 
 /** Page selection and viewport size are editor state. Neither is written to the published site. */
 export function PageWorkspace({ app, update, send, base, layouts, template, showTemplate, route, navigate, preview, exitPreview, shortcut }: Props) {
-	const [device, setDevice] = useState<Device>('desktop');
+	const [viewport, setViewport] = useState(sizes.desktop);
+	const device = deviceAt(viewport);
 	const [selection, setSelection] = useState<Bookmark['selection']>();
 	const [occurrence, setOccurrence] = useState<CardOccurrence>();
 	const bookmarks = useRef(new WeakMap<Application, Bookmark>());
@@ -259,19 +260,23 @@ export function PageWorkspace({ app, update, send, base, layouts, template, show
 					{!expanded && <ActionButton icon="layout-sidebar-left" title={collapsed ? '展开页面栏' : '收起页面栏'} variant="ghost" onClick={() => collapse(!collapsed)} />}
 					<strong>{template ? template.name + ' · 模板预览' : current.title}</strong>
 				</div>
-				<div className="devices">{(Object.keys(devices) as Device[]).map(id =>
-					<ActionButton key={id} icon={devices[id].icon} title={devices[id].title} variant="ghost" aria-pressed={device === id} onClick={() => setDevice(id)} />
-				)}</div>
+				<div className="viewport-controls">
+					<div className="devices">{(Object.keys(devices) as Device[]).map(id =>
+					<ActionButton key={id} icon={devices[id].icon} title={devices[id].title} variant="ghost" aria-pressed={device === id} onClick={() => setViewport(sizes[id])} />
+					)}</div>
+					<input aria-label="画布宽度" type="range" min="320" max="1920" value={viewport} onChange={event => setViewport(event.target.valueAsNumber)} />
+					<output>{viewport} px</output>
+				</div>
 				{template ? <div className="row">
 					<ActionButton icon="close" variant="ghost" onClick={leave}>退出预览</ActionButton>
 					<ActionButton icon="add" variant="default" onClick={() => useTemplate(template)}>{app.tables.length ? '添加到当前应用' : '使用模板'}</ActionButton>
 				</div> : <small>{preview ? '交互预览' : table ? '示例数据' : editing?.card ? '编辑全部卡片' : '点击编辑 · 拖动排版'}</small>}
 			</div>
 			<div className="canvas-stage" data-device={device}>
-				<div className="artboard" style={{ width: device === 'desktop' ? '100%' : sizes[device], maxWidth: '100%' }}>
+				<div className="artboard" style={{ width: viewport, maxWidth: '100%' }}>
 					{!template && layouts?.error ? <p role="alert">{layouts.error}</p> : !design ? <p>正在加载页面…</p>
 						: 'error' in design ? <p role="alert">{design.error}</p>
-							: <Canvas {...design} drag={drag} shortcut={shortcut} viewport={sizes[device]} pageId={current.id} selectPage={template ? setTemplatePage : navigate} selectedId={selected}
+							: <Canvas {...design} drag={drag} shortcut={shortcut} viewport={viewport} pageId={current.id} selectPage={template ? setTemplatePage : navigate} selectedId={selected}
 								selectNode={pick} occurrence={occurrence} setOccurrence={setOccurrence} moveNode={page && !expanded ? moveNode : undefined}
 								preview={expanded} form={!template && mode === 'fields'} closeForm={() => setMode('columns')} exitPreview={leave} />}
 				</div>
@@ -305,7 +310,7 @@ export function PageWorkspace({ app, update, send, base, layouts, template, show
 			</div>
 		</div>}
 		{!expanded && current && <div className="page-inspector">
-			{editing && <SiteInspector key={editing.page.meta.id} editing={editing} openPalette={openPalette} />}
+			{editing && <SiteInspector device={device} key={editing.page.meta.id} editing={editing} openPalette={openPalette} />}
 			{table && <Pages key={table.id} app={app} update={update} send={send} table={table} mode={mode} setMode={setMode} />}
 		</div>}
 		{dialog === 'add' && <NewPage app={app} close={() => show(undefined)} add={add} start={start} />}

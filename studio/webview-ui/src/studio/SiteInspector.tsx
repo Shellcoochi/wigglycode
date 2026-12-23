@@ -7,6 +7,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { tablePageId, type Application, type Table } from '../../../src/application';
 import { applyPageOperations, findNode, type DesignerNode, type PageOperation, type PageSchema } from '../../../src/pageModel';
 import { bindCollection, cardDetail, cardField, collectionViews } from '../../../src/site';
+import { changeLayout, layoutStyle, type Device } from '../../../src/pageLayout';
 import { Input } from '../components/ui/input';
 import { NumberSetter } from '../components/web-designer/setter/number-setter';
 import type { NodePatch } from '../components/web-designer/types';
@@ -236,15 +237,22 @@ function CollectionSettings({ app, page, node, commit, patch, addField, addDetai
 }
 
 /** Keep property editing independent of palette visibility and search. */
-export function SiteInspector({ editing, openPalette }: { editing: PageEditing; openPalette: () => void }) {
+export function SiteInspector({ editing, device, openPalette }: { editing: PageEditing; device: Device; openPalette: () => void }) {
 	const { app, update, page, site, root, node, parent, index, container, card, table, select, commit, insert } = editing;
+	const target = node ?? root;
+	const styled = { ...target, style: layoutStyle(target, device) };
+	const overrides = device === 'desktop' ? undefined : target.breakpoints?.[device];
+	const changeHeader = (header: Site['header']) => changeSite({ header: { ...site.header, ...header } });
 	const changeSite = (patch: Partial<Site>) => update({ ...app, site: { ...site, ...patch } });
 	const apply = (change: PageOperation) => commit(applyPageOperations(page, [change]));
 	const move = (offset: number) => apply({ type: 'move', id: node!.id, parentId: parent.id, index: index + offset });
 
 	/** A binding and a constant, like a detail action and a page link, must be replaced atomically. */
 	const patch: ChangeProperties = (change, remove) => {
-		const next = applyPageOperations(page, [{ type: 'update', id: node!.id, patch: change }]);
+		const { style, ...content } = change;
+		const layout = style ? changeLayout(page, target.id, device, style) : page;
+		const next = Object.keys(content).length || remove
+			? applyPageOperations(layout, [{ type: 'update', id: target.id, patch: content }]) : layout;
 		if (remove) {
 			const props = findNode(node!.id, next.components)!.props!;
 			for (const key of remove) { delete props[key]; }
@@ -255,7 +263,14 @@ export function SiteInspector({ editing, openPalette }: { editing: PageEditing; 
 	const addField = (id: string) => insert(cardField(fieldFor(table!, id)));
 	const addDetail = () => insert(cardDetail());
 	return <div className="site-inspector">
-		<h3 className="inspector-heading">{node ? '组件属性' : '网站外观'}</h3>
+		<h3 className="inspector-heading">{node ? '组件属性' : '页面设置'}</h3>
+		<div className="style-scope">
+			{device === 'desktop' ? '基础样式 · 所有宽度' : <>
+				<span>{device === 'tablet' ? '平板及手机 ≤ 880' : '手机 ≤ 640'} px</span>
+				{overrides ? <button onClick={() => commit(changeLayout(page, target.id, device))}>恢复继承</button>
+					: <span>{device === 'mobile' && target.breakpoints?.tablet ? '继承平板' : '继承基础'}</span>}
+			</>}
+		</div>
 		{card && card !== node && <button className="card-context" onClick={() => select(card.id)}>
 			<Icon name="arrow-left" /><span>{table!.name} · 全部卡片</span>
 		</button>}
@@ -275,14 +290,26 @@ export function SiteInspector({ editing, openPalette }: { editing: PageEditing; 
 				}} />
 			</div>
 			{node.props?.['data-collection']
-				? <CollectionSettings app={app} page={page} node={node} commit={commit} patch={patch} addField={addField} addDetail={addDetail} />
-				: <Properties app={app} node={node} table={table} patch={patch} />}
+				? <CollectionSettings app={app} page={page} node={styled} commit={commit} patch={patch} addField={addField} addDetail={addDetail} />
+				: <Properties app={app} node={styled} table={table} patch={patch} />}
 			{node.isContainer && container === node && <ActionButton variant="default" icon="add" onClick={openPalette}>
 				{node === card ? '向卡片插入组件' : '向容器插入组件'}
 			</ActionButton>}
 		</section>}
 		{!node && <section>
 			<ActionButton icon="add" onClick={openPalette}>插入组件</ActionButton>
+			<label>当前页面页头<select aria-label="当前页面页头" value={page.meta.header ?? 'shared'}
+				onChange={event => commit({ ...page, meta: { ...page.meta, header: event.target.value as 'hidden' | 'shared' } })}>
+				<option value="shared">使用共享页头</option><option value="hidden">无导航专题页</option>
+			</select></label>
+			{page.meta.header !== 'hidden' && <>
+				<h3>共享页头</h3>
+				<label>品牌名称<Input value={site.header?.brand ?? ''} placeholder={app.name} onChange={event => changeHeader({ brand: event.target.value })} /></label>
+				<Color label="页头背景" value={site.header?.background ?? '#ffffff'} change={background => changeHeader({ background })} />
+				<Color label="导航文字" value={site.header?.foreground ?? '#1b2b34'} change={foreground => changeHeader({ foreground })} />
+				<label><input type="checkbox" checked={!!site.header?.sticky} onChange={event => changeHeader({ sticky: event.target.checked })} />滚动时固定页头</label>
+			</>}
+			<h3>全站外观</h3>
 			<Color label="主题色" value={site.accent} change={accent => changeSite({ accent })} />
 			<label>页脚文字<textarea rows={2} value={site.footer} onChange={event => changeSite({ footer: event.target.value })} /></label>
 		</section>}

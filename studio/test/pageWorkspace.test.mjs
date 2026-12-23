@@ -289,3 +289,39 @@ test('桌面首页可直接创建自由页面或从表开始，两个入口都�
 	assert.equal(created.pages[0].tableId, created.tables[0].id);
 	assert.equal(created.site, undefined);
 });
+
+test('专题页隐藏导航，其他页面共享页头，跨断点调整字号后能恢复继承', async t => {
+	const site = { pages: [blankSitePage('专题'), blankSitePage('主页')], accent: '#136e65', footer: '' };
+	const { click, find, choose, edit, canvas, draft } = await workspace(t, { ...emptyApp(), site });
+	await edit(find('.site-inspector input[placeholder="我的应用"]'), '园区服务');
+	assert.equal(canvas().querySelector('.site-brand').textContent, '园区服务');
+	await choose(find('[aria-label="当前页面页头"]'), 'hidden');
+	assert.equal(canvas().querySelector('.site-header'), null);
+	await click('主页');
+	assert.equal(canvas().querySelector('.site-brand').textContent, '园区服务');
+	await click('专题');
+	await click('标题');
+	const size = () => find('.site-inspector input[type="number"]');
+	const title = () => canvas().querySelector('[data-selected]');
+	const base = title().style.fontSize;
+	await click('平板');
+	await edit(size(), '24');
+	await click('手机');
+	assert.equal(title().style.fontSize, '24px');
+	await edit(size(), '18');
+	const width = find('input[aria-label="画布宽度"]');
+	const document = draft();
+	for (const [value, expected] of [[640, '18px'], [641, '24px'], [880, '24px'], [881, base]]) {
+		await edit(width, String(value));
+		assert.equal(title().style.fontSize, expected);
+		assert.equal(draft(), document);
+	}
+	await click('手机');
+	await click('恢复继承');
+	assert.equal(title().style.fontSize, '24px');
+	await click('撤销');
+	assert.equal(title().style.fontSize, '18px');
+	await click('预览');
+	assert.equal(canvas().querySelector('.site-header'), null);
+	assert.equal(canvas().querySelector('.site-content [data-renderer-id="root"] > *').style.fontSize, '18px');
+});

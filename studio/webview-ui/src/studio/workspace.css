@@ -123,6 +123,16 @@
 .canvas-tools > :last-child { justify-self: end; }
 .canvas-tools strong { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .canvas-tools .row { min-width: 0; flex-wrap: nowrap; }
+.viewport-controls { display: flex; align-items: center; gap: 8px; }
+.studio .viewport-controls input[type=range] { width: clamp(64px, 7vw, 116px); padding: 0; cursor: ew-resize; accent-color: var(--link); }
+.viewport-controls output { color: var(--quiet); white-space: nowrap; font-size: 12px; font-variant-numeric: tabular-nums; }
+.style-scope { display: flex; justify-content: space-between; padding: 8px 16px; background: var(--surface); color: var(--quiet); }
+.style-scope button { color: var(--link); }
+@media (max-width: 1100px) {
+	.canvas-tools > small { display: none; }
+	.canvas-tools:has(.viewport-controls) { grid-template-columns: minmax(0,1fr) auto auto; gap: 4px; padding-inline: 6px; }
+	.studio .viewport-controls input[type=range] { width: 62px; }
+}
 .studio .devices, .studio .choice-list, .studio .mapping > .row {
 	display: flex;
 	background: var(--surface);

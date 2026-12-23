@@ -45,7 +45,7 @@ export function Canvas({ app, forms, viewport, pageId, selectPage, selectedId, s
 			const { width, height } = entry.contentRect;
 			if (!width) { return; }
 			const scale = Math.min(1, width / viewport);
-			element.style.width = width / scale + 'px';
+			element.style.width = viewport + 'px';
 			element.style.height = height / scale + 'px';
 			element.style.transform = 'scale(' + scale + ')';
 		});
@@ -199,6 +199,6 @@ export function Canvas({ app, forms, viewport, pageId, selectPage, selectedId, s
 	return <>
 		<iframe title="应用画布" ref={frame} />
 		{body && createPortal(<ApplicationView key={String(form)} app={app} forms={forms}
-			preview={{ pageId, selectPage, mode: preview ? 'preview' : 'design', form, closeForm }} />, body)}
+			preview={{ viewport, pageId, selectPage, mode: preview ? 'preview' : 'design', form, closeForm }} />, body)}
 	</>;
 }

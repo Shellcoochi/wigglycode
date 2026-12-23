@@ -89,10 +89,14 @@ const property = z.string().regex(/^[a-zA-Z][a-zA-Z0-9-]*$/).refine(
 	name => !/^on[A-Z]|^(constructor|prototype|dangerouslySetInnerHTML|ref|key|style|srcDoc)$/i.test(name),
 	'禁止传入事件处理器或保留属性'
 );
+const styleKey = z.string().regex(/^(?:--)?[a-zA-Z][\w-]*$/);
+const styleValue = z.union([z.string(), z.number()]);
+const overrides = z.record(styleKey, styleValue.nullable());
+
 const editable = z.object({
 	title: z.string().optional(),
 	props: z.record(property, z.union([z.string(), z.number(), z.boolean(), z.null()])).optional(),
-	style: z.record(z.string().regex(/^(?:--)?[a-zA-Z][\w-]*$/), z.union([z.string(), z.number()]).optional()).optional(),
+	style: z.record(styleKey, styleValue.optional()).optional(),
 	bindings: z.record(property, binding.optional()).optional()
 }).strict();
 
@@ -102,18 +106,21 @@ export interface DesignerNode extends z.infer<typeof editable> {
 	componentName: string;
 	isContainer?: boolean;
 	children?: DesignerNode[];
+	breakpoints?: { tablet?: z.infer<typeof overrides>; mobile?: z.infer<typeof overrides> };
 }
 
 const nodeSchema: z.ZodType<DesignerNode> = editable.extend({
 	id: identifier,
 	componentName: z.enum(['Button', 'Text', 'Container', 'Image', 'TextInput', 'Switch']),
 	isContainer: z.boolean().optional(),
+	breakpoints: z.object({ tablet: overrides.optional(), mobile: overrides.optional() }).strict().optional(),
 	children: z.lazy(() => z.array(nodeSchema)).optional()
 });
 
 export const pageSchema = z.object({
 	meta: z.object({
 		id: identifier, name: label, version: z.literal('1.0.0'),
+		header: z.enum(['hidden', 'shared']).optional(),
 		description: z.string().optional(), createdAt: z.string().optional(), updatedAt: z.string().optional()
 	}).strict(),
 	variables: z.array(variable), dataSources: z.array(dataSource),
@@ -260,6 +267,9 @@ export function applyPageOperations(page: PageSchema, operations: readonly PageO
 			}
 			if (style) {
 				node.style = { ...node.style, ...style };
+				for (const key of Object.keys(style)) {
+					if (style[key] === undefined) { delete node.style[key]; }
+				}
 			}
 			if (bindings) {
 				node.bindings = { ...node.bindings, ...bindings };

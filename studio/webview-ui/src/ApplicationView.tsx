@@ -7,6 +7,7 @@ import { createContext, useCallback, useContext, useEffect, useLayoutEffect, use
 import { toast } from 'sonner';
 import type { AccessAction } from '../../src/access';
 import { tablePageId, type Application, type AppPage, type Field, type Table } from '../../src/application';
+import { deviceAt, layoutTree } from '../../src/pageLayout';
 import type { PageSchema } from '../../src/pageModel';
 import type { Account } from './applicationClient';
 import { availableTransitions, editableRecord, previewRecords, useQuery, type HistoryEntry, type Records, type RecordTask as Task } from './applicationRecords';
@@ -29,6 +30,7 @@ interface Navigation {
 }
 
 interface Preview extends Navigation {
+	viewport?: number;
 	mode: 'design' | 'preview';
 	form?: boolean;
 	closeForm?: () => void;
@@ -336,7 +338,17 @@ type ViewProps = Design & (
 );
 
 /** Bind only declared page buttons. Never interpret design text as a URL or a script. */
-function PortalPage({ page, selectPage, app, forms, records, samples }: Design & DataView & { page: PageSchema; samples?: Choices } & Pick<Navigation, 'selectPage'>) {
+function PortalPage({ page, selectPage, app, forms, records, samples, viewport }: Design & DataView & { page: PageSchema; samples?: Choices; viewport?: number } & Pick<Navigation, 'selectPage'>) {
+	// The editor supplies its logical viewport. A published site follows its own browser window.
+	const [device, setDevice] = useState(() => deviceAt(window.innerWidth));
+	useLayoutEffect(() => {
+		if (viewport !== undefined) { return; }
+		const resize = () => setDevice(deviceAt(window.innerWidth));
+		window.addEventListener('resize', resize);
+		return () => window.removeEventListener('resize', resize);
+	}, [viewport]);
+	const active = viewport === undefined ? device : deviceAt(viewport);
+	const components = useMemo(() => layoutTree(page.components, active), [page, active]);
 	const bindings = useMemo(() => getBindingContext(page), [page]);
 	const tables = useMemo(() => collectionTables(app, page), [app, page]);
 	const { dialogs, open, refresh, revision } = useRecordDialogs({ app, forms, records });
@@ -347,7 +359,7 @@ function PortalPage({ page, selectPage, app, forms, records, samples }: Design &
 		if (target?.dataset.page && !event.defaultPrevented) { selectPage(target.dataset.page); }
 	}}>
 		<CollectionContext.Provider value={{ app, open, data, error, refresh }}>
-			<SafeRenderer schema={page.components} components={collectionComponents} {...bindings} />
+			<SafeRenderer schema={components} components={collectionComponents} {...bindings} />
 		</CollectionContext.Provider>
 		{tables.size > 0 && dialogs}
 	</main>;
@@ -400,7 +412,7 @@ export function ApplicationView({ app, forms, preview, navigation, records: supp
 	const body = <AccountContext.Provider value={account}>
 		<ShoppingSession key={mode} records={records} login={guest ? login : undefined}
 			allowed={(table, action) => preview ? action === 'order' : can(account, table, action)}>
-			{content ? <PortalPage key={current} app={app} forms={forms} records={records} samples={samples} page={content} selectPage={selectPage} />
+			{content ? <PortalPage viewport={preview?.viewport} key={current} app={app} forms={forms} records={records} samples={samples} page={content} selectPage={selectPage} />
 				: page ? <RecordList key={current} app={app} page={page} forms={forms} records={records} preview={preview} />
 					: <main className="empty"><h2>找不到该页面</h2><Button onClick={() => selectPage(home)}>返回首页</Button></main>}
 		</ShoppingSession>
@@ -408,13 +420,16 @@ export function ApplicationView({ app, forms, preview, navigation, records: supp
 
 	if (site) {
 		return <div className="site" ref={frame} style={{ '--site-accent': site.accent } as CSSProperties}>
-			<header className="site-header">
+			{content?.meta.header !== 'hidden' && <header className="site-header" style={{
+				backgroundColor: site.header?.background, color: site.header?.foreground,
+				position: site.header?.sticky ? 'sticky' : undefined
+			}}>
 				<div className="site-section">
 					<button className="site-brand" onClick={() => selectPage(home)}>
 						<svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true">
 							<path fill="currentColor" d="M2 26 13 5h6L8 26zM12 26l8-15 10 15z" />
 						</svg>
-						{app.name}
+						{site.header?.brand || app.name}
 					</button>
 					<nav aria-label="网站导航">
 						{links.map(link => <a key={link.id} href={'#/' + link.id} aria-current={link.id === current ? 'page' : undefined}
@@ -426,7 +441,7 @@ export function ApplicationView({ app, forms, preview, navigation, records: supp
 					</nav>
 					{controls}
 				</div>
-			</header>
+			</header>}
 			{body}
 			{site.footer && <footer className="site-footer"><div className="site-section">{site.footer}</div></footer>}
 		</div>;

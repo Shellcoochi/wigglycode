@@ -30,8 +30,12 @@ const page = z.object({
 	filters: z.array(key), display: z.string(), refresh: z.boolean(), errorMode: z.enum(['inline', 'toast']).optional()
 }).strict();
 /** A site owns its navigation order. Only record pages require a table. */
+const color = z.string().regex(/^#[0-9a-fA-F]{6}$/);
 const site = z.object({
-	pages: z.array(pageSchema).min(1), accent: z.string().regex(/^#[0-9a-fA-F]{6}$/), footer: z.string()
+	header: z.object({
+		brand: z.string().optional(), background: color.optional(), foreground: color.optional(), sticky: z.boolean().optional()
+	}).strict().optional(),
+	pages: z.array(pageSchema).min(1), accent: color, footer: z.string()
 }).strict();
 const definition = z.object({
 	version: z.literal(1), name: label, tables: z.array(table), rules: z.array(rule), pages: z.array(page),

@@ -307,7 +307,7 @@ dt { color: #67757e; }
 }
 /* A list dragged into a section already inherits the page margins. */
 .site-section .site-section[data-collection] { padding-inline: 0; }
-.site-header { border-bottom: 1px solid color-mix(in srgb, var(--site-accent) 14%, white); }
+.site-header { top: 0; z-index: 2; background-color: white; border-bottom: 1px solid color-mix(in srgb, var(--site-accent) 14%, white); }
 .site-header > .site-section {
 	display: flex;
 	align-items: center;
@@ -346,7 +346,7 @@ dt { color: #67757e; }
 	padding: 10px 0;
 	font-size: 15px;
 	font-weight: 500;
-	color: color-mix(in srgb, var(--color-foreground) 78%, white);
+	color: inherit;
 	outline-offset: -2px;
 }
 .site nav a:is(:hover, [aria-current]) { color: var(--site-accent); }
@@ -359,7 +359,9 @@ dt { color: #67757e; }
 }
 .site > main { flex: 1; }
 .site-content { width: 100%; max-width: none; padding: 0; margin: 0; }
-.site-content [data-renderer-id] { min-width: 0; }
+.site-content [data-renderer-id] { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+.site-content button[data-renderer-id] { white-space: normal; height: auto; }
+.site-card-item { position: relative; }
 .site-content .site-image { width: 100%; }
 .site-image > img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .site-footer {
@@ -383,8 +385,8 @@ dt { color: #67757e; }
 	.site-header .member:has(div) { max-width: none; width: 100%; }
 	.site-brand { max-width: 100%; font-size: 18px; }
 	.site nav a { font-size: 14px; }
-	.site-content .site-row { flex-direction: column !important; }
-	.site-content .site-row > * { width: 100% !important; flex: none !important; }
+	.site-content .site-row { flex-direction: column; }
+	.site-content .site-row > * { width: 100%; flex: none; }
 }
 
 /* These layouts adapt to the bound container, even when nested inside a narrow column. */
