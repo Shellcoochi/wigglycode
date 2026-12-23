@@ -4,7 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { customerApp, emptyApp, pageCount, tablePageId, type Application } from '../../../src/application';
+import { customerApp, emptyApp, pageCount, tablePageId, validateApplication, type Application } from '../../../src/application';
 import { materialize, type Forms } from '../../../src/forms';
 import { applyPageOperations, findNode, findParentNodeId, type PageSchema } from '../../../src/pageModel';
 import { validateShared } from '../../../src/sharedComponents';
@@ -124,7 +124,9 @@ export function PageWorkspace({ app, update, send, base, layouts, template, show
 	const [selection, setSelection] = useState<Bookmark['selection']>();
 	const [occurrence, setOccurrence] = useState<CardOccurrence>();
 	const bookmarks = useRef(new WeakMap<Application, Bookmark>());
-	const [dialog, show] = useState<'add' | 'data' | 'rename' | 'delete'>();
+	const [dialog, show] = useState<'add' | 'data' | 'rename' | 'delete' | 'path'>();
+	const [path, setPath] = useState('');
+	const [inMenu, setInMenu] = useState(true);
 	const [name, rename] = useState('');
 	const [mode, setMode] = useState<BindingMode>('columns');
 	const [collapsed, collapse] = useState(false);
@@ -239,12 +241,20 @@ export function PageWorkspace({ app, update, send, base, layouts, template, show
 				<div className="page-links">{items.map(item => <button key={item.id} aria-current={item === current ? 'page' : undefined} onClick={() => navigate(item.id)}>
 					<Icon name={item.icon} /><span>{item.title}</span>
 				</button>)}</div>
-				{page && <div className="page-options">
-					<ActionButton icon="edit" variant="ghost" title="重命名页面" onClick={() => { rename(page.meta.name); show('rename'); }} />
-					<ActionButton icon="chevron-up" variant="ghost" title="上移页面" disabled={!index} onClick={() => move(-1)} />
-					<ActionButton icon="chevron-down" variant="ghost" title="下移页面" disabled={index === site!.pages.length - 1} onClick={() => move(1)} />
-					<ActionButton icon="trash" variant="ghost" title="删除页面" onClick={() => show('delete')} />
-				</div>}
+				<div className="page-options">
+					<ActionButton icon="link" variant="ghost" title="设置页面路径" onClick={() => {
+						const target = page?.meta ?? app.pages.find(item => item.tableId === table!.id)!;
+						setPath(target.path ?? '');
+						setInMenu(!page?.meta.hideNavigation);
+						show('path');
+					}} />
+					{page && <>
+						<ActionButton icon="edit" variant="ghost" title="重命名页面" onClick={() => { rename(page.meta.name); show('rename'); }} />
+						<ActionButton icon="chevron-up" variant="ghost" title="上移页面" disabled={!index} onClick={() => move(-1)} />
+						<ActionButton icon="chevron-down" variant="ghost" title="下移页面" disabled={index === site!.pages.length - 1} onClick={() => move(1)} />
+						<ActionButton icon="trash" variant="ghost" title="删除页面" onClick={() => show('delete')} />
+					</>}
+				</div>
 				{page && <PageLayers drag={drag} key={page.meta.id} page={page} selected={selected} pick={pick} move={moveNode} />}
 				{table && <div className="layer-tree"><h3>页面结构</h3>
 					<div className="page-links">{([['columns', '数据列表', 'list-ordered'], ['filters', '筛选条件', 'search'], ['fields', '新增与编辑表单', 'note']] as const).map(([id, label, icon]) =>
@@ -322,6 +332,19 @@ export function PageWorkspace({ app, update, send, base, layouts, template, show
 		{dialog === 'add' && <NewPage app={app} close={() => show(undefined)} add={add} start={start} />}
 		{dialog === 'data' && <ModelDialog app={app} action={{ kind: 'create' }} close={() => show(undefined)}
 			commit={(next, id) => { update(next); navigate(tablePageId(id!)); show(undefined); }} />}
+		{dialog === 'path' && <Dialog title="设置页面路径" confirm="确定" close={() => show(undefined)} onConfirm={() => {
+			const next = structuredClone(app);
+			const target = page ? next.site!.pages[index].meta : next.pages.find(item => item.tableId === table!.id)!;
+			if (path.trim()) { target.path = path.trim(); } else { delete target.path; }
+			if (page) { next.site!.pages[index].meta.hideNavigation = !inMenu; }
+			update(validateApplication(next));
+			show(undefined);
+		}}>
+			<label>访问路径<Input autoFocus value={path} placeholder={current.id} onChange={event => setPath(event.target.value)} /></label>
+			<small>发布地址以 #/{path.trim() || current.id} 结尾。清空可恢复默认路径。</small>
+			{page && <label><input type="checkbox" checked={inMenu} onChange={event => setInMenu(event.target.checked)} />在网站导航中显示</label>}
+			<small>访问权限由角色控制，修改路径不会改变授权。</small>
+		</Dialog>}
 		{dialog === 'rename' && page && <Dialog title="重命名页面" confirm="确定" close={() => show(undefined)}
 			onConfirm={() => { const next = structuredClone(app); next.site!.pages[index].meta.name = name.trim(); update(next); show(undefined); }}>
 			<label>页面名称<Input value={name} required onChange={e => rename(e.target.value)} /></label>

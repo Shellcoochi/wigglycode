@@ -72,7 +72,7 @@ function moveIssue(page: PageSchema, source: PageSource, parentId: string): stri
 	if (source.kind === 'insert') {
 		if (source.linked && (destination || scope.owner)) { return '请将实例放入普通页面容器'; }
 		if (destination && source.collection) { return '卡片内不能嵌套数据区块'; }
-		if (source.cardId && source.cardId !== destination?.id) { return '字段和详情入口只能放入原列表'; }
+		if (source.cardId && source.cardId !== destination?.id) { return '字段和记录操作只能放入原列表'; }
 		return;
 	}
 	const item = findNode(source.id, page.components);
@@ -92,8 +92,8 @@ function moveIssue(page: PageSchema, source: PageSource, parentId: string): stri
 		if (destination && child.props?.['data-collection']) {
 			issue = '卡片内不能嵌套数据区块';
 		}
-		if (!card && (child.props?.['data-field'] || child.props?.['data-detail'] || child.props?.['data-shop-action']) && origin !== destination) {
-			issue = '字段和详情入口只能在原列表内移动';
+		if (!card && (child.props?.['data-field'] || child.props?.['data-detail'] || child.props?.['data-edit'] || child.props?.['data-shop-action']) && origin !== destination) {
+			issue = '字段和记录操作只能在原列表内移动';
 		}
 	});
 	return issue;

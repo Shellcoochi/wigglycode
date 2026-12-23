@@ -10,8 +10,8 @@ import { spawnSync } from 'node:child_process';
  * transport processes remain separate even when new test files are added to the tree.
  */
 const suites = [
-	'access', 'application', 'applicationAI', 'checkApplication', 'applicationView', 'cardDelivery', 'debugSample', 'desktop', 'deploymentStatus', 'deploymentView',
-	'designArchive', 'formEditor', 'layoutSettings', 'openApi', 'pageAI', 'pageDocument', 'pageMove', 'pageWorkspace', 'projectImport',
+	'access', 'accessPanel', 'application', 'applicationAI', 'checkApplication', 'applicationView', 'cardDelivery', 'dataProjection', 'debugSample', 'desktop', 'deploymentStatus', 'deploymentView',
+	'designArchive', 'editHistory', 'embeddedRecords', 'formEditor', 'layoutSettings', 'openApi', 'pageAI', 'pageDocument', 'pageMove', 'pageWorkspace', 'projectImport', 'recordScope',
 	'releaseUpgrade', 'remoteStatus', 'responsive', 'sharedComponents', 'shop', 'site', 'siteAI', 'sourceEditor', 'standalone',
 	'starters', 'storefrontView', 'studioDeployment', 'validation', 'validationRunner', 'workflow'
 ];

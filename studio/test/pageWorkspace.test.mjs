@@ -48,6 +48,31 @@ async function workspace(t, app) {
 	return { ...editor, canvas, hit, draft: () => draft };
 }
 
+test('网站与管理页路径可独立设置，拒绝地址冲突，撤销保留原页面标识', async t => {
+	const app = storefront();
+	const { find, click, edit, draft, window } = await workspace(t, app);
+	await click('设置页面路径');
+	await edit(find('dialog input[placeholder]'), 'store/products');
+	await window.simulate(() => find('dialog input[type="checkbox"]').click());
+	await click('确定');
+	const page = draft().site.pages[0];
+	assert.equal(page.meta.id, app.site.pages[0].meta.id);
+	assert.equal(page.meta.path, 'store/products');
+	assert.equal(page.meta.hideNavigation, true);
+	await click('商品列表');
+	await click('设置页面路径');
+	await edit(find('dialog input[placeholder]'), 'store/products');
+	await click('确定');
+	assert.match(find('dialog [role="alert"]').textContent, /页面路径/);
+	assert.equal(draft().pages[0].path, undefined);
+	await edit(find('dialog input[placeholder]'), 'staff/products');
+	await click('确定');
+	assert.equal(draft().pages[0].path, 'staff/products');
+	await click('撤销');
+	assert.equal(draft().pages[0].path, undefined);
+	assert.equal(draft().site.pages[0].meta.path, 'store/products');
+});
+
 test('从数据表创建列表，改第三张的绑定后可撤销，第二张预览打开自己的详情', async t => {
 	const app = customerApp();
 	const { find, click, edit, choose, canvas, hit, draft } = await workspace(t, app);
@@ -73,6 +98,58 @@ test('从数据表创建列表，改第三张的绑定后可撤销，第二张�
 	await hit('[data-record-id="2"] [data-detail]');
 	assert.match(canvas().querySelector('dialog[open] dl').textContent, /跟进内容示例 2/);
 	await click('退出预览');
+	assert.equal(canvas().querySelector('dialog[open]'), null);
+});
+
+test('独立按钮可打开指定表单，切换点击动作和撤销均不会残留第二个目标', async t => {
+	const app = customerApp();
+	app.site = { pages: [blankSitePage('登记')], accent: '#136e65', footer: '' };
+	const { click, canvas, hit, choose, draft, find } = await workspace(t, app);
+	await click('新增表单');
+	await choose(find('dialog [aria-label="选择数据表"]'), 'followups');
+	await click('插入按钮');
+	const props = () => draft().site.pages[0].components[0].children[0].props;
+	assert.equal(props()['data-create'], 'followups');
+	await choose(find('[aria-label="点击动作"]'), app.site.pages[0].meta.id);
+	assert.equal(props()['data-page'], app.site.pages[0].meta.id);
+	assert.equal(props()['data-create'], undefined);
+	await click('撤销');
+	assert.equal(props()['data-page'], undefined);
+	await click('预览');
+	await hit('[data-create="followups"]');
+	assert.ok(canvas().querySelector('dialog[aria-label="新增跟进记录"] select[name="customerId"]'));
+});
+
+test('同页新增与第三张卡片编辑复用表单并刷新列表，不跳转管理页', async t => {
+	const app = customerApp();
+	app.site = { pages: [blankSitePage('客户工作台')], accent: '#136e65', footer: '' };
+	app.pages[0].refresh = false;
+	const { click, canvas, hit, choose, edit, find } = await workspace(t, app);
+	await click('操作按钮');
+	await choose(find('[aria-label="点击动作"]'), ':create:customers');
+	assert.equal(canvas().querySelector('[data-create="customers"]').textContent, '新增客户');
+	await click('数据卡片');
+	await click('插入卡片');
+	await click('编辑按钮');
+	await choose(find('[aria-label="点击动作"]'), ':detail');
+	assert.equal(canvas().querySelector('[data-edit]'), null);
+	await choose(find('[aria-label="点击动作"]'), ':edit');
+	await click('预览');
+	const formField = name => canvas().querySelector('dialog[open] input[name="' + name + '"]');
+	const row = id => canvas().querySelector('[data-record-id="' + id + '"] [data-field="name"]');
+	assert.equal(canvas().querySelectorAll('[data-edit]').length, 3);
+	await hit('[data-record-id="3"] [data-edit]');
+	assert.equal(formField('name').value, '客户名称示例 3');
+	await edit(formField('name'), '小满商行');
+	await hit('dialog button[type="submit"]');
+	assert.match(row(3).textContent, /小满商行/);
+	assert.match(row(2).textContent, /客户名称示例 2/);
+	await hit('[data-create="customers"]');
+	await edit(formField('code'), 'A004');
+	await edit(formField('name'), '青禾贸易');
+	await hit('dialog button[type="submit"]');
+	assert.equal(canvas().querySelectorAll('.site-card-item').length, 4);
+	assert.match(row(4).textContent, /青禾贸易/);
 	assert.equal(canvas().querySelector('dialog[open]'), null);
 });
 

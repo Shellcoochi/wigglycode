@@ -39,7 +39,7 @@ export function CardFields({ source, change }: { source: CardSource; change: (so
 			})} />
 			<span>{field.label}</span>
 		</label>)}</div>
-		<small>这里仅设置卡片显示内容。拥有表查看权限的用户仍能查看完整记录。</small>
+		<small>这里选择卡片展示的字段。成员能在卡片和详情中看到哪些字段，由角色权限决定。</small>
 	</fieldset>;
 }
 

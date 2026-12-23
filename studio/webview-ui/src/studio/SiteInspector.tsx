@@ -6,7 +6,7 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { repeatsRecords, tablePageId, type Application, type Table } from '../../../src/application';
 import { applyPageOperations, findNode, type DesignerNode, type PageOperation, type PageSchema } from '../../../src/pageModel';
-import { bindCollection, cardDetail, cardField, collectionViews } from '../../../src/site';
+import { bindCollection, buttonActions, cardDetail, cardField, collectionViews } from '../../../src/site';
 import { changeLayout, layoutStyle, type Device } from '../../../src/pageLayout';
 import { SharedPanel } from './SharedPanel';
 import { LayoutSettings } from './LayoutSettings';
@@ -76,6 +76,50 @@ function Spacing({ label, value, change }: { label: string; value?: string | num
 
 type ChangeProperties = (patch: NodePatch, remove?: string[]) => void;
 
+/** The selector uses a leading colon to distinguish local actions from site and table routes.
+ * Replace action keys together so an undo step never leaves a second, hidden click target. */
+function ButtonAction({ app, node, patch, table, shop }: {
+	app: Application; node: DesignerNode; patch: ChangeProperties; table?: Table; shop: boolean;
+}) {
+	const props = node.props ?? {};
+	const selected = props['data-shop-action'] ? ':' + props['data-shop-action']
+		: props['data-create'] ? ':create:' + props['data-create']
+			: props['data-edit'] ? ':edit' : props['data-detail'] ? ':detail' : String(props['data-page'] ?? '');
+	function bind(action: NonNullable<NodePatch['props']>, title: string) {
+		if (props.children === node.title) { action.children = title; }
+		patch({ title, props: action }, buttonActions.filter(key => !Object.hasOwn(action, key)));
+	}
+	return <label>点击动作<select aria-label="点击动作" value={selected} onChange={event => {
+		const value = event.target.value;
+		if (value === ':cart' || value === ':favorite') {
+			bind({ 'data-shop-action': value.slice(1) }, value === ':cart' ? '加入购物车' : '收藏');
+		} else if (value === ':detail') {
+			bind({ 'data-detail': true }, '查看详情');
+		} else if (value === ':edit') {
+			bind({ 'data-edit': true }, '编辑记录');
+		} else if (value.startsWith(':create:')) {
+			const target = tableFor(app, value.slice(':create:'.length));
+			bind({ 'data-create': target.id }, '新增' + target.name);
+		} else {
+			bind({ 'data-page': value }, event.target.selectedOptions[0].text);
+		}
+	}}>
+		<option value="" disabled>选择动作</option>
+		{shop && <><option value=":cart">加入购物车</option><option value=":favorite">切换收藏</option></>}
+		{table && <optgroup label="当前记录">
+			<option value=":detail">打开当前记录详情</option>
+			<option value=":edit">编辑当前记录</option>
+		</optgroup>}
+		{app.tables.length > 0 && <optgroup label="本页打开新增表单">
+			{app.tables.map(item => <option value={':create:' + item.id} key={item.id}>新增{item.name}</option>)}
+		</optgroup>}
+		<optgroup label="跳转页面">
+			{app.site!.pages.map(item => <option value={item.meta.id} key={item.meta.id}>{item.meta.name}</option>)}
+			{app.pages.map(item => <option value={tablePageId(item.tableId)} key={tablePageId(item.tableId)}>{item.title} · 业务页</option>)}
+		</optgroup>
+	</select></label>;
+}
+
 /** Bindings are edited here. The record value displayed in the canvas never enters the design document. */
 function Properties({ app, node, patch, table, shop }: {
 	app: Application; node: DesignerNode; patch: ChangeProperties; table?: Table; shop: boolean;
@@ -131,21 +175,7 @@ function Properties({ app, node, patch, table, shop }: {
 		</>;
 		case 'Button': return <>
 			<label>按钮文字<Input value={String(props.children ?? '')} onChange={event => patch({ props: { children: event.target.value } })} /></label>
-			<label>点击动作<select value={props['data-shop-action'] ? ':' + props['data-shop-action'] : props['data-detail'] ? ':detail' : String(props['data-page'] ?? '')} onChange={event => {
-				const value = event.target.value;
-				if (value === ':cart' || value === ':favorite') {
-					const action = value === ':cart' ? '加入购物车' : '收藏';
-					patch({ title: action, props: { 'data-shop-action': value.slice(1), children: action } }, ['data-page', 'data-detail']);
-				} else if (value === ':detail') {
-					patch({ props: { 'data-detail': true } }, ['data-page', 'data-shop-action']);
-				} else { patch({ props: { 'data-page': value } }, ['data-detail', 'data-shop-action']); }
-			}}>
-				<option value="" disabled>选择页面</option>
-				{shop && <><option value=":cart">加入购物车</option><option value=":favorite">切换收藏</option></>}
-				{table && <option value=":detail">打开当前记录详情</option>}
-				{app.site!.pages.map(item => <option value={item.meta.id} key={item.meta.id}>{item.meta.name}</option>)}
-				{app.pages.map(item => <option value={tablePageId(item.tableId)} key={tablePageId(item.tableId)}>{item.title} · 业务页</option>)}
-			</select></label>
+			<ButtonAction app={app} node={node} table={table} shop={shop} patch={patch} />
 			{color('backgroundColor', '按钮背景', accent)}
 			{color('color', '文字颜色', '#ffffff')}
 			<Spacing label="圆角" value={style.borderRadius} change={borderRadius => patch({ style: { borderRadius } })} />

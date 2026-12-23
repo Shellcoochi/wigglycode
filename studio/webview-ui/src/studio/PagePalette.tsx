@@ -4,14 +4,14 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { useState, type Ref } from 'react';
-import { repeatsRecords, visitPage } from '../../../src/application';
+import { repeatsRecords, visitPage, type Table } from '../../../src/application';
 import { applyPageOperations, findNode, findParentNodeId, type DesignerNode, type PageSchema } from '../../../src/pageModel';
 import { independent, instanceId, instantiate, sharedComponents, sharedScope } from '../../../src/sharedComponents';
 import { generateNodeId } from '../components/web-designer/utils/tools';
-import { cardDetail, cardField, collectionBlock, collectionViews, shopAction, siteBlock } from '../../../src/site';
+import { cardDetail, cardField, collectionBlock, collectionViews, recordFormButton, shopAction, siteBlock } from '../../../src/site';
 import { Input } from '../components/ui/input';
 import { copyNode } from '../components/web-designer/hooks/use-clipboard';
-import { ActionButton, Icon, type Editor } from './controls';
+import { ActionButton, Dialog, Icon, TablePicker, type Editor } from './controls';
 import { CardDialog, cardFields } from './DataCards';
 import { ModelDialog } from './Model';
 import { tableFor } from './RecordFields';
@@ -23,7 +23,7 @@ type Target = { parentId: string; index: number };
 const blocks = [
 	['feature', '封面图文', 'preview'], ['gallery', '作品图集', 'layout'],
 	['heading', '标题', 'text-size'], ['paragraph', '正文', 'list-flat'],
-	['image', '图片', 'file-media'], ['button', '页面链接', 'link'], ['group', '容器', 'layers']
+	['image', '图片', 'file-media'], ['button', '操作按钮', 'link'], ['group', '容器', 'layers']
 ] as const;
 const viewIcons = { cards: 'dashboard', metric: 'graph', board: 'layout', shop: 'package' };
 
@@ -72,7 +72,7 @@ export function pageEditing({ app, update }: Pick<Editor, 'app' | 'update'>, pag
 
 export type PageEditing = ReturnType<typeof pageEditing>;
 
-/** A bound field or detail action belongs to the list where its drag began. */
+/** A bound field or row action belongs to the list where its drag began. */
 interface Material {
 	id: string;
 	label: string;
@@ -91,6 +91,7 @@ export function PagePalette({ editing, drag, search }: {
 	const { app, page, site, container, node, point, root, card, table, insert, shared, scope } = editing;
 	const [query, setQuery] = useState('');
 	const [pending, setPending] = useState<Target>();
+	const [form, setForm] = useState<{ target: Target; table: Table }>();
 	const destination = site.pages.find(item => item.meta.id !== page.meta.id) ?? page;
 	const groups: { name: string; items: Material[] }[] = [];
 	if (scope.locked) {
@@ -117,7 +118,8 @@ export function PagePalette({ editing, drag, search }: {
 				id: 'field-' + field.id, label: field.label, icon: 'table', cardId: card.id,
 				insert: target => insert(cardField(field), target)
 			})),
-			{ id: 'detail', label: '详情按钮', icon: 'link', cardId: card.id, insert: target => insert(cardDetail(), target) }
+			{ id: 'detail', label: '详情按钮', icon: 'link', cardId: card.id, insert: target => insert(cardDetail(), target) },
+			{ id: 'edit', label: '编辑按钮', icon: 'edit', cardId: card.id, insert: target => insert(recordFormButton('edit'), target) }
 		] });
 	} else {
 		const catalog = app.tables.find(item => item.catalog);
@@ -126,7 +128,10 @@ export function PagePalette({ editing, drag, search }: {
 				id: view, label: collectionViews[view], icon: viewIcons[view], collection: true,
 				disabled: view === 'shop' && !catalog,
 				insert: target => view === 'cards' ? setPending(target) : insert(collectionBlock(view, view === 'shop' ? catalog! : app.tables[0]), target)
-			}))
+			})).concat({
+				id: 'new-record', label: '新增表单', icon: 'add',
+				insert: target => app.tables.length === 1 ? insert(recordFormButton(app.tables[0]), target) : setForm({ target, table: app.tables[0] })
+			})
 			: [{ id: 'create', label: '新建表并插入数据卡片', icon: 'database', collection: true, insert: setPending }]
 		});
 	}
@@ -162,6 +167,13 @@ export function PagePalette({ editing, drag, search }: {
 			</section>)}
 			{!results.length && <small role="status">没有匹配项，请更换关键词</small>}
 		</div>
+		{form && <Dialog title="插入新增表单" confirm="插入按钮" close={() => setForm(undefined)} onConfirm={() => {
+			insert(recordFormButton(form.table), form.target);
+			setForm(undefined);
+		}}>
+			<label>数据表<TablePicker app={app} table={form.table} select={id => setForm({ ...form, table: tableFor(app, id) })} /></label>
+			<small>点击按钮将在本页打开「{form.table.name}」的新增表单。有新增权限时可见。</small>
+		</Dialog>}
 		{pending && (app.tables.length ? <CardDialog app={app} close={() => setPending(undefined)} save={source => {
 			insert(collectionBlock('cards', source.table, undefined, source.fields), pending);
 			setPending(undefined);
