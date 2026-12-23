@@ -34,8 +34,8 @@ function readChange(filename) {
 		throw new Error('请提供有效的表标识 tableId');
 	}
 	const { tableId, operation, record, previous, transition, member } = change;
-	if (!['create', 'update', 'disable', 'transition'].includes(operation)) {
-		throw new Error('operation 必须是 create、update、disable 或 transition');
+	if (!['create', 'update', 'disable', 'enable', 'transition'].includes(operation)) {
+		throw new Error('operation 必须是 create、update、disable、enable 或 transition');
 	}
 	if (operation === 'create' && previous !== undefined) {
 		throw new Error('新增样例没有历史记录，请移除 previous');

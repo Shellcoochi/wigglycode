@@ -4,6 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { createContext, useCallback, useContext, useState, type ComponentProps, type PropsWithChildren, type ReactNode } from 'react';
+import { shippingIssue } from '../../runtime/projection.mjs';
 import type { Table } from '../../src/application';
 import { nextOrderActions, priceCents, useQuery, type Fulfillment, type Order, type OrderItem, type Records } from './applicationRecords';
 import { Button } from './components/ui/button';
@@ -13,6 +14,7 @@ import { dateFormat, type Row } from './studio/RecordFields';
 import './shop.css';
 
 interface Cart {
+	shipping?: Order['shipping'];
 	items: OrderItem[];
 	requestId?: string;
 	phase?: 'review' | 'sending' | 'failed';
@@ -75,7 +77,7 @@ export function money(cents: number | bigint) {
 export function changeQuantity(cart: Cart, productId: number, quantity: number): Cart {
 	const items = cart.items.filter(item => item.productId !== productId);
 	if (quantity > 0) { items.push({ productId, quantity }); }
-	return { items };
+	return { items, ...(cart.shipping && { shipping: cart.shipping }) };
 }
 
 export function reviewOrder(cart: Cart): Cart {
@@ -183,6 +185,7 @@ function Orders({ records, table, manager, latest, refresh, fulfill }: {
 				<small>{dateFormat.format(new Date(order.createdAt))}</small>
 				<strong>{money(order.totalCents)}</strong>
 			</summary>
+			{order.shipping && <p>收货信息　{order.shipping.recipient}　{order.shipping.phone}　{order.shipping.address}</p>}
 			{order.items.map(line => <div key={line.productId}>
 				<span>{line.name}</span><small>{money(line.priceCents)} × {line.quantity}</small>
 				<span>{money(line.priceCents * line.quantity)}</span>
@@ -274,9 +277,15 @@ export function Shop({ table, rows, columns, favoritesOnly, children, refresh }:
 	const sending = cart.phase === 'sending';
 
 	async function submit() {
+		// Keep the address editable until an actual request may have reached the server.
+		const problem = table.shipping && shippingIssue(cart.shipping);
+		if (problem) {
+			save(table, { ...cart, error: problem });
+			return;
+		}
 		save(table, { ...cart, phase: 'sending', error: undefined });
 		try {
-			const receipt = await records.placeOrder(table, { requestId: cart.requestId!, items: cart.items });
+			const receipt = await records.placeOrder(table, { requestId: cart.requestId!, items: cart.items, shipping: cart.shipping });
 			save(table, { items: [], receipt });
 			refresh();
 		} catch (error) {
@@ -317,9 +326,18 @@ export function Shop({ table, rows, columns, favoritesOnly, children, refresh }:
 				</div>)}
 				{lines.length > 0 && <>
 					<div className="shop-total"><span>合计</span><strong>{tooLarge ? '金额超出范围' : money(total)}</strong></div>
+					{table.shipping && cart.phase && <fieldset disabled={sending || cart.phase === 'failed'}>
+						<legend>收货信息</legend>
+						{(['recipient', 'phone', 'address'] as const).map(key =>
+							<label key={key}>{{ recipient: '收件人', phone: '联系电话', address: '收货地址' }[key]}
+								<Input required value={cart.shipping?.[key] ?? ''} onChange={event => save(table, {
+									...cart, error: undefined, shipping: { recipient: '', phone: '', address: '', ...cart.shipping, [key]: event.target.value }
+								})} />
+							</label>)}
+					</fieldset>}
 					{cart.error && <p className="issue" role="alert">{cart.error}</p>}
 					{cart.phase ? <div className="shop-confirm">
-						<Button variant="outline" disabled={sending} onClick={() => save(table, { ...cart, phase: undefined, error: undefined })}>返回修改</Button>
+						<Button variant="outline" disabled={sending} onClick={() => save(table, { ...cart, phase: undefined, requestId: undefined, error: undefined })}>返回修改</Button>
 						<Button disabled={sending || (cart.phase !== 'failed' && (shortage || tooLarge))} onClick={submit}>
 							{sending ? '提交中…' : cart.phase === 'failed' ? '重试下单' : '确认下单'}
 						</Button>

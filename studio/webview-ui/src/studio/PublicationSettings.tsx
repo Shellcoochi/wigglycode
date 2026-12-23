@@ -17,11 +17,13 @@ export function PublicationSettings({ app, table, update, onAccess }: Pick<Edito
 	const roles = participants(app, pageId).filter(role => role.grants.some(grant => grant.pageId === pageId && grant.actions.includes('open')));
 	const name = (id: string) => roles.find(role => role.id === id)!.name;
 	const [author, setAuthor] = useState(table.publication?.authorRoleId ?? '');
+	const [first, setFirst] = useState(table.publication?.firstReviewerRoleId ?? '');
 	const [reviewer, setReviewer] = useState(table.publication?.reviewerRoleId ?? '');
 	const [remove, setRemove] = useState(false);
 	const policy = table.publication;
 	const start = () => {
 		setAuthor(policy?.authorRoleId ?? '');
+		setFirst(policy?.firstReviewerRoleId ?? '');
 		setReviewer(policy?.reviewerRoleId ?? '');
 		setRemove(false);
 		show(true);
@@ -30,7 +32,7 @@ export function PublicationSettings({ app, table, update, onAccess }: Pick<Edito
 		const next = structuredClone(app);
 		const target = next.tables.find(item => item.id === table.id)!;
 		if (remove) { delete target.publication; }
-		else { target.publication = { authorRoleId: author, reviewerRoleId: reviewer }; }
+		else { target.publication = { authorRoleId: author, reviewerRoleId: reviewer, ...(first && { firstReviewerRoleId: first }) }; }
 		update(validateApplication(next));
 		show(false);
 	}
@@ -42,6 +44,7 @@ export function PublicationSettings({ app, table, update, onAccess }: Pick<Edito
 		{policy ? <>
 			<div className="release-route">
 				<div><small>草稿与修订</small><strong>{name(policy.authorRoleId)}</strong></div>
+				{policy.firstReviewerRoleId && <><span>→</span><div><small>初审</small><strong>{name(policy.firstReviewerRoleId)}</strong></div></>}
 				<span>→</span><div><small>审核与退回</small><strong>{name(policy.reviewerRoleId)}</strong></div>
 				<span>→</span><div><small>读者可见</small><strong>即时或定时发布</strong></div>
 			</div>
@@ -54,6 +57,10 @@ export function PublicationSettings({ app, table, update, onAccess }: Pick<Edito
 				<label>编辑角色<select aria-label="编辑角色" value={author} onChange={event => setAuthor(event.target.value)}>
 					<option value="">选择能新增和编辑本人记录的角色</option>
 					{roles.map(role => <option key={role.id} value={role.id}>{role.name}</option>)}
+				</select></label>
+				<label>初审角色<select aria-label="初审角色" value={first} onChange={event => setFirst(event.target.value)}>
+					<option value="">无需初审，直接送审</option>
+					{roles.map(role => <option key={role.id} value={role.id} disabled={role.id === author || role.id === reviewer}>{role.name}</option>)}
 				</select></label>
 				<label>审核角色<select aria-label="审核角色" value={reviewer} onChange={event => setReviewer(event.target.value)}>
 					<option value="">选择能查看他人记录的角色</option>

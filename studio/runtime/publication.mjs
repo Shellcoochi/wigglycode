@@ -45,6 +45,10 @@ export function versions(database, table, id, session, selected) {
 	const row = detail(database, table, id, session);
 	const entries = database.prepare(`SELECT version, status, author, createdAt, reviewer, reason, publishAt, withdrawnBy
 		FROM _wiggly_editions WHERE tableId = ? AND recordId = ? ORDER BY version DESC`).all(table.id, id);
+	if (table.publication.firstReviewerRoleId) {
+		const reviews = database.prepare('SELECT version, reviewer FROM _wiggly_first_review WHERE tableId=? AND recordId=?').all(table.id, id);
+		for (const item of entries) { item.firstReviewer = reviews.find(review => review.version === item.version)?.reviewer ?? null; }
+	}
 	const version = selected ?? entries[0].version;
 	const entry = database.prepare('SELECT snapshot FROM _wiggly_editions WHERE tableId = ? AND recordId = ? AND version = ?').get(table.id, id, version);
 	if (!entry) { throw new RequestError(404, '内容版本不存在'); }
@@ -84,7 +88,7 @@ export function decidePublication(database, table, id, session, input) {
 	return transaction(database, () => {
 		const { entries, role, record } = versions(database, table, id, session);
 		const authorAction = action === 'submit' || action === 'cancel';
-		if (role !== (authorAction ? 'author' : 'reviewer')) { throw new RequestError(403, '没有这项发布权限'); }
+		if (authorAction ? role !== 'author' : role === 'author' || role === 'firstReviewer' && action === 'unpublish') { throw new RequestError(403, '没有这项发布权限'); }
 		const current = entries[0];
 		if (current.version !== version) { throw new RequestError(409, '内容已更新，请重新打开详情'); }
 		const keys = [table.id, id, version];
@@ -101,6 +105,22 @@ export function decidePublication(database, table, id, session, input) {
 				const owner = database.prepare('SELECT memberId FROM _wiggly_ownership WHERE tableId = ? AND recordId = ?').get(table.id, id);
 				if (!owner) { throw new RequestError(409, '请先确认稿件的作者归属'); }
 				if (owner.memberId === session.memberId) { throw new RequestError(403, '不能审核自己创建的内容'); }
+			}
+			// Preliminary approval belongs to this exact revision. Withdrawal invalidates it.
+			if (table.publication.firstReviewerRoleId) {
+				const first = database.prepare('SELECT memberId FROM _wiggly_first_review WHERE tableId=? AND recordId=? AND version=?').get(...keys);
+				if (action === 'cancel') {
+					database.prepare('DELETE FROM _wiggly_first_review WHERE tableId=? AND recordId=? AND version=?').run(...keys);
+				} else if (!authorAction) {
+					if (role !== (first ? 'reviewer' : 'firstReviewer') || first?.memberId === session.memberId) {
+						throw new RequestError(403, '当前审核阶段不允许此成员办理');
+					}
+					if (!first && action === 'approve') {
+						if (publishAt !== undefined) { throw new RequestError(400, '初审不能设置发布时间'); }
+						database.prepare('INSERT INTO _wiggly_first_review VALUES (?, ?, ?, ?, ?)').run(...keys, session.memberId, session.member.name);
+						return versions(database, table, id, session);
+					}
+				}
 			}
 			if (action === 'approve') {
 				const now = Date.now();

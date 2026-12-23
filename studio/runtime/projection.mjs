@@ -12,12 +12,13 @@ export function readable(grant, id) {
 export function editorialRole(table, session) {
 	if (!table.publication || !session?.member) { return; }
 	if (session.roleId === table.publication.authorRoleId) { return 'author'; }
+	if (table.publication.firstReviewerRoleId && session.roleId === table.publication.firstReviewerRoleId) { return 'firstReviewer'; }
 	if (session.roleId === table.publication.reviewerRoleId) { return 'reviewer'; }
 }
 
 /** Never disclose a source mapping unless the member can write every mapped field. */
 export function allowedSources(table, session, grant) {
-	if (!session.member || table.publication || table.workflow || table.catalog ||
+	if (grant.sync === false || !session.member || table.publication || table.workflow || table.catalog ||
 		!['open', 'create', 'update'].every(action => grant.actions.includes(action))) { return []; }
 	return (table.sources ?? []).filter(source => source.mappings.every(({ field }) =>
 		readable(grant, field) && (!grant.writeFields || grant.writeFields.includes(field))));
@@ -25,8 +26,9 @@ export function allowedSources(table, session, grant) {
 
 /** Project field metadata together with lifecycle bindings so clients cannot infer hidden columns. */
 function visibleTable(table, grant, session) {
-	const { workflow, activeFieldId, catalog, form, publication, ...result } = table;
-	if (publication && editorialRole(table, session)) { result.editorialRole = editorialRole(table, session); }
+	const { workflow, activeFieldId, catalog, form, publication, sampleNames, ...result } = table;
+	if (grant.summaryOnly) { result.summaryOnly = true; }
+	if (publication && editorialRole(table, session)) { result.editorialRole = editorialRole(table, session); if (publication.firstReviewerRoleId) { result.twoStage = true; } }
 	result.fields = table.fields.filter(field => readable(grant, field.id));
 	if (table.sources) {
 		const allowed = allowedSources(table, session, grant);
@@ -39,7 +41,7 @@ function visibleTable(table, grant, session) {
 	}
 	if (workflow && readable(grant, workflow.fieldId)) {
 		const transitions = workflow.transitions.filter(step => session.member && step.roleId === session.roleId);
-		const { nodeOnly, ...definition } = workflow;
+		const { nodeOnly, reservation, ...definition } = workflow;
 		result.workflow = { ...definition, transitions, ...(nodeOnly && { nodeOnly: nodeOnly.filter(id => readable(grant, id)) }) };
 	}
 	return result;
@@ -114,6 +116,7 @@ function visibleNodes(nodes, policy, owner, form = false) {
 		if (link && !policy.routes.has(link)) { continue; }
 		const collection = props['data-collection'];
 		const source = collection ? policy.tables.get(collection) : owner;
+		if (source?.grant.summaryOnly && !['chart', 'metric'].includes(props['data-view'])) { continue; }
 		if (collection && (!source || props['data-view'] === 'shop' && !source.model.catalog)) { continue; }
 		if (['data-group', 'data-drill', 'data-measure'].some(key => props[key] && !source.fields.has(props[key]))) { continue; }
 		if (props['data-create'] && !policy.tables.get(props['data-create'])?.grant.actions.includes('create')) { continue; }
@@ -196,4 +199,21 @@ export function projectForms(forms, session, application) {
 		}
 	}
 	return Object.fromEntries(visible);
+}
+
+/** Use the same business constraints for form submissions, imports and transition fields. */
+export function fieldIssue(field, value) {
+	if (value === null || value === undefined) { return; }
+	if (field.mobile && !/^1[3-9]\d{9}$/.test(value)) { return field.label + '须为中国大陆 11 位手机号'; }
+	if (field.minimum !== undefined && value < field.minimum) { return field.label + '不能小于 ' + field.minimum; }
+	if (field.maximum !== undefined && value > field.maximum) { return field.label + '不能大于 ' + field.maximum; }
+}
+
+/** Accept only the checkout fields used by the fulfillment view. */
+export function shippingIssue(value) {
+	if (!value || typeof value !== 'object' || Object.keys(value).length !== 3) { return '请填写完整收货信息'; }
+	for (const [key, label, limit] of [['recipient', '收件人', 60], ['phone', '联系电话', 32], ['address', '收货地址', 300]]) {
+		if (typeof value[key] !== 'string' || !value[key].trim() || value[key].length > limit) { return label + '必填且不能超过 ' + limit + ' 字'; }
+	}
+	if (!/^\+?[\d ()-]+$/.test(value.phone.trim()) || value.phone.replace(/\D/g, '').length < 7) { return '请填写有效的联系电话'; }
 }

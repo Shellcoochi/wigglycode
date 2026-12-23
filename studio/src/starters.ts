@@ -211,6 +211,7 @@ export function productTable(id: string, name: string, x: number, y: number): Ta
 /** The public catalog and staff editor share one product table. Checkout and order visibility are separate member permissions. */
 export function storefront(): Application {
 	const products = productTable('products', '商品', 48, 48);
+	products.sampleNames = ['搪瓷咖啡杯', '不锈钢保温壶', '暖光营灯'];
 	products.fields.push(
 		{ id: 'category', label: '品类', type: 'text', required: false, unique: false },
 		{ id: 'description', label: '简介', type: 'text', multiline: true, required: false, unique: false },

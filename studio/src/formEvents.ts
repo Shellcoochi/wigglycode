@@ -42,7 +42,7 @@ export function formDependencies(table: Table): Set<string> {
 export function lookupMatches(field: Field, source: Table): string[] {
 	if (field.type === 'reference') { return field.reference === source.id ? ['id'] : []; }
 	if (field.type !== 'text' && field.type !== 'number') { return []; }
-	return source.fields.filter(candidate => candidate.unique && candidate.type === field.type).map(candidate => candidate.id);
+	return source.fields.filter(candidate => candidate.unique && !candidate.organizationUnique && candidate.type === field.type).map(candidate => candidate.id);
 }
 
 /** Keep the editor and the importer on the same set of comparable field types. */

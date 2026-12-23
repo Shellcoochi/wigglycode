@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { backup, DatabaseSync } from 'node:sqlite';
 import { synchronize, syncRuns } from './sync.mjs';
 import { authenticate, authorize, authorizePayment, authorizeStore, authorizeWorkflow, issueMember, revokeMember, visibleForms, visibleSchema } from './access.mjs';
-import { actions, aggregate, count, detail, favorites, fulfillOrder, history, list, migrate, migrationPlan, orders, placeOrder, RequestError, schemaSql, setFavorite, transition, validationChain, write } from './database.mjs';
+import { actions, assignment, aggregate, count, detail, favorites, fulfillOrder, history, list, migrate, migrationPlan, orders, placeOrder, RequestError, schemaSql, setFavorite, transition, validationChain, write } from './database.mjs';
 import { decidePublication, versions } from './publication.mjs';
 
 const orderPath = /^\/api\/(?<tableId>[^/]+)\/orders\/(?<orderId>[1-9]\d*)\/(?<operation>payment|fulfill)$/;
@@ -27,7 +27,7 @@ export async function loadValidation(application) {
 	return validationChain(validate, rules, application);
 }
 
-const recordPath = /^\/api\/(?<tableId>[^/]+)(?:\/(?<query>count|export|aggregate)|\/(?<store>orders|favorites)|\/(?<recordId>[1-9]\d*)(?:\/(?<action>disable|history|actions|versions|transitions\/(?<transitionId>[a-zA-Z0-9_-]+)))?)?$/;
+const recordPath = /^\/api\/(?<tableId>[^/]+)(?:\/(?<query>count|export|aggregate)|\/(?<store>orders|favorites)|\/(?<recordId>[1-9]\d*)(?:\/(?<action>assignment|enable|disable|history|actions|versions|transitions\/(?<transitionId>[a-zA-Z0-9_-]+)))?)?$/;
 
 function send(response, status, data) {
 	response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' }).end(JSON.stringify(data));
@@ -157,6 +157,9 @@ async function route(request, response, { application, database, validate, versi
 		if (match.query === 'aggregate') {
 			return send(response, 200, aggregate(database, table, searchParams, session));
 		}
+		if (session?.grants?.some(grant => grant.pageId === 'table:' + table.id && grant.summaryOnly)) {
+			throw new RequestError(403, '仅允许查看汇总数据');
+		}
 		const fields = projection(searchParams);
 		return send(response, 200, id ? detail(database, table, id, session, fields) : list(database, table, searchParams, session, fields));
 	}
@@ -171,6 +174,10 @@ async function route(request, response, { application, database, validate, versi
 		if (method === 'POST') {
 			return send(response, 200, decidePublication(database, table, id, session, await readRecord(request)));
 		}
+	}
+	if (match.action === 'assignment' && table.workflow && (method === 'GET' || method === 'POST')) {
+		authorizeWorkflow(session, table);
+		return send(response, 200, assignment(database, table, id, session, method === 'POST' ? await readRecord(request) : undefined));
 	}
 	if (method === 'GET' && match.action === 'actions' && table.workflow) {
 		authorizeWorkflow(session, table);
@@ -197,9 +204,9 @@ async function route(request, response, { application, database, validate, versi
 		authorize(session, table, 'update');
 		return send(response, 200, write(database, application, table, 'update', id, await readRecord(request), validate, session));
 	}
-	if (method === 'POST' && match.action === 'disable' && table.activeFieldId) {
-		authorize(session, table, 'disable');
-		return send(response, 200, write(database, application, table, 'disable', id, { [table.activeFieldId]: false }, validate, session));
+	if (method === 'POST' && (match.action === 'disable' || match.action === 'enable') && table.activeFieldId) {
+		authorize(session, table, match.action);
+		return send(response, 200, write(database, application, table, match.action, id, { [table.activeFieldId]: match.action === 'enable' }, validate, session));
 	}
 	if (method === 'POST' && match.transitionId && table.workflow) {
 		const step = authorizeWorkflow(session, table, match.transitionId);

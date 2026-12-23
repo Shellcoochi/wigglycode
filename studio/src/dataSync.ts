@@ -54,6 +54,7 @@ export function validateSources(app: Application, table: Table, pageId: string) 
 		for (const field of fields) {
 			if (field.required && !targets.has(field.id)) { throw new Error(prefix + '请映射必填字段 · ' + field.label); }
 		}
+		// A configured source can remain dormant while all operators have sync turned off.
 		const operator = app.access.roles.some(role => role.grants.some(grant => grant.pageId === pageId &&
 			grant.actions.includes('open') && grant.actions.includes('create') && grant.actions.includes('update') &&
 			source.mappings.every(({ field }) => (!grant.readFields || grant.readFields.includes(field)) &&

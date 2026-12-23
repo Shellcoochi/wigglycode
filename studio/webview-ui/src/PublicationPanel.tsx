@@ -28,8 +28,9 @@ export function PublicationPanel({ data, select, decide }: {
 	const { entries, role, version } = data;
 	const current = entries.find(entry => entry.version === version)!;
 	const live = liveVersion(entries);
-	const author = role !== 'reviewer';
-	const reviewer = role !== 'author';
+	const author = role === 'author' || role === 'preview';
+	const first = current.firstReviewer === null;
+	const reviewer = role === 'preview' || role === (first ? 'firstReviewer' : 'reviewer');
 	const latest = entries[0] === current;
 	return <section className="publication-panel" aria-label="内容发布">
 		<header>
@@ -41,7 +42,7 @@ export function PublicationPanel({ data, select, decide }: {
 				</option>)}
 			</select>
 		</header>
-		<small>{current.author} 保存{current.reviewer && ' · ' + current.reviewer + ' 审核'}
+		<small>{current.firstReviewer && current.firstReviewer + ' 初审通过 · '}{current.firstReviewer === null && current.status === 'pending' && '待初审 · '}{current.author} 保存{current.reviewer && ' · ' + current.reviewer + ' 审核'}
 			{current.publishAt ? ' · 发布时间 ' + dateFormat.format(new Date(current.publishAt)) : ''}
 			{current.withdrawnBy && ' · ' + current.withdrawnBy + ' 下线'}</small>
 		{current.reason && <p>退回原因　{current.reason}</p>}
@@ -60,11 +61,11 @@ export function PublicationPanel({ data, select, decide }: {
 			{author && current.status === 'draft' && <Button size="sm" onClick={() => decide({ action: 'submit', version })}>提交审核</Button>}
 			{author && current.status === 'pending' && <Button size="sm" variant="outline" onClick={() => decide({ action: 'cancel', version })}>撤回审核</Button>}
 			{reviewer && current.status === 'pending' && <>
-				<Button size="sm" onClick={() => decide({ action: 'approve', version })}>通过并发布</Button>
-				<Button size="sm" variant="outline" onClick={() => setMode('schedule')}>定时发布</Button>
+				<Button size="sm" onClick={() => decide({ action: 'approve', version })}>{first ? '初审通过' : '通过并发布'}</Button>
+				{!first && <Button size="sm" variant="outline" onClick={() => setMode('schedule')}>定时发布</Button>}
 				<Button size="sm" variant="outline" onClick={() => setMode('reject')}>退回修改</Button>
 			</>}
-			{reviewer && entries.some(item => item.status === 'approved') &&
+			{(role === 'reviewer' || role === 'preview') && entries.some(item => item.status === 'approved') &&
 				<Button size="sm" variant="ghost" onClick={() => setMode('unpublish')}>下线内容</Button>}
 		</div>}
 	</section>;

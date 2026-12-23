@@ -23,6 +23,8 @@ const key = z.string().regex(identifier, '标识以字母开头，仅允许字�
 const label = z.string().trim().min(1, '请填写名称');
 const field = z.object({
 	id: key, label, type: z.enum(['text', 'number', 'boolean', 'datetime', 'reference']),
+	mobile: z.boolean().optional(), minimum: z.number().finite().optional(), maximum: z.number().finite().optional(),
+	organizationUnique: z.boolean().optional(),
 	required: z.boolean(), unique: z.boolean(), reference: key.optional(), multiline: z.boolean().optional()
 }).strict();
 const table = z.object({
@@ -30,6 +32,8 @@ const table = z.object({
 	sources: fileSources.optional(),
 	id: key, name: label, x: z.number().finite(), y: z.number().finite(),
 	fields: z.array(field).min(1, '每张表至少需要一个业务字段'), activeFieldId: key.optional(), workflow: workflowSchema.optional(), form: formSchema.optional(),
+	sampleNames: z.array(label).min(1).max(3).optional(),
+	shipping: z.boolean().optional(),
 	catalog: z.object({ nameField: key, priceField: key, stockField: key }).strict().optional()
 }).strict();
 const rule = z.object({
@@ -318,12 +322,19 @@ export function validateApplication(input: unknown): Application {
 		}
 		distinct(['id', 'createdAt', 'q', 'constructor', 'prototype', ...t.fields.map(f => f.id)], t.name);
 		validateWorkflow(app, t, tablePageId(t.id));
+		if ((t.shipping || t.sampleNames) && !t.catalog) { throw new Error(t.name + ' · 商品样例和收货信息仅适用于商品表'); }
 		validateCatalog(app, t);
 		validateSources(app, t, tablePageId(t.id));
 		if (t.activeFieldId && !t.fields.some(f => f.id === t.activeFieldId && f.type === 'boolean' && !f.unique)) {
 			throw new Error(`${t.name} 的启用状态应绑定非唯一布尔字段`);
 		}
 		for (const f of t.fields) {
+			if (f.mobile && f.type !== 'text') { throw new Error(f.label + ' · 手机号校验需要文本字段'); }
+			if ((f.minimum !== undefined || f.maximum !== undefined) && f.type !== 'number') { throw new Error(f.label + ' · 范围需要数字字段'); }
+			if (f.minimum !== undefined && f.maximum !== undefined && f.minimum > f.maximum) { throw new Error(f.label + ' · 最小值超过最大值'); }
+			if (f.organizationUnique && (!app.access || !f.unique || !['text', 'number'].includes(f.type))) {
+				throw new Error(f.label + ' · 组织内唯一需要启用权限并设置唯一文本或数字字段');
+			}
 			if (f.multiline !== undefined && f.type !== 'text') {
 				throw new Error(t.name + ' · 只有文本字段可以设置多行输入');
 			}
@@ -438,6 +449,9 @@ export function referencesFor(app: Application, tableId: string, fieldId: string
 			result.push(owner.name + ' · 表单事件来源');
 		}
 	}
+	if (t?.workflow?.reservation && [t.workflow.reservation.resource, t.workflow.reservation.start, t.workflow.reservation.end].includes(fieldId)) {
+		result.push('预约防冲突');
+	}
 	if (t?.workflow?.nodeOnly?.includes(fieldId)) { result.push('流程节点专属字段'); }
 	for (const step of t?.workflow?.transitions ?? []) {
 		if (step.fields?.includes(fieldId)) { result.push('流程操作 · ' + step.name); }
@@ -508,6 +522,12 @@ export function renameField(app: Application, tableId: string, from: string, to:
 	for (const source of t.sources ?? []) {
 		source.key = replace(source.key);
 		for (const pair of source.mappings) { pair.field = replace(pair.field); }
+	}
+	const reservation = t.workflow?.reservation;
+	if (reservation) {
+		reservation.resource = replace(reservation.resource);
+		reservation.start = replace(reservation.start);
+		if (reservation.end) { reservation.end = replace(reservation.end); }
 	}
 	if (t.workflow?.fieldId === from) { t.workflow.fieldId = to; }
 	if (t.workflow?.nodeOnly) { t.workflow.nodeOnly = t.workflow.nodeOnly.map(replace); }

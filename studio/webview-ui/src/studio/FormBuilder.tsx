@@ -8,7 +8,7 @@ import { appendField, defaultPage, editableField, tableGrants, validateApplicati
 import { formDependencies } from '../../../src/formEvents';
 import { Input } from '../components/ui/input';
 import { ActionButton, Dialog, Icon, nextId } from './controls';
-import { nextTablePosition, types } from './Model';
+import { FieldConstraints, patchField, nextTablePosition, types } from './Model';
 import { PageDrag } from './pageMove';
 import { fieldFor, pageFor } from './RecordFields';
 import './formBuilder.css';
@@ -116,7 +116,7 @@ export function FormBuilder({ app, table, close, commit }: {
 	}
 
 	function edit(control: Control, patch: Partial<Field>) {
-		setFields(fields.map(item => item === control ? { ...item, field: { ...item.field, ...patch } } : item));
+		setFields(fields.map(item => item === control ? { ...item, field: patchField(item.field, patch) } : item));
 	}
 
 	function add(tool: typeof tools[number], index: number) {
@@ -222,6 +222,7 @@ export function FormBuilder({ app, table, close, commit }: {
 										onClick={() => setFields(fields.filter(other => other !== item))} />
 								</div>
 							</div>
+							{created && <FieldConstraints field={field} access={!!app.access} change={patch => edit(item, patch)} />}
 							{created ? <div className="row form-storage">
 								<label>字段标识<Input required value={field.id} onChange={event => edit(item, { id: event.target.value })} /></label>
 								{field.type === 'reference' && <label>关联到<select required value={field.reference} onChange={event => edit(item, { reference: event.target.value })}>

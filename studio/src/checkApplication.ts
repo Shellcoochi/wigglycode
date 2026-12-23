@@ -28,9 +28,10 @@ function expect(condition: boolean, step: string): asserts condition {
 }
 
 function sample(field: Field, changed = false): Value {
+	if (field.mobile) { return changed ? '13800000002' : '13800000001'; }
 	switch (field.type) {
 		case 'text': return changed ? '修改样例' : '验证样例';
-		case 'number': return changed ? 1 : 0;
+		case 'number': return Math.min(field.maximum ?? Infinity, Math.max(field.minimum ?? -Infinity, changed ? 1 : 0));
 		case 'datetime': return changed ? '2026-01-02T09:00' : '2026-01-01T09:00';
 		case 'boolean': return !changed;
 		case 'reference': return null;

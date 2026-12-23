@@ -101,6 +101,32 @@ function CatalogSettings({ app, table, enabled, toggle, mapping, change }: {
 	</aside>;
 }
 
+/* Apply optional field changes without serializing cleared properties in the editor's undo history. */
+export function patchField(field: Field, change: Partial<Field>): Field {
+	const next = { ...field, ...change };
+	if (!next.unique || !next.organizationUnique) { delete next.organizationUnique; }
+	if (!next.mobile) { delete next.mobile; }
+	if (next.minimum === undefined) { delete next.minimum; }
+	if (next.maximum === undefined) { delete next.maximum; }
+	return next;
+}
+
+/** Optional constraints share the same controls in the model and the form wizard. */
+export function FieldConstraints({ field, access, change }: {
+	field: Field; access: boolean; change: (patch: Partial<Field>) => void
+}) {
+	return <>
+		{field.type === 'text' && <label><input type="checkbox" checked={!!field.mobile}
+			onChange={event => change({ mobile: event.target.checked || undefined })} />中国大陆手机号</label>}
+		{field.type === 'number' && <div className="pair">{(['minimum', 'maximum'] as const).map(key =>
+			<label key={key}>{key === 'minimum' ? '最小值' : '最大值'}<Input type="number" step="any" value={field[key] ?? ''}
+				onChange={event => change({ [key]: event.target.value === '' ? undefined : event.target.valueAsNumber })} /></label>)}</div>}
+		{access && field.unique && ['text', 'number'].includes(field.type) && <label><input type="checkbox" checked={!!field.organizationUnique}
+			onChange={event => change({ organizationUnique: event.target.checked || undefined })} />仅组织内唯一</label>}
+	</>;
+}
+
+/** Edit a table or a field in a single validated design revision. */
 export function ModelDialog({ app, action, commit, close }: {
 	app: Application;
 	action: ModelAction;
@@ -117,6 +143,8 @@ export function ModelDialog({ app, action, commit, close }: {
 		id: nextId('field', table?.fields ?? []), type: 'text', label: '', required: !creators, unique: false
 	});
 	const [active, setActive] = useState(!!original && original.id === table?.activeFieldId);
+	const [names, setNames] = useState(table?.sampleNames?.join('，') ?? '');
+	const [shipping, setShipping] = useState(!!table?.shipping);
 	const [catalog, setCatalog] = useState(!!table?.catalog);
 	const [mapping, setMapping] = useState<Catalog>(table?.catalog ?? { nameField: '', priceField: '', stockField: '' });
 	const uses = table && original ? referencesFor(app, table.id, original.id) : [];
@@ -156,13 +184,19 @@ export function ModelDialog({ app, action, commit, close }: {
 	}
 
 	const save = () => {
+		const samples = names.split(/[,，]/).map(name => name.trim()).filter(Boolean);
+		if (catalog && samples.length > 3) { throw new Error('最多填写三个样例商品名'); }
 		if (!table) {
 			const { x, y } = nextTablePosition(app.tables);
 			const added: Table = catalog ? productTable(tableId, name, x, y) : { id: tableId, name, x, y, fields: [field] };
+			if (catalog && samples.length) { added.sampleNames = samples; }
+			if (catalog && shipping) { added.shipping = true; }
 			if (!catalog && active) { added.activeFieldId = field.id; }
 			commit({ ...app, tables: [...app.tables, added], pages: [...app.pages, defaultPage(added)] }, added.id);
 		} else if (action.kind === 'rename') {
 			const changed = { ...table, name };
+			if (catalog && samples.length) { changed.sampleNames = samples; } else { delete changed.sampleNames; }
+			if (catalog && shipping) { changed.shipping = true; } else { delete changed.shipping; }
 			if (catalog) { changed.catalog = mapping; }
 			else { delete changed.catalog; }
 			commit({
@@ -181,6 +215,10 @@ export function ModelDialog({ app, action, commit, close }: {
 			<label>接口标识<Input required readOnly={!!table} value={tableId} onChange={e => setTableId(e.target.value)} /></label>
 		</div>}
 		{(!table || action.kind === 'rename') && <CatalogSettings app={app} table={table} enabled={catalog} toggle={setCatalog} mapping={mapping} change={setMapping} />}
+		{catalog && (!table || action.kind === 'rename') && <label>样例商品名（仅预览）<Input aria-label="样例商品名" value={names}
+			placeholder="最多三个，用逗号分隔" onChange={event => setNames(event.target.value)} /></label>}
+		{catalog && (!table || action.kind === 'rename') && <label><input type="checkbox" checked={shipping}
+			onChange={event => setShipping(event.target.checked)} />实物配送，结算时必填收货信息</label>}
 		{!table && !catalog && <><small>主键 ID 和创建时间由系统生成。添加第一个业务字段后即可创建页面和接口。</small><h3>首个字段</h3></>}
 		{(action.kind === 'field' || !table && !catalog) && <>
 			<div className="pair">
@@ -197,6 +235,10 @@ export function ModelDialog({ app, action, commit, close }: {
 				} else {
 					delete next.reference;
 				}
+				delete next.mobile;
+				delete next.minimum;
+				delete next.maximum;
+				delete next.organizationUnique;
 				setActive(false);
 				setField(next);
 			}}>
@@ -207,13 +249,14 @@ export function ModelDialog({ app, action, commit, close }: {
 			</select></label>}
 			<div className="row">
 				<label><input type="checkbox" checked={field.required} onChange={e => setField({ ...field, required: e.target.checked })} />必填</label>
-				<label><input type="checkbox" disabled={active} checked={field.unique} onChange={e => setField({ ...field, unique: e.target.checked })} />唯一</label>
+				<label><input type="checkbox" disabled={active} checked={field.unique} onChange={e => setField(patchField(field, { unique: e.target.checked }))} />唯一</label>
 				{field.type === 'text' && <label><input type="checkbox" checked={!!field.multiline} onChange={e => setField({ ...field, multiline: e.target.checked })} />多行文本</label>}
 				{field.type === 'boolean' && <label><input type="checkbox" checked={active} onChange={e => {
 					setActive(e.target.checked);
 					if (e.target.checked) { setField({ ...field, unique: false }); }
 				}} />作为启用状态</label>}
 			</div>
+			<FieldConstraints field={field} access={!!app.access} change={patch => setField(patchField(field, patch))} />
 			{active && <small>新记录默认启用。停用操作由系统处理，此字段不出现在编辑表单内。</small>}
 			{readers.length > 0 && <small>新字段默认对已有角色隐藏，请在「角色权限」中授权。
 				{creators && !active && '如需必填，请先保存为选填，允许能新增记录的角色填写后再改为必填。'}</small>}

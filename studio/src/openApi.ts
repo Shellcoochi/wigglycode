@@ -42,8 +42,8 @@ function fieldType(field: Field) {
 	switch (field.type) {
 		case 'reference': return { ...positiveInteger, description: `关联 ${field.reference}.id` };
 		case 'datetime': return { type: 'string', description: '日期时间，例如 2026-01-01T10:00:00Z' };
-		case 'text': return { type: 'string' };
-		case 'number':
+		case 'text': return { type: 'string', ...(field.mobile && { pattern: '^1[3-9][0-9]{9}$' }) };
+		case 'number': return { type: field.type, ...(field.minimum !== undefined && { minimum: field.minimum }), ...(field.maximum !== undefined && { maximum: field.maximum }) };
 		case 'boolean': return { type: field.type };
 	}
 }
@@ -53,7 +53,7 @@ function columnValue(field: Field, required: boolean) {
 	const value = fieldType(field);
 	return {
 		...value, title: field.label, type: required ? value.type : [value.type, 'null'],
-		...(required && field.type === 'text' && { pattern: '\\S' })
+		...(required && !field.mobile && field.type === 'text' && { pattern: '\\S' })
 	};
 }
 
@@ -131,6 +131,9 @@ function sessionGrants(guest: boolean) {
 	const grant = accessSchema.shape.roles.element.shape.grants.element.shape;
 	const fields = { type: 'array', uniqueItems: true, items: text };
 	const properties = {
+		pendingOnly: { type: 'boolean', description: '只显示本组织可领取或本人已领取的工单' },
+		summaryOnly: { type: 'boolean', description: '仅统计，不可读取明细' },
+		sync: { type: 'boolean', description: '允许有写权限的成员同步数据' },
 		pageId: text,
 		actions: {
 			type: 'array', uniqueItems: true, contains: { const: 'view' },
@@ -267,9 +270,10 @@ export function openApi(app: Application) {
 	const bodyErrors = { ...writeErrors, ...inputErrors };
 	for (const table of app.tables) {
 		Object.assign(schemas, recordSchemas(table, !!app.access));
-		const publicRead = guest?.grants.some(grant => grant.pageId === tablePageId(table.id) && grant.actions.includes('view'));
+		const publicStats = guest?.grants.some(grant => grant.pageId === tablePageId(table.id) && grant.actions.includes('view'));
 		const row = reference('Record.' + table.id);
 		const rows = response('按 ID 降序排列的可见记录', { type: 'array', items: row });
+		const publicRead = publicStats && !guest?.grants.find(grant => grant.pageId === tablePageId(table.id))?.summaryOnly;
 		const live = table.publication ? [{
 			in: 'query', name: '$live', description: '仅返回当前公开版本，未获得编辑或审核权限的请求总是使用公开版本。', schema: { const: '1' }
 		}] : [];
@@ -289,11 +293,12 @@ export function openApi(app: Application) {
 			const entry = complete({
 				version: positiveInteger, createdAt: text, author: text,
 				status: { enum: ['draft', 'pending', 'approved', 'rejected', 'withdrawn'] },
+				...(table.publication.firstReviewerRoleId && { firstReviewer: { type: ['string', 'null'] } }),
 				reviewer: { type: ['string', 'null'] }, reason: { type: ['string', 'null'] },
 				withdrawnBy: { type: ['string', 'null'] }, publishAt: { type: ['integer', 'null'] }
 			});
 			const result = response('所选版本及按版本号倒序的记录', complete({
-				role: { enum: ['author', 'reviewer'] }, entries: { type: 'array', items: entry }, version: positiveInteger, record: row
+				role: { enum: ['author', 'reviewer', 'firstReviewer'] }, entries: { type: 'array', items: entry }, version: positiveInteger, record: row
 			}));
 			const approval = complete({ action: { const: 'approve' }, version: positiveInteger });
 			approval.properties.publishAt = { ...positiveInteger, description: '定时发布的 Unix 毫秒时间戳，省略时立即发布' };
@@ -361,7 +366,7 @@ export function openApi(app: Application) {
 		};
 		paths[path + '/count'] = {
 			get: {
-				...operation('count', '统计'), ...(publicRead && optionalToken), parameters: conditions,
+				...operation('count', '统计'), ...(publicStats && optionalToken), parameters: conditions,
 				responses: {
 					200: response('符合筛选条件的可见记录数', complete({ count: { type: 'integer', minimum: 0 } })),
 					...readErrors
@@ -371,7 +376,7 @@ export function openApi(app: Application) {
 		const measures = table.fields.filter(field => field.type === 'number').map(field => field.id);
 		paths[path + '/aggregate'] = {
 			get: {
-				...operation('aggregate', '分组统计'), ...(publicRead && optionalToken),
+				...operation('aggregate', '分组统计'), ...(publicStats && optionalToken),
 				description: '按可读字段分组。count 统计行数，其他方式须提供数字字段并忽略空值。只返回可见范围内的分组键、记录数和统计值。',
 				parameters: [...conditions,
 					{ in: 'query', name: '$group', required: true, schema: { type: 'string', enum: table.fields.map(field => field.id) } },
@@ -406,6 +411,10 @@ export function openApi(app: Application) {
 			}
 		};
 		if (table.activeFieldId) {
+			paths[path + '/{id}/enable'] = {
+				parameters: [idParameter],
+				post: { ...operation('enable', '重新启用'), responses: { 200: response('启用后的记录', row), ...writeErrors, ...missing } }
+			};
 			paths[path + '/{id}/disable'] = {
 				parameters: [idParameter],
 				post: {
@@ -432,7 +441,10 @@ export function openApi(app: Application) {
 				}
 			};
 			const line = { productId: positiveInteger, quantity: positiveInteger };
-			schemas.OrderRequest = complete({
+			const shipping = complete({ recipient: text, phone: text, address: text });
+			const requestSchema = table.shipping ? 'DeliveryOrderRequest' : 'OrderRequest';
+			schemas[requestSchema] = complete({
+				...(table.shipping && { shipping }),
 				requestId: { type: 'string', format: 'uuid', description: '每次新下单生成 UUID v4，重试时沿用原值' },
 				items: { type: 'array', minItems: 1, description: '每个商品只能出现一次', items: complete(line) }
 			});
@@ -449,11 +461,12 @@ export function openApi(app: Application) {
 					reference: { type: ['string', 'null'], description: '会员仅可读取物流单号，订单管理员可核对全部流水及办理人。' }
 				}
 			};
-			schemas.Order = complete({
+			const receipt = complete({
 				...generated, member: text, totalCents: positiveInteger,
 				events: { type: 'array', items: reference('OrderEvent'), description: '按办理顺序排列，空数组表示待收款。' },
 				items: { type: 'array', minItems: 1, items: complete({ ...line, name: text, priceCents: positiveInteger }) }
 			});
+			schemas.Order = { ...receipt, properties: { ...receipt.properties, shipping } };
 			const receiptPath = path + '/orders/{id}';
 			const confirmation = response('操作已登记，原样重试返回首次登记结果', complete({
 				...posted, orderId: positiveInteger, reference: { type: ['string', 'null'] }
@@ -486,7 +499,7 @@ export function openApi(app: Application) {
 					responses: { 200: response('按订单编号倒序排列', { type: 'array', items: reference('Order') }), ...readErrors }
 				},
 				post: {
-					...operation('order', '下单 · '), requestBody: { required: true, ...json(reference('OrderRequest')) },
+					...operation('order', '下单 · '), requestBody: { required: true, ...json(reference(requestSchema)) },
 					description: '服务端按当前单价扣减库存，金额以分返回。相同会员用同一请求标识重复提交相同明细只创建一个订单。',
 					responses: {
 						200: response('已存在的订单', reference('Order')), 201: response('新订单', reference('Order')),
@@ -504,6 +517,16 @@ export function openApi(app: Application) {
 			schemas.HistoryEntry = entry;
 			const transitionId = { type: 'string', enum: table.workflow.transitions.map(step => step.id) };
 			const requestBody = transitionBody(table);
+			if (table.workflow.transitions.some(step => step.assignment)) {
+				const handler = complete({ step: text, name: { type: ['string', 'null'] }, mine: { type: 'boolean' } });
+				paths[path + '/{id}/assignment'] = {
+					parameters: [idParameter],
+					get: { ...operation('assignment', '查看领单人'), responses: { 200: response('领单信息', { anyOf: [handler, { type: 'null' }] }), ...readErrors, ...missing } },
+					post: { ...operation('assign', '领单或转交'), requestBody: { required: true, ...json(complete({
+						step: text, previous: { type: ['string', 'null'] }, name: { type: 'string', description: '留空领取，填写同组织同角色成员名称指派或转交' }
+					})) }, responses: { 200: response('当前办理人', handler), ...bodyErrors, ...missing } }
+				};
+			}
 			paths[path + '/{id}/actions'] = {
 				parameters: [idParameter],
 				get: {
@@ -534,7 +557,8 @@ export function openApi(app: Application) {
 					...operation('transition', '流转'), description: '服务端复核角色、处理人范围及状态，同一事务内更新字段、流转并写入历史。已停用的记录不能流转。',
 					...(requestBody && { requestBody }),
 					responses: {
-						200: response('流转后的记录', row), ...bodyErrors, ...missing,
+						200: response('流转后的记录，待办移出队列时只返回标识', table.workflow.transitions.some(step => step.assignment)
+							? { anyOf: [row, complete({ id: positiveInteger })] } : row), ...bodyErrors, ...missing,
 						409: failure('记录已停用、流程版本或状态已变更、唯一字段冲突或违反关联规则')
 					}
 				}

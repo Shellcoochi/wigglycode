@@ -113,7 +113,7 @@ export interface CollectionSource {
 	error?: string;
 	preview: boolean;
 	signedIn: boolean;
-	allowed: (table: Table, action: 'create' | 'update' | 'disable' | 'export') => boolean;
+	allowed: (table: Table, action: 'create' | 'update' | 'disable' | 'enable' | 'export') => boolean;
 	open: (task: RecordTask) => void;
 	refresh: () => void;
 }

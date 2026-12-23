@@ -108,7 +108,7 @@ export function RecordFilters({ style, ...identity }: PartProps) {
 				return <FieldInput key={id + '/' + initial} app={app} table={table} field={fieldFor(table, id)} filter choices={data} initial={initial} />;
 			})}
 			{!embedded && !!table.sources?.length && <ActionButton icon="refresh" onClick={() => showSync(true)}>数据同步</ActionButton>}
-			{!embedded && !preview && allowed(table, 'export') && <ExportRecords key={query} table={table} records={records} query={query} />}
+			{(!preview || records.actor) && allowed(table, 'export') && <ExportRecords key={query} table={table} records={records} query={query} />}
 		</form>
 		{syncing && <SyncDialog table={table} records={records} refresh={refresh} close={() => showSync(false)} demo={preview} />}
 	</>;
@@ -178,6 +178,8 @@ export function RecordTable({ style, ...identity }: PartProps) {
 							</button>}
 							{steps.length > 1 && (!signedIn || !steps.some(requiresOwnership)) && <button onClick={detail}>处理</button>}
 							{editable && update && !editorial(table) && <button onClick={() => open({ table, action: 'update', id: row.id })}>编辑</button>}
+							{editable && allowed(table, 'enable') && table.activeFieldId && row[table.activeFieldId] === false &&
+								<button onClick={() => open({ table, action: 'enable', id: row.id })}>重新启用</button>}
 							{editable && disable && table.activeFieldId && row[table.activeFieldId] &&
 								<button className="danger" onClick={() => open({ table, action: 'disable', id: row.id })}>停用</button>}
 						</div>

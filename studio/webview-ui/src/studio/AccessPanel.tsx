@@ -15,7 +15,7 @@ import './access.css';
 
 const tabs = { roles: '角色权限', organizations: '组织管理', members: '成员令牌' } as const;
 export const actionLabels = {
-	view: '查看数据', open: '打开管理页', export: '导出', create: '新增', update: '编辑', disable: '停用', order: '下单', manageOrders: '查看全部订单', fulfill: '收款与履约'
+	view: '查看数据', open: '打开管理页', export: '导出', create: '新增', update: '编辑', disable: '停用', enable: '重新启用', order: '下单', manageOrders: '查看全部订单', fulfill: '收款与履约'
 } as const;
 export const scopeLabels = { all: '全部记录', own: '本人创建', organization: '本组织', subtree: '本组织及下级' } as const;
 const actions = Object.keys(actionLabels) as AccessAction[];
@@ -81,7 +81,7 @@ function TableGrant({ app, role, table, save }: GrantEditor & { table: Table }) 
 	const write = writableFields(table, grant, editableField).filter(id => !derived.has(id));
 	const writing = grant.actions.includes('create') || grant.actions.includes('update');
 	const scope = grant.scope ?? 'all';
-	const operations = actions.filter(action => action !== 'view' && (action !== 'disable' || table.activeFieldId) &&
+	const operations = actions.filter(action => action !== 'view' && (!['enable', 'disable'].includes(action) || table.activeFieldId) &&
 		(!orderAction(action) || table.catalog));
 	const reasons = new Map(operations.map(action => [action, actionIssue(table, grant, action, editableField)]));
 	const workflow = requiredWorkflowFields(table, grant, role.id);
@@ -105,13 +105,27 @@ function TableGrant({ app, role, table, save }: GrantEditor & { table: Table }) 
 				</select>
 			</label>}
 		</div>
+		{!guest && table.workflow?.transitions.some(step => step.assignment && step.roleId === role.id) && <label>
+			<input type="checkbox" aria-label={table.name + ' · 仅看待办'} checked={!!grant.pendingOnly}
+				onChange={event => change({ pendingOnly: event.target.checked })} />仅看待办（本组织待领取或本人已领取）</label>}
+		{!table.workflow && !table.publication && !table.catalog && <label>
+			<input type="checkbox" aria-label={table.name + ' · 仅汇总'} checked={!!grant.summaryOnly}
+				disabled={grant.actions.length > 1}
+				onChange={event => save(role.grants.map(item => {
+					if (item !== grant) { return item; }
+					const next = { ...grant, summaryOnly: event.target.checked };
+					if (next.summaryOnly) { delete next.writeFields; }
+					return next;
+				}))} />仅汇总（先取消管理页及其他操作，禁止读取明细）</label>}
+		{table.sources && !guest && <label><input type="checkbox" aria-label={table.name + ' · 数据同步'}
+			checked={grant.sync !== false} onChange={event => change({ sync: event.target.checked })} />允许数据同步（仍需管理页、新增、编辑与映射字段权限）</label>}
 		{guest ? <small>访客可查看全部记录中的已授权字段，不能进入管理页、写入或导出。</small> : <>
 			<small>{scopeHelp}取消查看数据会移除本表的所有授权。</small>
 			{grant.actions.includes('update') && !hasEditor && <small>表单中没有可写字段，页面不显示编辑按钮。请调整表单或字段权限。</small>}
 			<div className="grant-options">
 				{operations.map(action => <label key={action}>
 					<input type="checkbox" aria-label={table.name + ' · ' + actionLabels[action]} checked={grant.actions.includes(action)}
-						disabled={!!reasons.get(action)} onChange={event => {
+						disabled={grant.summaryOnly || !!reasons.get(action)} onChange={event => {
 							const next = checked(grant.actions, action, event.target.checked);
 							change({ actions: action === 'manageOrders' && !event.target.checked ? next.filter(item => item !== 'fulfill') : next });
 						}} />
@@ -133,7 +147,7 @@ function TableGrant({ app, role, table, save }: GrantEditor & { table: Table }) 
 						const mutable = editableField(table, id) && !derived.has(id);
 						const required = mutable && field.required && grant.actions.includes('create');
 						const flow = workflow.get(id);
-						const disable = id === table.activeFieldId && grant.actions.includes('disable');
+						const disable = id === table.activeFieldId && (grant.actions.includes('disable') || grant.actions.includes('enable'));
 						const order = table.catalog && grant.actions.some(orderAction) &&
 							(id === table.activeFieldId || Object.values(table.catalog).includes(id));
 						const note = missing ? '先授权查看' + tableFor(app, field.reference!).name

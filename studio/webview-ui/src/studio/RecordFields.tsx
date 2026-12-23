@@ -22,8 +22,8 @@ export function sample(table: Table, id = 1): Row {
 	const row: Row = { id, createdAt: new Date(Date.UTC(2026, 0, id, 10)).toISOString() };
 	for (const field of table.fields) {
 		row[field.id] = {
-			text: field.label + '示例' + (id === 1 ? '' : ' ' + id),
-			datetime: row.createdAt, number: 123 * id, boolean: !field.unique || id === 1, reference: 1
+			text: field.mobile ? '1380000000' + id : field.label + '示例' + (id === 1 ? '' : ' ' + id),
+			datetime: row.createdAt, number: Math.min(field.maximum ?? Infinity, Math.max(field.minimum ?? -Infinity, 123 * id)), boolean: !field.unique || id === 1, reference: 1
 		}[field.type];
 	}
 	if (table.workflow) {
@@ -45,18 +45,11 @@ export function sampleRows(table: Table, repeat: boolean): Row[] {
 		return Array.from({ length: count }, (_, index) => sample(table, index + 1));
 	}
 	const { nameField, priceField, stockField } = table.catalog;
-	const products = [
-		{ name: '搪瓷咖啡杯', price: 39, stock: 12, category: '餐具', description: '轻巧的卷边杯口，配一枚好握的宽把手。' },
-		{ name: '不锈钢保温壶', price: 119, stock: 6, category: '水具', description: '双层真空壶身，壶盖也是一只随行杯。' },
-		{ name: '暖光营灯', price: 89, stock: 8, category: '照明', description: '提手可挂可拎，旋钮调节灯光明暗。' }
-	];
-	return products.slice(0, count).map(({ name, price, stock, category, description }, index) => {
+	// Catalog examples belong to the design, never to the orders or stock tables.
+	return Array.from({ length: count }, (_, index) => {
 		const row = sample(table, index + 1);
-		for (const field of table.fields) {
-			if (field.type === 'text' && field.id === 'category') { row[field.id] = category; }
-			if (field.type === 'text' && field.id === 'description') { row[field.id] = description; }
-		}
-		return { ...row, [nameField]: name, [priceField]: price, [stockField]: stock };
+		const name = table.sampleNames?.[index] ?? table.name + '示例 ' + (index + 1);
+		return { ...row, [nameField]: name, [priceField]: [39, 119, 89][index], [stockField]: [12, 6, 8][index] };
 	});
 }
 

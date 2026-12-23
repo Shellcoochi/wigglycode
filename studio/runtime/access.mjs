@@ -58,7 +58,7 @@ function descendants(organizations, root) {
 }
 
 function viewPages(grants) {
-	return new Set(grants.filter(grant => grant.actions.includes('view')).map(grant => grant.pageId));
+	return new Set(grants.filter(grant => grant.actions.includes('view') && !grant.summaryOnly).map(grant => grant.pageId));
 }
 
 /** A published artifact can be edited outside the designer. Never reveal foreign keys to hidden pages. */
@@ -67,6 +67,9 @@ function checkedGrants(application, role) {
 	for (const table of application.tables) {
 		const grant = role.grants.find(item => item.pageId === 'table:' + table.id);
 		if (!grant) { continue; }
+		if (grant.summaryOnly && (grant.actions.length !== 1 || table.workflow || table.catalog || table.publication)) {
+			throw new RequestError(403, '仅汇总权限不允许明细操作');
+		}
 		if (table.fields.some(field => field.reference && readable(grant, field.id) && !visible.has('table:' + field.reference))) {
 			throw new RequestError(403, '当前角色缺少关联页面的查看权限');
 		}
@@ -102,6 +105,9 @@ export function authenticate(database, application, authorization) {
 		required: true, member: { name: member.name, organization: organization.name, role: role.name },
 		memberId: member.id, organizationId: organization.id, roleId: role.id,
 		editions: liveEditions(application, role.id),
+		// Keep node definitions server-side for scoped queries through related tables.
+		queues: new Map(application.tables.filter(table => table.workflow && role.grants.some(grant =>
+			grant.pageId === 'table:' + table.id && grant.pendingOnly)).map(table => [table.id, table])),
 		allowedOrganizations: descendants(application.access.organizations, organization.id),
 		grants: checkedGrants(application, role)
 	};
@@ -112,7 +118,7 @@ function liveEditions(application, roleId) {
 	const result = new Map();
 	for (const table of application.tables) {
 		const policy = table.publication;
-		if (policy && roleId !== policy.authorRoleId && roleId !== policy.reviewerRoleId) { result.set(table.id, table); }
+		if (policy && roleId !== policy.authorRoleId && roleId !== policy.reviewerRoleId && (!policy.firstReviewerRoleId || roleId !== policy.firstReviewerRoleId)) { result.set(table.id, table); }
 	}
 	return result;
 }

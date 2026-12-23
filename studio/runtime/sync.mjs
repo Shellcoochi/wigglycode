@@ -43,7 +43,10 @@ function upsert(database, app, table, session, source, item, seen, validate) {
 	if (seen.has(value)) { throw new RequestError(400, '文件内的匹配键重复'); }
 	seen.add(value);
 	const filters = new URLSearchParams([[source.key, String(value)]]);
-	const [row] = list(database, table, filters, session, Object.keys(data));
+	const [row] = list(database, table, filters, key.organizationUnique ? {
+		...session, grants: session.grants.map(grant => grant.pageId === 'table:' + table.id && grant.scope !== 'own'
+			? { ...grant, scope: 'organization' } : grant)
+	} : session, Object.keys(data));
 	if (row && Object.keys(data).every(field => row[field] === data[field])) { return 'unchanged'; }
 	write(database, app, table, row ? 'update' : 'create', row?.id, data, validate, session);
 	return row ? 'updated' : 'inserted';

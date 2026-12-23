@@ -20,3 +20,9 @@ export function projectSchema(application: Application, session: ProjectionSessi
 
 /** Retain only the writable form controls available to the selected role. */
 export function projectForms(forms: Forms, session: ProjectionSession, application: Application): Forms;
+
+/** Return the first configured field constraint violated by a submitted value. */
+export function fieldIssue(field: Application['tables'][number]['fields'][number], value: unknown): string | undefined;
+
+export interface Shipping { recipient: string; phone: string; address: string }
+export function shippingIssue(value: Shipping | undefined): string | undefined;

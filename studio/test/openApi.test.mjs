@@ -51,7 +51,7 @@ test('启用访问权限时仅已授权的公开读接口允许匿名请求，�
 	assert.equal(publicGrant.writeFields.maxItems, 0);
 	const grant = member.properties.grants.items;
 	assert.deepEqual(grant.required, ['pageId', 'actions']);
-	assert.deepEqual(grant.properties.actions.items.enum, ['view', 'open', 'export', 'create', 'update', 'disable', 'order', 'manageOrders', 'fulfill']);
+	assert.deepEqual(grant.properties.actions.items.enum, ['view', 'open', 'export', 'create', 'update', 'disable', 'enable', 'order', 'manageOrders', 'fulfill']);
 	assert.deepEqual(grant.properties.scope.enum, ['all', 'own', 'organization', 'subtree']);
 	for (const key of ['readFields', 'writeFields']) {
 		assert.equal(grant.properties[key].uniqueItems, true);

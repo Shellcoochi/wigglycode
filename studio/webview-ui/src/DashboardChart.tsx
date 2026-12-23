@@ -70,7 +70,7 @@ function DrillRows({ chart, filters }: { chart: ChartProps; filters: string }) {
 
 /** Grouped totals and details are different requests. Only the selected branch can fetch records. */
 function Groups({ chart, group, filters, choose }: {
-	chart: ChartProps; group: Field; filters: string; choose: (key: Value) => void;
+	chart: ChartProps; group: Field; filters: string; choose?: (key: Value) => void;
 }) {
 	const { table, op, field, sample, records, revision, bars } = chart;
 	const [retry, setRetry] = useState(0);
@@ -95,7 +95,7 @@ function Groups({ chart, group, filters, choose }: {
 		{data.map(item => {
 			const value = item.value ?? 0;
 			const width = size ? Math.abs(value) / size * unit : 0;
-			return <button key={JSON.stringify(item.key)} type="button" className="chart-entry" onClick={() => choose(item.key)}>
+			return <button key={JSON.stringify(item.key)} type="button" className="chart-entry" disabled={!choose} onClick={() => choose?.(item.key)}>
 				<span>{name(group, item.key)}</span>
 				{bars && <span aria-hidden="true" className="chart-track" data-signed={signed}>
 					<span style={{ width: width + '%', left: ((signed ? 50 : 0) - (value < 0 ? width : 0)) + '%' }} />
@@ -119,6 +119,7 @@ export function DashboardChart(chart: ChartProps) {
 		if (value === null) { filters.append('$null', id); }
 		else { filters.set(id, String(value)); }
 	});
+	const terminal = 'summaryOnly' in table && table.summaryOnly && !dimensions[path.length + 1];
 	const action = dimensions[path.length + 1] ? '按' + dimensions[path.length + 1].label + '下钻' : '查看明细';
 	return <section className="site-chart" aria-label={table.name + '汇总'}>
 		<div className="chart-controls">
@@ -131,8 +132,8 @@ export function DashboardChart(chart: ChartProps) {
 			<button type="button" onClick={() => setPath([])}>清除筛选</button>
 		</div>}
 		{dimension ? <>
-			<Groups chart={chart} group={dimension} filters={String(filters)} choose={key => setPath([...path, key])} />
-			<small>选择分组{action}</small>
+			<Groups chart={chart} group={dimension} filters={String(filters)} choose={terminal ? undefined : key => setPath([...path, key])} />
+			{terminal ? <small>仅汇总</small> : <small>选择分组{action}</small>}
 		</> : <DrillRows chart={chart} filters={String(filters)} />}
 	</section>;
 }

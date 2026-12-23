@@ -24,6 +24,10 @@ function example(app: Application, table: Table, operation: string, row: Row): s
 	const previous = operation === 'create' ? undefined : row;
 	const record = previous ? { ...row } : Object.fromEntries(table.fields.map(field => [field.id, row[field.id]]));
 	if (table.activeFieldId && operation === 'disable') { record[table.activeFieldId] = false; }
+	if (table.activeFieldId && operation === 'enable') {
+		record[table.activeFieldId] = true;
+		previous![table.activeFieldId] = false;
+	}
 	return JSON.stringify({ tableId: table.id, operation, record, previous }, null, 2);
 }
 
@@ -56,7 +60,7 @@ export function Validation({ app, send, sample }: Pick<Editor, 'app' | 'send'> &
 						<TablePicker app={app} table={table} select={id => { select(id); setOperation('create'); }} />
 						<select aria-label="写入操作" value={operation} onChange={e => setOperation(e.target.value)}>
 							<option value="create">新增</option><option value="update">编辑</option>
-							{table.activeFieldId && <option value="disable">停用</option>}
+							{table.activeFieldId && <><option value="disable">停用</option><option value="enable">重新启用</option></>}
 							{table.workflow?.transitions.map(step =>
 								<option key={step.id} value={'transition:' + step.id}>流程 · {step.name}</option>)}
 						</select>

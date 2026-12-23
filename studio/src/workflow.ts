@@ -13,10 +13,11 @@ const name = z.string().trim().min(1, '请填写流程状态和操作名称').re
 const fieldIds = z.array(identifier).refine(ids => new Set(ids).size === ids.length, '流程配置中同一字段不能重复选择');
 const transition = z.object({
 	id: identifier, name, from: name, to: name, roleId: identifier,
-	handler: z.enum(['role', 'owner', 'organization']).optional(),
+	handler: z.enum(['role', 'owner', 'organization']).optional(), assignment: z.boolean().optional(),
 	fields: fieldIds.optional(), required: fieldIds.optional()
 }).strict();
 export const workflowSchema = z.object({
+	reservation: z.object({ resource: identifier, start: identifier, end: identifier.optional(), state: name }).strict().optional(),
 	fieldId: identifier, initial: name, nodeOnly: fieldIds.optional(),
 	transitions: z.array(transition).min(1, '请至少添加一个流转操作')
 }).strict();
@@ -41,6 +42,14 @@ export function transitionFields(table: Table, fieldId: string, grant: Grant) {
 export function validateWorkflow(app: Application, table: Table, pageId: string) {
 	const flow = table.workflow;
 	if (!flow) { return; }
+	if (flow.reservation) {
+		const { resource, start, end, state } = flow.reservation;
+		const valid = (id: string, types: string[]) => table.fields.some(item => item.id === id && item.required && types.includes(item.type));
+		if (!valid(resource, ['text', 'reference']) || !valid(start, ['datetime']) ||
+			end && (!valid(end, ['datetime']) || end === start) || flow.initial === state || !flow.transitions.some(step => step.to === state)) {
+			throw new Error('预约防冲突需要必填资源、有效时间字段和非初始的占用状态');
+		}
+	}
 	const field = table.fields.find(item => item.id === flow.fieldId);
 	if (!field || field.type !== 'text' || field.required || field.unique) {
 		throw new Error(table.name + ' · 流程状态需要一个非必填、非唯一的文本字段');
@@ -68,6 +77,10 @@ export function validateWorkflow(app: Application, table: Table, pageId: string)
 			throw new Error(table.name + ' · 请为「' + name + '」分配可查看该表的成员角色');
 		}
 		const grant = role.grants.find(item => item.pageId === pageId)!;
+		if (transition.assignment && (transition.handler !== 'organization' || grant.scope === 'own' ||
+			flow.transitions.some(other => other !== transition && other.from === from))) {
+			throw new Error(name + ' · 领单需要仅记录所属组织、可查看同事记录及该状态唯一的出口');
+		}
 		const permitted = new Set(transitionFields(table, flow.fieldId, grant).map(item => item.id));
 		for (const id of transition.fields ?? []) {
 			if (!permitted.has(id)) {

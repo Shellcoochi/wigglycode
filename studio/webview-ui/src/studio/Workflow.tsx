@@ -89,11 +89,13 @@ function StepSettings({ table, fieldId, step, grant, patch, focused }: {
 	return <details className="workflow-settings" open={focused}>
 		<summary>处理人范围与填写项 <small>{handlers[handler]} · 填写 {fields.length} 项 · 必填 {mandatory.length} 项</small></summary>
 		<div className="row">
-			<label>处理人范围<select aria-label="处理人范围" value={handler} onChange={event => patch({ handler: event.target.value as Transition['handler'] })}>
+			<label>处理人范围<select aria-label="处理人范围" value={handler} onChange={event => patch({ handler: event.target.value as Transition['handler'], assignment: undefined })}>
 				{Object.entries(handlers).map(([value, name]) => <option key={value} value={value}>{name}</option>)}
 			</select></label>
 			<small>处理人须同时满足执行角色和记录范围。</small>
 		</div>
+		{handler === 'organization' && <label><input type="checkbox" checked={!!step.assignment}
+			onChange={event => patch({ assignment: event.target.checked || undefined })} />办理前领单，可指派或转交给同组织同角色成员</label>}
 		{!grant ? <small>选择执行角色后，可配置此操作要填写的字段。</small> : <>
 			<div className="workflow-fields">
 				{columns.map(({ id, label, required: fixed }) => {
@@ -137,6 +139,7 @@ function WorkflowDialog({ app, table, update, edit, close }: Props & { edit: Edi
 	const [fieldId, setFieldId] = useState(flow?.fieldId ?? freshId);
 	const [label, setLabel] = useState('流程状态');
 	const [initial, setInitial] = useState(flow?.initial ?? '草稿');
+	const [reservation, setReservation] = useState(flow?.reservation);
 	const [nodeOnly, setNodeOnly] = useState(flow?.nodeOnly ?? []);
 	const [steps, setSteps] = useState(() => {
 		const prior = flow?.transitions ?? [];
@@ -165,7 +168,9 @@ function WorkflowDialog({ app, table, update, edit, close }: Props & { edit: Edi
 	const optional = table.fields.filter(field => !field.required && field.id !== fieldId && field.id !== table.activeFieldId);
 	const used = new Set(steps.flatMap(step => step.fields ?? []));
 	function patch(index: number, change: Partial<Transition>) {
-		setSteps(steps.map((step, i) => i === index ? { ...step, ...change } : step));
+		const next = { ...steps[index], ...change };
+		if (!next.assignment) { delete next.assignment; }
+		setSteps(steps.map((step, i) => i === index ? next : step));
 	}
 	function save() {
 		if (!initial.trim()) { throw new Error('请填写初始状态'); }
@@ -175,7 +180,7 @@ function WorkflowDialog({ app, table, update, edit, close }: Props & { edit: Edi
 				throw new Error('请补全第 ' + (index + 1) + ' 条流转的状态、操作和角色');
 			}
 		}
-		update(withWorkflow(app, table, { fieldId, initial, transitions: steps, ...(nodeOnly.length && { nodeOnly }) }, label));
+		update(withWorkflow(app, table, { fieldId, initial, transitions: steps, ...(reservation && { reservation }), ...(nodeOnly.length && { nodeOnly }) }, label));
 		close();
 	}
 	return <Dialog title={flow ? '编辑流程' : '创建流程'} confirm={flow ? '保存流程' : '创建流程'} close={close} onConfirm={save}>
@@ -197,6 +202,27 @@ function WorkflowDialog({ app, table, update, edit, close }: Props & { edit: Edi
 			: '状态由流程维护，显示在列表和筛选项中。复用已有字段会保留其值，并从编辑表单中移除此字段。'}</small>
 		{fieldId === freshId && <small>新状态字段仅授权流转处理人和可编辑、停用此表记录的角色查看。</small>}
 		{roles.some(role => role.missing) && <small>灰色角色缺少字段读取权限，请先到「权限」中勾选相应字段。</small>}
+		<label><input type="checkbox" checked={!!reservation} onChange={event => setReservation(event.target.checked
+			? { resource: '', start: '', state: '' } : undefined)} />预约防冲突</label>
+		{reservation && <section className="stack">
+			<small>同一资源仅在占用状态下排他。结束时间可留空，此时按开始时刻判重。请选择必填字段。</small>
+			{(['resource', 'start', 'end'] as const).map(key => <label key={key}>
+				{{ resource: '预约资源', start: '开始时间', end: '结束时间' }[key]}
+				<select required={key !== 'end'} value={reservation[key] ?? ''} onChange={event => {
+					const next = { ...reservation, [key]: event.target.value };
+					if (!next.end) { delete next.end; }
+					setReservation(next);
+				}}>
+					<option value="">请选择</option>
+					{table.fields.filter(item => item.required && (key === 'resource' ? ['text', 'reference'].includes(item.type) : item.type === 'datetime'))
+						.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
+				</select>
+			</label>)}
+			<label>占用状态<select required value={reservation.state} onChange={event => setReservation({ ...reservation, state: event.target.value })}>
+				<option value="">请选择</option>
+				{[...states].filter(state => state !== initial).map(state => <option key={state}>{state}</option>)}
+			</select></label>
+		</section>}
 		{optional.length > 0 && <details className="workflow-settings">
 			<summary>仅流程可填 <small>已选 {nodeOnly.length} 项</small></summary>
 			<small>勾选后，保存流程时从普通新增和编辑表单移除控件，保留数据列。请在下方指定允许填写的操作。</small>

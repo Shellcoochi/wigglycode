@@ -50,7 +50,8 @@ const clientSources: Plugin = {
 					return;
 				}
 				if (sources.has(relative)) { return; }
-				if (!/^(webview-ui\/)?src\//.test(relative)) { throw new Error('非前端源文件 · ' + relative); }
+				// Only the browser-safe policy module may cross the runtime source boundary.
+				if (relative !== 'runtime/projection.mjs' && !/^(webview-ui\/)?src\//.test(relative)) { throw new Error('非前端源文件 · ' + relative); }
 				sources.set(relative, file);
 				for (const dep of inputs[file].imports) {
 					if (!dep.external) { include(dep.path); }

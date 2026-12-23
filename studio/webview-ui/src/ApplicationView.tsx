@@ -35,7 +35,7 @@ interface Navigation {
 type Viewer = Account | { grants: Account['grants']; member: true };
 
 interface Preview extends Navigation {
-	identity?: { source: Application; id: string; account: Viewer };
+	identity?: { source: Application; id: string; actor?: import('./applicationRecords').PreviewActor; account: Viewer };
 	viewport?: number;
 	mode: 'design' | 'preview' | 'empty';
 	form?: boolean;
@@ -116,23 +116,25 @@ function RecordDialog({ app, forms, records, task, open, close, refresh, revisio
 	const [transitionId, choose] = useState(action === 'detail' ? task.transitionId : undefined);
 	const [version, selectVersion] = useState<number>();
 	const title = action === 'detail' ? table.name + '详情' :
-		({ create: '新增', update: '编辑', disable: '停用' })[action] + table.name;
+		({ create: '新增', update: '编辑', disable: '停用', enable: '重新启用' })[action] + table.name;
 	const { data, error } = useQuery(useCallback(async signal => {
-		const links = task.action === 'detail' ? app.tables.filter(child => can(account, child, 'view')).flatMap(child => child.fields
+		const links = task.action === 'detail' ? app.tables.filter(child => !('summaryOnly' in child && child.summaryOnly) && can(account, child, 'view')).flatMap(child => child.fields
 			.filter(field => field.reference === table.id)
 			.map(async field => ({ child, field, rows: await records.list(child, field.id + '=' + task.id, signal, captionFields(app, child)) }))) : [];
 		const editions = (task.action === 'detail' || task.action === 'update') && editorial(table) && !records.reading
 			? records.versions(table, task.id, signal, version) : undefined;
-		const [record, choices, related, history, actions, publication] = await Promise.all([
+		const [record, choices, related, history, actions, publication, assignment] = await Promise.all([
 			task.action === 'create' || editions ? undefined : records.detail(table, task.id, signal),
 			choicesFor(records, app, signal, referencedTables(table)), Promise.all(links),
 			task.action === 'detail' && table.workflow && (!account || 'member' in account)
 				? records.history(table, task.id, signal) : undefined,
 			task.action === 'detail' && account && 'member' in account && table.workflow?.transitions.some(requiresOwnership)
 				? records.actions(table, task.id, signal) : undefined,
-			editions
+			editions,
+			task.action === 'detail' && account && 'member' in account && table.workflow?.transitions.some(step => step.assignment)
+				? records.assignment(table, task.id, signal) : undefined
 		]);
-		return { row: publication?.record ?? record, choices, related, history, actions, publication };
+		return { row: publication?.record ?? record, choices, related, history, actions, publication, assignment };
 	}, [app, task, table, records, account, revision, version]));
 	/** Keep the editor on this article, including after a rejection or a stale review. */
 	async function decide(input: Decision) {
@@ -152,6 +154,7 @@ function RecordDialog({ app, forms, records, task, open, close, refresh, revisio
 	}, []);
 
 	const row = data?.row;
+	const pendingOnly = account?.grants.find(grant => grant.pageId === tablePageId(table.id))?.pendingOnly;
 	// Resolve the action from the freshly loaded detail. Its state can differ from the list.
 	const steps = row && data.history ? availableTransitions(table, row, data.actions) : [];
 	const selected = steps.find(step => step.id === transitionId);
@@ -163,11 +166,12 @@ function RecordDialog({ app, forms, records, task, open, close, refresh, revisio
 				await records.transition(table, task.id, selected!.id, selected!.fields?.length ? record : undefined);
 				choose(undefined);
 				refresh();
+				if (pendingOnly) { close(); }
 				toast.success('已' + selected!.name);
 			} else {
 				const saved = await records.write(task, data?.publication ? { ...record, $version: data.publication.version } : record);
 				close(saved);
-				toast.success(action === 'disable' ? '已停用' + table.name : table.form?.success?.message || '已保存' + table.name);
+				toast.success(action === 'enable' ? '已重新启用' + table.name : action === 'disable' ? '已停用' + table.name : table.form?.success?.message || '已保存' + table.name);
 			}
 		} catch (error) {
 			setIssue(error.message);
@@ -191,6 +195,24 @@ function RecordDialog({ app, forms, records, task, open, close, refresh, revisio
 				</div>
 				{data.publication && <PublicationPanel data={data.publication} decide={decide}
 					select={value => { setIssue(undefined); selectVersion(value); }} />}
+				{data.assignment && <form className="stack" onSubmit={async event => {
+					event.preventDefault();
+					const name = String(new FormData(event.currentTarget).get('handler'));
+					setBusy(true);
+					try {
+						const assigned = await records.assign(table, row.id, data.assignment!, name);
+						if (pendingOnly && !assigned.mine) { close(); }
+						setIssue(undefined);
+						refresh();
+					} catch (error) { setIssue(error.message); }
+					finally { setBusy(false); }
+				}}>
+					<strong>办理人　{data.assignment.name ?? '待领取'}</strong>
+					{(!data.assignment.name || data.assignment.mine) && <>
+						<label>同组织同角色成员<input name="handler" required={data.assignment.mine} placeholder={data.assignment.mine ? '填写转交成员名称' : '留空由本人领取'} /></label>
+						<Button type="submit">{data.assignment.mine ? '转交' : '领取或指派'}</Button>
+					</>}
+				</form>}
 				{steps.length > 0 && <div className="flow-actions">
 					{selected ? <RecordForm key={selected.id} app={app} table={table} forms={forms} records={records}
 						choices={data.choices} editing initial={row} busy={busy} submit={save}
@@ -217,10 +239,10 @@ function RecordDialog({ app, forms, records, task, open, close, refresh, revisio
 					</button>)}
 				</section>)}
 			</fieldset>}
-			{row && action === 'disable' && <>
-				<p>确认停用「{caption(app, table, row)}」吗？已有记录将保留。</p>
+			{row && (action === 'disable' || action === 'enable') && <>
+				<p>确认{action === 'enable' ? '重新启用' : '停用'}「{caption(app, table, row)}」吗？已有记录将保留。</p>
 				<footer><Button variant="outline" onClick={() => close()} disabled={busy}>取消</Button>
-					<Button variant="destructive" onClick={() => save()} disabled={busy}>确认停用</Button></footer>
+					<Button variant="destructive" onClick={() => save()} disabled={busy}>确认{action === 'enable' ? '重新启用' : '停用'}</Button></footer>
 			</>}
 			<Issue page={page} error={action === 'detail' ? error : issue ?? error} />
 		</div>
@@ -328,11 +350,13 @@ export function ApplicationView({ app, forms, preview, navigation, records: supp
 	const { pageId, selectPage: navigate } = preview ?? navigation;
 	const mode = preview?.mode;
 	const designPage = mode === 'design' ? pageId : undefined;
-	const { records, samples } = useMemo(() => {
+	const { records: store, samples } = useMemo(() => {
 		if (supplied) { return { records: supplied }; }
 		const records = previewRecords(source, mode === 'empty', designPage);
 		return { records, samples: mode === 'design' ? records.initialRows : undefined };
 	}, [source, mode, designPage, supplied]);
+	const actor = preview?.identity?.actor;
+	const records = useMemo(() => actor ? { ...store, actor } : store, [store, actor]);
 	const site = app.site;
 	const reader = useMemo(() => app.tables.some(editorial) ? { ...records, reading: true } : records, [app, records]);
 	// Record bindings also serve embedded cards. Only an explicit route grant opens management.

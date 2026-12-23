@@ -8,7 +8,7 @@ export type Value = string | number | boolean | null;
 type Row = Readonly<Record<string, Value>>;
 export type Change = Readonly<{ tableId: string; record: Row } & (
 	| { operation: 'create'; previous: undefined }
-	| { operation: 'update' | 'disable'; previous: Row }
+	| { operation: 'update' | 'disable' | 'enable'; previous: Row }
 	| {
 		operation: 'transition'; previous: Row;
 		transition: Readonly<{ id: string; name: string; from: string; to: string; roleId: string }>;

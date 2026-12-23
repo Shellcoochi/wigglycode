@@ -13,6 +13,7 @@ export interface Edition {
 	createdAt: string;
 	author: string;
 	status: 'draft' | 'pending' | 'approved' | 'rejected' | 'withdrawn';
+	firstReviewer?: string | null;
 	reviewer?: string;
 	publishAt?: number;
 	reason?: string;
@@ -20,7 +21,7 @@ export interface Edition {
 }
 
 export interface Versions {
-	role: 'author' | 'reviewer' | 'preview';
+	role: 'author' | 'firstReviewer' | 'reviewer' | 'preview';
 	entries: Edition[];
 	version: number;
 	record: Row;
@@ -60,9 +61,11 @@ export function previewEditions(tables: Map<string, Row[]>) {
 	function view(table: Table, id: number, selected?: number): Versions {
 		const items = find(table, id);
 		const item = selected === undefined ? items[0] : items.find(item => item.entry.version === selected)!;
-		const role = 'editorialRole' in table && (table.editorialRole === 'author' || table.editorialRole === 'reviewer')
+		const role = 'editorialRole' in table && (table.editorialRole === 'author' || table.editorialRole === 'firstReviewer' || table.editorialRole === 'reviewer')
 			? table.editorialRole : 'preview';
-		return { role, version: item.entry.version, record: { ...item.record }, entries: items.map(({ entry }) => ({ ...entry })) };
+		return { role, version: item.entry.version, record: { ...item.record }, entries: items.map(({ entry }) => ({
+			...(('twoStage' in table || table.publication?.firstReviewerRoleId) && { firstReviewer: null }), ...entry
+		})) };
 	}
 	return {
 		view,
@@ -98,6 +101,11 @@ export function previewEditions(tables: Map<string, Row[]>) {
 				}
 			} else {
 				if (entry.status !== (action === 'submit' ? 'draft' : 'pending')) { throw new Error('当前版本状态已变化'); }
+				if (action === 'cancel') { delete entry.firstReviewer; }
+				if (action === 'approve' && ('twoStage' in table || table.publication?.firstReviewerRoleId) && !entry.firstReviewer) {
+					entry.firstReviewer = '初审人';
+					return view(table, id);
+				}
 				if (action === 'approve') {
 					if (publishAt !== undefined && !(publishAt > Date.now())) { throw new Error('请选择未来的发布时间'); }
 					Object.assign(entry, { status: 'approved', publishAt: publishAt ?? Date.now(), reviewer: '审核人' });

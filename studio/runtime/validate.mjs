@@ -8,7 +8,7 @@
  * Called synchronously inside the SQLite transaction before each write.
  * Return a message to reject the write. Keep external I/O outside the transaction.
  *
- * @param {{ tableId: string, operation: 'create' | 'update' | 'disable',
+ * @param {{ tableId: string, operation: 'create' | 'update' | 'disable' | 'enable',
  *   record: Readonly<Record<string, unknown>>, previous?: Readonly<Record<string, unknown>> }} change
  * @returns {string | undefined}
  */

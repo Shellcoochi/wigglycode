@@ -3,6 +3,8 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import { organizationPath } from '../../src/access';
+import { fieldIssue, shippingIssue, type Shipping } from '../../runtime/projection.mjs';
 import { useEffect, useState } from 'react';
 import { pageDocuments, tablePageId, visitPage, type Application, type Table } from '../../src/application';
 import { autofillFields } from '../../src/formEvents';
@@ -15,7 +17,7 @@ import { fieldFor, sampleRows, type Choices, type Row, type Value } from './stud
 export type RecordTask = { table: Table } & (
 	| { action: 'create'; initial?: Record<string, number> }
 	| { action: 'detail'; id: number; transitionId?: string }
-	| { action: 'update' | 'disable'; id: number }
+	| { action: 'update' | 'disable' | 'enable'; id: number }
 );
 
 export interface HistoryEntry {
@@ -50,6 +52,7 @@ interface OrderEvent {
 }
 
 export interface Order {
+	shipping?: Shipping;
 	id: number;
 	createdAt: string;
 	member: string;
@@ -78,8 +81,12 @@ export function priceCents(price: Value) {
 	return cents;
 }
 
+export interface Assignment { step: string; name: string | null; mine: boolean }
+export interface PreviewActor { id: string; organization: string; role: string; name: string }
+
 /** The list, relationship picker and dialog share a single data source for a complete session. */
 export interface Records {
+	actor?: PreviewActor;
 	/** In a designer session site pages read live editions while the management page sees drafts. */
 	reading?: boolean;
 	versions(table: Table, id: number, signal: AbortSignal, selected?: number): Promise<Versions>;
@@ -92,13 +99,15 @@ export interface Records {
 	exportRows(table: Table, query: string, signal: AbortSignal): Promise<Row[]>;
 	detail(table: Table, id: number, signal: AbortSignal): Promise<Row>;
 	history(table: Table, id: number, signal: AbortSignal): Promise<HistoryEntry[]>;
+	assignment(table: Table, id: number, signal: AbortSignal): Promise<Assignment | null>;
+	assign(table: Table, id: number, previous: Assignment, name: string): Promise<Assignment>;
 	actions(table: Table, id: number, signal: AbortSignal): Promise<string[]>;
 	transition(table: Table, id: number, transitionId: string, fields?: Record<string, Value>): Promise<Row>;
 	orders(table: Table, signal: AbortSignal): Promise<Order[]>;
 	fulfill(table: Table, orderId: number, operation: Fulfillment): Promise<void>;
 	favorites(table: Table, signal: AbortSignal): Promise<number[]>;
 	setFavorite(table: Table, productId: number, favorite: boolean): Promise<number[]>;
-	placeOrder(table: Table, order: { requestId: string; items: OrderItem[] }): Promise<Order>;
+	placeOrder(table: Table, order: { requestId: string; items: OrderItem[]; shipping?: Shipping }): Promise<Order>;
 	write(task: Exclude<RecordTask, { action: 'detail' }>, record?: Record<string, Value>): Promise<Row>;
 }
 
@@ -198,11 +207,40 @@ export function previewRecords(app: Application, startEmpty = false, designPage?
 	}));
 	const editions = previewEditions(tables);
 	const definitions = new Map(app.tables.map(table => [table.id, table]));
+	// Sample rows are fixtures. Only rows created during the session have a simulated owner.
+	const assigned = new Map<string, string>();
+	function eligible(table: Table, id: number, actor: PreviewActor | undefined, step: NonNullable<Table['workflow']>['transitions'][number]) {
+		const owner = ownerOf(table, id);
+		return !actor || !owner || (step.handler === 'owner' ? owner.id === actor.id : step.handler !== 'organization' || owner.organization === actor.organization);
+	}
+	const owners = new Map<string, PreviewActor>();
+	const ownerOf = (table: Table, id: number) => owners.get(table.id + '/' + id);
+	function visible(table: Table, id: number, actor?: PreviewActor) {
+		const owner = ownerOf(table, id);
+		if (!actor) { return true; }
+		const grant = app.access!.roles.find(role => role.id === actor.role)!.grants.find(grant => grant.pageId === tablePageId(table.id));
+		if (grant?.pendingOnly) {
+			const original = definitions.get(table.id)!;
+			const row = tables.get(table.id)!.find(item => item.id === id)!;
+			const handler = assigned.get(table.id + '/' + id);
+			return owner?.organization === actor.organization && (!handler || handler === actor.name) &&
+				availableTransitions(original, row).some(step => step.assignment && step.roleId === actor.role);
+		}
+		if (!owner) { return true; }
+		const scope = grant?.scope;
+		if (scope === 'own') { return owner.id === actor.id; }
+		if (scope === 'organization') { return owner.organization === actor.organization; }
+		if (scope === 'subtree') {
+			const organizations = new Map(app.access!.organizations.map(org => [org.id, org]));
+			return organizationPath(organizations, organizations.get(owner.organization)!).has(actor.organization);
+		}
+		return true;
+	}
 	/** All roles share sample rows, but only the projected fields may participate in searches and details.
 	 * The public schema omits publication settings. Resolve live editions from the full design first. */
-	function visibleRows(table: Table, reading?: boolean): Row[] {
+	function visibleRows(table: Table, reading?: boolean, actor?: PreviewActor): Row[] {
 		const original = definitions.get(table.id)!;
-		const rows = editions.rows(original, reading || !editorial(table));
+		const rows = editions.rows(original, reading || !editorial(table)).filter(row => visible(table, row.id, actor));
 		if (original.fields.length === table.fields.length) { return rows; }
 		return rows.map(row => ({
 			id: row.id, createdAt: row.createdAt,
@@ -222,14 +260,27 @@ export function previewRecords(app: Application, startEmpty = false, designPage?
 	}
 	const history = new Map<string, HistoryEntry[]>();
 	const batches = new Map<string, SyncRun[]>();
+	const buyers = new Map<Order, string>();
 	const orders = new Map<string, Map<string, Order>>();
 	const saved = new Map<string, Set<number>>();
 
 	/** A workflow operation must pass the same record checks as an ordinary save.
 	 * Only the uncommitted candidate is changed while these checks are running. */
-	function validateRecord(table: Table, row: Row, changes: Record<string, Value>, previous?: Row, submitDraft = false) {
+	function validateRecord(table: Table, row: Row, changes: Record<string, Value>, previous?: Row, actor?: PreviewActor, submitDraft = false) {
 		const rows = tables.get(table.id)!;
 		const keys = Object.keys(changes);
+		const rule = definitions.get(table.id)!.workflow?.reservation;
+		if (rule) {
+			const { resource, start, end, state } = rule;
+			const time = (item: Row, key: string) => new Date(String(item[key])).getTime();
+			if (end && time(row, end) <= time(row, start)) { throw new Error('结束时间必须晚于开始时间'); }
+			const status = table.workflow!.fieldId;
+			if (row[status] === state && rows.some(other => other !== previous && other[status] === state &&
+				other[resource] === row[resource] && (end ? time(other, start) < time(row, end) && time(other, end) > time(row, start)
+					: time(other, start) === time(row, start)))) {
+				throw new Error('该资源在所选时间已被占用，请调整预约时间');
+			}
+		}
 		const targets = autofillFields(table);
 		if (keys.some(id => targets.has(id))) { throw new Error('回填字段不能直接修改'); }
 		for (const rule of table.form?.lookups ?? []) {
@@ -247,10 +298,13 @@ export function previewRecords(app: Application, startEmpty = false, designPage?
 		}
 		for (const field of table.fields) {
 			const value = row[field.id];
+			const issue = fieldIssue(field, value);
+			if (issue) { throw new Error(issue); }
 			if (field.required && (value === null || typeof value === 'string' && !value.trim())) {
 				throw new Error('请填写' + field.label);
 			}
-			if (value !== null && field.unique && rows.some(other => other !== previous && other[field.id] === value)) {
+			if (value !== null && field.unique && rows.some(other => other !== previous && other[field.id] === value && (!field.organizationUnique ||
+				ownerOf(table, other.id)?.organization === (ownerOf(table, row.id) ?? actor)?.organization))) {
 				throw new Error(table.name + '的唯一字段值已存在');
 			}
 			if (field.reference && value !== null && value !== previous?.[field.id]) {
@@ -266,8 +320,8 @@ export function previewRecords(app: Application, startEmpty = false, designPage?
 	}
 
 	/** The preview member sees only active products in the current table, just like the API. */
-	function favoriteIds(table: Table) {
-		const selected = saved.get(table.id);
+	function favoriteIds(table: Table, actor?: PreviewActor) {
+		const selected = saved.get(table.id + '/' + (actor?.id ?? ''));
 		return tables.get(table.id)!
 			.filter(row => selected?.has(row.id) && (!table.activeFieldId || row[table.activeFieldId]))
 			.map(row => row.id).sort((a, b) => a - b);
@@ -279,23 +333,27 @@ export function previewRecords(app: Application, startEmpty = false, designPage?
 		async syncRuns(table) {
 			// A role change can remove a source while retaining the sample rows from its import.
 			const sources = new Set(table.sources!.map(source => source.id));
-			return (batches.get(table.id) ?? []).filter(batch => sources.has(batch.sourceId));
+			return (batches.get(table.id + '/' + (this.actor?.id ?? '')) ?? []).filter(batch => sources.has(batch.sourceId));
 		},
 		async synchronize(table, input) {
 			const source = table.sources!.find(item => item.id === input.sourceId)!;
 			const rows = tables.get(table.id)!;
 			// Preview writes replace whole rows. Restoring the original row references undoes the batch.
 			const before = rows.slice();
-			const entries = batches.get(table.id) ?? [];
+			const entries = batches.get(table.id + '/' + (this.actor?.id ?? '')) ?? [];
 			const result: SyncRun = {
 				id: (entries[0]?.id ?? 0) + 1, sourceId: source.id, createdAt: new Date().toISOString(),
 				total: input.rows.length, inserted: 0, updated: 0, unchanged: 0, retryOf: input.retryOf
 			};
+			const seen = new Set<Value>();
 			let index = 0;
 			try {
 				for (; index < input.rows.length; index++) {
 					const values = Object.fromEntries(source.mappings.map(pair => [pair.field, input.rows[index][pair.column]]));
-					const previous = rows.find(row => row[source.key] === values[source.key]);
+					if (seen.has(values[source.key])) { throw new Error('文件内的匹配键重复'); }
+					seen.add(values[source.key]);
+					const previous = rows.find(row => row[source.key] === values[source.key] && visible(table, row.id, this.actor) &&
+						(!fieldFor(table, source.key).organizationUnique || ownerOf(table, row.id)?.organization === this.actor?.organization));
 					if (previous && Object.keys(values).every(key => previous[key] === values[key])) { result.unchanged++; }
 					else if (previous) {
 						await this.write({ table, action: 'update', id: previous.id }, values);
@@ -306,11 +364,14 @@ export function previewRecords(app: Application, startEmpty = false, designPage?
 					}
 				}
 			} catch (error) {
+				for (const row of rows) {
+					if (!before.some(item => item.id === row.id)) { owners.delete(table.id + '/' + row.id); }
+				}
 				rows.splice(0, rows.length, ...before);
 				result.inserted = result.updated = result.unchanged = 0;
 				result.failure = { row: index + 1, message: error.message };
 			}
-			batches.set(table.id, [result, ...entries.slice(0, 19)]);
+			batches.set(table.id + '/' + (this.actor?.id ?? ''), [result, ...entries.slice(0, 19)]);
 			return result;
 		},
 		async list(table, query, _signal, fields) {
@@ -319,7 +380,7 @@ export function previewRecords(app: Application, startEmpty = false, designPage?
 			const limit = filters.get('$limit');
 			filters.delete('$before');
 			filters.delete('$limit');
-			const source = visibleRows(table, this.reading);
+			const source = visibleRows(table, this.reading, this.actor);
 			const queue = editorial(table) && !this.reading && fields?.includes('$status');
 			let rows = (queue ? source.map(row => editions.queue(table, row)) : source)
 				.filter(row => (!before || row.id < Number(before)) && matches(row, filters));
@@ -329,11 +390,11 @@ export function previewRecords(app: Application, startEmpty = false, designPage?
 				id: row.id, createdAt: row.createdAt, ...Object.fromEntries(fields.map(id => [id, row[id]]))
 			}));
 		},
-		async count(table) { return visibleRows(table, this.reading).length; },
-		async aggregate(table, query) { return previewSummary(visibleRows(table, this.reading), query); },
+		async count(table) { return visibleRows(table, this.reading, this.actor).length; },
+		async aggregate(table, query) { return previewSummary(visibleRows(table, this.reading, this.actor), query); },
 		exportRows(table, query, signal) { return this.list(table, query, signal); },
 		async detail(table, id) {
-			return visibleRows(table, this.reading).find(row => row.id === id)!;
+			return visibleRows(table, this.reading, this.actor).find(row => row.id === id)!;
 		},
 		async history(table, id) {
 			const entries = history.get(table.id + '/' + id) ?? [];
@@ -343,7 +404,11 @@ export function previewRecords(app: Application, startEmpty = false, designPage?
 			} : entry);
 		},
 		async orders(table) {
-			return [...orders.get(table.id)?.values() ?? []].reverse();
+			const actor = this.actor;
+			const grant = actor && app.access!.roles.find(role => role.id === actor.role)!.grants.find(item => item.pageId === tablePageId(table.id));
+			return [...orders.get(table.id)?.values() ?? []].filter(order => !actor || buyers.get(order) === actor.id ||
+				grant?.actions.includes('manageOrders') && order.items.every(item => visible(table, item.productId, actor))).reverse().map(order =>
+				actor && buyers.get(order) !== actor.id && !grant?.actions.includes('fulfill') ? { ...order, shipping: undefined } : order);
 		},
 		async fulfill(table, id, input) {
 			const receipts = [...orders.values()].flatMap(store => [...store.values()]);
@@ -376,10 +441,10 @@ export function previewRecords(app: Application, startEmpty = false, designPage?
 			order.events.push({ action, reference, amountCents, actor: '店员', channel: 'staff', createdAt: new Date().toISOString() });
 		},
 		async favorites(table) {
-			return favoriteIds(table);
+			return favoriteIds(table, this.actor);
 		},
 		async setFavorite(table, productId, favorite) {
-			const selected = saved.get(table.id) ?? new Set<number>();
+			const selected = saved.get(table.id + '/' + (this.actor?.id ?? '')) ?? new Set<number>();
 			if (favorite) {
 				const row = tables.get(table.id)!.find(product => product.id === productId);
 				if (!row || (table.activeFieldId && !row[table.activeFieldId])) { throw new Error('商品已下架'); }
@@ -387,16 +452,21 @@ export function previewRecords(app: Application, startEmpty = false, designPage?
 			} else {
 				selected.delete(productId);
 			}
-			saved.set(table.id, selected);
-			return favoriteIds(table);
+			saved.set(table.id + '/' + (this.actor?.id ?? ''), selected);
+			return favoriteIds(table, this.actor);
 		},
-		async placeOrder(table, { requestId, items }) {
+		async placeOrder(table, { requestId, items, shipping }) {
+			if (!table.shipping && shipping) { throw new Error('当前商品表未开启收货信息'); }
+			if (table.shipping) {
+				const issue = shippingIssue(shipping);
+				if (issue) { throw new Error(issue); }
+			}
 			const submitted = orders.get(table.id) ?? new Map<string, Order>();
 			const previous = submitted.get(requestId);
 			const quantities = new Map(items.map(item => [item.productId, item.quantity]));
 			if (!items.length || quantities.size !== items.length) { throw new Error('请选择商品，同一件商品仅可提交一次'); }
 			if (previous) {
-				if (previous.items.length !== items.length || previous.items.some(item => quantities.get(item.productId) !== item.quantity)) {
+				if (JSON.stringify(previous.shipping) !== JSON.stringify(shipping) || previous.items.length !== items.length || previous.items.some(item => quantities.get(item.productId) !== item.quantity)) {
 					throw new Error('订单明细已变更，请重新下单');
 				}
 				return previous;
@@ -416,15 +486,33 @@ export function previewRecords(app: Application, startEmpty = false, designPage?
 			});
 			const totalCents = lines.reduce((sum, item) => sum + item.quantity * item.priceCents, 0);
 			if (!Number.isSafeInteger(totalCents)) { throw new Error('订单金额超出范围'); }
-			const order: Order = { id: submitted.size + 1, createdAt: new Date().toISOString(), member: '预览', totalCents, items: lines, events: [] };
+			const order: Order = { ...(shipping && { shipping }), id: submitted.size + 1, createdAt: new Date().toISOString(), member: this.actor?.name ?? '预览', totalCents, items: lines, events: [] };
 			tables.set(table.id, rows.map(row => quantities.has(row.id)
 				? { ...row, [stockField]: Number(row[stockField]) - quantities.get(row.id)! } : row));
 			submitted.set(requestId, order);
+			if (this.actor) { buyers.set(order, this.actor.id); }
 			orders.set(table.id, submitted);
 			return order;
 		},
+		async assignment(table, id, signal) {
+			const step = availableTransitions(table, await this.detail(table, id, signal)).find(item => item.assignment && eligible(table, id, this.actor, item));
+			if (!step || !this.actor) { return null; }
+			const name = assigned.get(table.id + '/' + id) ?? null;
+			return { name, step: step.id, mine: name === this.actor.name };
+		},
+		async assign(table, id, previous, target) {
+			const actor = this.actor!;
+			const current = assigned.get(table.id + '/' + id) ?? null;
+			if (current !== previous.name || current && current !== actor.name) { throw new Error('办理人已变化，请刷新工单'); }
+			const name = target.trim() || actor.name;
+			const team = app.access!.organizations.find(org => org.id === actor.organization)!;
+			if (![team.name + ' · 甲', team.name + ' · 乙'].includes(name)) { throw new Error('请填写预览成员的完整名称'); }
+			assigned.set(table.id + '/' + id, name);
+			return { name, step: previous.step, mine: name === actor.name };
+		},
 		async actions(table, id, signal) {
-			return availableTransitions(table, await this.detail(table, id, signal)).map(step => step.id);
+			return availableTransitions(table, await this.detail(table, id, signal)).filter(step =>
+				eligible(table, id, this.actor, step) && (!step.assignment || !this.actor || assigned.get(table.id + '/' + id) === this.actor.name)).map(step => step.id);
 		},
 		async transition(table, id, transitionId, fields = {}) {
 			const rows = tables.get(table.id)!;
@@ -432,13 +520,17 @@ export function previewRecords(app: Application, startEmpty = false, designPage?
 			const row = rows[index];
 			const step = availableTransitions(table, row).find(item => item.id === transitionId);
 			if (!step) { throw new Error('当前状态无法执行该流转操作'); }
+			if (this.actor && (!eligible(table, id, this.actor, step) || step.roleId !== this.actor.role ||
+				step.assignment && assigned.get(table.id + '/' + id) !== this.actor.name)) {
+				throw new Error('当前成员不是这条记录的处理人');
+			}
 			if (Object.keys(fields).some(key => !step.fields?.includes(key))) { throw new Error('只能填写当前操作开放的字段'); }
 			const next = { ...row, ...fields, [table.workflow!.fieldId]: step.to };
 			for (const field of step.required ?? []) {
 				const value = next[field];
 				if (value === null || typeof value === 'string' && !value.trim()) { throw new Error('请填写' + fieldFor(table, field).label); }
 			}
-			validateRecord(table, next, fields, row, step.from === table.workflow!.initial);
+			validateRecord(table, next, fields, row, this.actor, step.from === table.workflow!.initial);
 			const role = app.access!.roles.find(item => item.id === step.roleId)!;
 			const key = table.id + '/' + id;
 			const entries = history.get(key) ?? [];
@@ -447,10 +539,12 @@ export function previewRecords(app: Application, startEmpty = false, designPage?
 				row[field.id] !== next[field.id]).map(field => [field.id, next[field.id]]);
 			history.set(key, [{
 				id: entries.length + 1, createdAt: new Date().toISOString(),
-				member: '预览', organization: '', role: role.name,
+				// Preview member labels already include the organization name.
+				member: this.actor?.name ?? '预览', organization: '', role: role.name,
 				from: step.from, to: step.to, action: step.name,
 				...(changes.length > 0 && { changes: Object.fromEntries(changes) })
 			}, ...entries]);
+			if (step.assignment) { assigned.delete(key); }
 			rows[index] = next;
 			return rows[index];
 		},
@@ -470,7 +564,7 @@ export function previewRecords(app: Application, startEmpty = false, designPage?
 			if (table.workflow?.nodeOnly?.some(key => record && Object.hasOwn(record, key))) {
 				throw new Error('仅流程处理人可在指定节点填写这些字段');
 			}
-			const values = task.action === 'disable' ? { [table.activeFieldId!]: false } : record!;
+			const values = task.action === 'disable' || task.action === 'enable' ? { [table.activeFieldId!]: task.action === 'enable' } : record!;
 			const row: Row = previous ? { ...previous, ...values } : {
 				id: rows.length + 1,
 				createdAt: new Date().toISOString(),
@@ -478,10 +572,13 @@ export function previewRecords(app: Application, startEmpty = false, designPage?
 				...values
 			};
 			if (!previous && table.workflow) { row[table.workflow.fieldId] = table.workflow.initial; }
-			validateRecord(table, row, values, previous);
+			validateRecord(table, row, values, previous, this.actor);
 			if (editorial(table)) { editions.save(table, row, previous); }
 			if (previous) { rows[rows.indexOf(previous)] = row; }
-			else { rows.unshift(row); }
+			else {
+				rows.unshift(row);
+				if (this.actor) { owners.set(table.id + '/' + row.id, this.actor); }
+			}
 			return row;
 		}
 	};

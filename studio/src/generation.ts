@@ -92,7 +92,7 @@ export async function buildSource(assets: string, node: string, directory: strin
 	}
 	const sources: Record<string, string> = JSON.parse(await read('webview-dist/client-sources.json'));
 	for (const [name, text] of Object.entries(sources)) {
-		if (name !== 'package.json' && !/^(?:webview-ui\/)?src\/[\w./-]+$/.test(name) || name.includes('..')) {
+		if (name !== 'package.json' && name !== 'runtime/projection.mjs' && !/^(?:webview-ui\/)?src\/[\w./-]+$/.test(name) || name.includes('..')) {
 			throw new Error('前端源码路径无效 · ' + name);
 		}
 		files['frontend/' + name] = text;

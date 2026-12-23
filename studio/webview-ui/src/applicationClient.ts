@@ -86,6 +86,10 @@ export async function openSession(token: string, lifetime: AbortSignal, expired:
 			return request<Row>(pathFor(table) + '/' + id + (this.reading && editorial(table) ? '?$live=1' : ''), { signal });
 		},
 		history: (table, id, signal) => request<HistoryEntry[]>(pathFor(table) + '/' + id + '/history', { signal }),
+		assignment: (table, id, signal) => request<import('./applicationRecords').Assignment | null>(pathFor(table) + '/' + id + '/assignment', { signal }),
+		assign: (table, id, previous, name) => request<import('./applicationRecords').Assignment>(pathFor(table) + '/' + id + '/assignment', {
+			method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ previous: previous.name, step: previous.step, name })
+		}),
 		actions: (table, id, signal) => request<string[]>(pathFor(table) + '/' + id + '/actions', { signal }),
 		transition: (table, id, transitionId, fields) => request<Row>(pathFor(table) + '/' + id + '/transitions/' + transitionId, {
 			method: 'POST',
@@ -104,7 +108,7 @@ export async function openSession(token: string, lifetime: AbortSignal, expired:
 		}),
 		write(task, record) {
 			const url = pathFor(task.table) + (task.action === 'create' ? '' : '/' + task.id);
-			return request<Row>(url + (task.action === 'disable' ? '/disable' : ''), {
+			return request<Row>(url + (task.action === 'disable' || task.action === 'enable' ? '/' + task.action : ''), {
 				method: task.action === 'update' ? 'PATCH' : 'POST',
 				headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(record)
 			});
