@@ -6,6 +6,7 @@
 @import "tailwindcss" source(none);
 @import "sonner/dist/styles.css";
 @source "./ApplicationView.tsx";
+@source "./RecordParts.tsx";
 @source "./components/web-designer/material";
 @source "./components/ui";
 
@@ -26,6 +27,7 @@
 }
 
 :root {
+	--site-accent: var(--color-primary);
 	--popover: #fff;
 	--popover-foreground: var(--color-foreground);
 	--border: var(--color-border);
@@ -123,16 +125,27 @@ nav button[aria-current] { color: var(--color-secondary-foreground); background:
 nav .material-icon { width: 18px; height: 18px; }
 main { width: 100%; max-width: 1550px; margin: 0 auto; padding: clamp(24px, 3.5vw, 56px); }
 header, .identity { justify-content: space-between; }
-.page-heading { margin: 0 0 24px; }
-.page-heading button { height: 40px; padding-inline: 18px; border-radius: 9px; box-shadow: 0 2px 3px #0a675c26; }
-.records { background: #fff; border-radius: 15px; box-shadow: 0 2px 5px #20394604; border: 1px solid var(--border); overflow: hidden; }
-.toolbar { flex-wrap: wrap; gap: 10px; padding: 20px 22px; }
-label.search { position: relative; width: min(320px, 100%); }
+.record-full { min-height: 100dvh; --color-primary: var(--site-accent); }
+.record-content [data-create] { box-shadow: 0 2px 3px #0a675c26; }
+.record-content [data-create]::before {
+	content: "";
+	width: 16px;
+	height: 16px;
+	background: currentColor;
+	mask: url("lucide-static/icons/plus.svg") center / contain no-repeat;
+}
+.records { min-width: 0; background: #fff; border-radius: 15px; box-shadow: 0 2px 5px #20394604; border: 1px solid var(--border); }
+.toolbar { flex-wrap: wrap; gap: 10px; padding: 20px 22px; container-type: inline-size; }
+.record-filters { display: flex; flex-wrap: wrap; gap: 10px; min-width: 0; align-items: center; }
+.toolbar > .record-filters { flex: 1 1 230px; }
+label.search { position: relative; flex: 2 1 136px; min-width: 0; }
 .search .material-icon { position: absolute; left: 12px; top: 10px; color: #697981; }
 .search input { padding-left: 38px; }
-.toolbar > input, .toolbar > select { width: auto; max-width: 230px; min-width: 128px; }
-.toolbar button:last-child { margin-left: auto; color: #54646c; }
-select, .toolbar input, .record-form input, .record-form textarea {
+.record-filters > input, .record-filters > select { flex: 1 1 104px; min-width: 0; max-width: 100%; }
+@container (max-width: 560px) {
+	.toolbar > .record-filters { flex-basis: 100%; }
+}
+select, .record-filters input, .record-form input, .record-form textarea {
 	height: 38px;
 	box-shadow: none;
 	font-size: 14px;
@@ -150,28 +163,51 @@ select { min-width: 0; }
 	resize: vertical;
 }
 .record-form textarea:focus-visible { outline: 2px solid var(--color-ring); }
-.toolbar button { height: 38px; }
-.table-wrap { width: 100%; overflow-x: auto; }
-table { font-size: 14px; text-align: left; width: 100%; }
-th, td { padding: 15px 18px; border-bottom: 1px solid #eaf0f2; }
-th { padding-block: 12px; background: #f7f9fa; color: #62707b; white-space: nowrap; font-size: 13px; font-weight: 550; border-top: 1px solid #eaf0f2; }
-td { max-width: 400px; overflow-wrap: anywhere; }
-th:first-child, td:first-child { padding-left: 24px; }
-tr:hover td { background: #f9fbfb; }
-th:last-child, td:last-child { width: 1%; padding-right: 24px; }
+.toolbar button { min-height: 38px; }
+.toolbar button[data-record-part] { padding-inline: 12px; }
+button[data-record-part="refresh"] { color: #54646c; }
+/* Style tokens belong to this table's own material. Reordering fields preserves their widths. */
+.record-table { width: 100%; min-width: 0; container-type: inline-size; }
+.table-wrap { width: 100%; overflow-x: auto; border-radius: var(--table-radius, 0); }
+.record-table table { font-size: var(--table-font-size, 14px); color: var(--table-row-color, #1b2b34); width: 100%; }
+.record-table :is(th, td) {
+	padding: var(--table-padding-y, 15px) var(--table-padding-x, 18px);
+	border-bottom: var(--table-rule, 1px) solid var(--table-border, #eaf0f2);
+	text-align: var(--column-align, var(--table-align, left));
+	width: var(--column-width, auto);
+	min-width: var(--column-width, 0);
+	max-width: var(--column-width, 400px);
+}
+.record-table :is(th, td) + :is(th, td) { border-left: var(--table-grid, 0) solid var(--table-border, #eaf0f2); }
+.record-table th {
+	padding-block: var(--table-padding-y, 12px);
+	background: var(--table-header-bg, #f7f9fa);
+	color: var(--table-header-color, #62707b);
+	font-size: var(--table-header-size, 13px);
+	font-weight: 550;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	border-top: var(--table-rule, 1px) solid var(--table-border, #eaf0f2);
+}
+.record-table td { overflow-wrap: anywhere; height: var(--table-row-height, auto); }
+.record-table tbody tr { background: var(--table-row-bg, #fff); }
+.record-table tbody tr:nth-child(even) { background: var(--table-stripe, var(--table-row-bg, #fff)); }
+.record-table tbody tr:hover { background: var(--table-hover, #f9fbfb); }
+.record-table .record-actions { width: 1%; }
 .actions { gap: 16px; white-space: nowrap; }
-.actions button, .record-link { color: var(--color-primary); font-weight: 500; text-align: left; }
+.actions button, .record-link { color: var(--table-action-color, var(--color-primary)); font-weight: 500; text-align: inherit; }
 .actions .danger { color: var(--color-destructive); }
 .actions button:hover, .record-link:hover { text-decoration: underline; text-underline-offset: 4px; }
 .status { display: inline-flex; gap: 6px; align-items: center; padding: 3px 10px; border-radius: 20px; font-size: 12px; font-weight: 550; white-space: nowrap; color: #69727b; background: #eff2f4; }
 .status::before { content: ""; width: 6px; height: 6px; border-radius: 100%; background: currentColor; }
 .status.active { color: #08775c; background: #e5f7f0; }
 .status.workflow { color: #325b9b; background: #edf3ff; }
-.records footer { flex-wrap: wrap; justify-content: space-between; color: #67757e; font-size: 13px; padding: 15px 24px; }
+.record-table footer { flex-wrap: wrap; justify-content: space-between; color: #67757e; font-size: 13px; padding: 15px 24px; }
 .record-pager { display: flex; align-items: center; gap: 8px; color: var(--color-foreground); }
 .record-pager button:disabled { cursor: default; }
 .issue { color: var(--color-destructive); background: #fff2f0; padding: 12px 16px; border-radius: 8px; overflow-wrap: anywhere; }
-.records .issue { margin: 0 22px 18px; }
+.record-table .issue { margin: 0 22px 18px; }
 .empty { padding: clamp(58px, 9vw, 112px) 20px; display: grid; justify-items: center; gap: 6px; border-bottom: 1px solid #eaf0f2; color: #697981; }
 .empty h3 { color: #34474e; margin-top: 14px; }
 .empty-art {
@@ -273,29 +309,22 @@ dt { color: #67757e; }
 	nav button { padding: 10px 0; flex-shrink: 0; border-radius: 0; border-bottom: 2px solid transparent; gap: 7px; }
 	nav button[aria-current] { background: transparent; border-bottom-color: var(--color-primary); }
 	main { padding: 22px 16px; }
-	.page-heading { margin-bottom: 16px; }
 	h1 { font-size: 22px; }
 	.toolbar { padding: 14px; gap: 8px; }
-	.records footer { padding: 14px; }
-	label.search { width: 100%; }
-	.toolbar > input, .toolbar > select { max-width: 100%; min-width: 90px; flex: 1; }
-	th, td { padding: 13px; }
-	td { min-width: 100px; }
-	th:first-child, td:first-child { padding-left: 16px; }
+	.record-table footer { padding: 14px; }
 	.dialog-body { padding: 18px; }
 }
 
-/* Keep field labels and actions visible without a horizontal swipe on phones. */
-@media (max-width: 680px) {
-	thead { display: none; }
-	table, tbody, tr { display: block; }
-	tr { padding: 10px 16px; border-top: 1px solid var(--border); }
-	tr:last-child { border-bottom: 1px solid var(--border); }
-	tr:hover td { background: transparent; }
-	td[data-label], td:last-child { display: flex; width: 100%; max-width: none; border: none; padding: 6px 0; }
-	td[data-label] { align-items: baseline; gap: 12px; }
-	td[data-label]::before { content: attr(data-label); flex: 0 0 28%; color: #67757e; }
-	td:last-child { justify-content: flex-end; }
+/* An embedded grid can be narrow even on a desktop. Keep all fields and actions in view. */
+@container (max-width: 560px) {
+	.record-table thead { display: none; }
+	.record-table :is(table, tbody, tr) { display: block; }
+	.record-table tr { padding: 10px var(--table-padding-x, 16px); border-bottom: var(--table-rule, 1px) solid var(--table-border, #eaf0f2); }
+	.record-table tbody tr td { display: flex; width: 100%; min-width: 0; max-width: none; height: auto; border: none; padding: 6px 0; }
+	.record-table td[data-label] { align-items: baseline; gap: 12px; }
+	.record-table td[data-label]::before { content: attr(data-label); flex: 0 0 28%; color: #67757e; }
+	.record-table td.record-actions { justify-content: flex-end; }
+	.actions { flex-wrap: wrap; }
 	.actions button { min-height: 34px; }
 }
 
@@ -375,7 +404,7 @@ dt { color: #67757e; }
 	background: currentColor;
 }
 .site > main { flex: 1; }
-.site-content { width: 100%; max-width: none; padding: 0; margin: 0; }
+.site-content:not(.record-content), .record-full > .record-content { width: 100%; max-width: none; padding: 0; margin: 0; }
 .site-content [data-renderer-id] { min-width: 0; overflow-wrap: anywhere; }
 /* Section content stays aligned with header and footer on wide screens. */
 .site-content [data-renderer-id]:not(.site-section) { max-width: 100%; }
@@ -413,7 +442,7 @@ dt { color: #67757e; }
 	grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
 	gap: var(--card-gap, 16px);
 }
-.site-content .record-pager { flex-wrap: wrap; justify-content: center; width: 100%; font-size: 13px; }
+.site-content [data-view="cards"] .record-pager { flex-wrap: wrap; justify-content: center; width: 100%; font-size: 13px; }
 .site-content .record-pager [role="status"] { font-variant-numeric: tabular-nums; color: #67757e; }
 /* Base columns adapt to narrow containers. Explicit breakpoint columns can be narrower. */
 [data-columns] > .site-cards {

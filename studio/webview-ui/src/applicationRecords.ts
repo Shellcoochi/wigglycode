@@ -4,7 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { useEffect, useState } from 'react';
-import { visitPage, type Application, type Table } from '../../src/application';
+import { pageDocuments, tablePageId, visitPage, type Application, type Table } from '../../src/application';
 import { autofillFields } from '../../src/formEvents';
 import { editorial, previewEditions, type Decision, type Versions } from './publication';
 import type { SyncRequest, SyncRun } from '../../src/syncFiles';
@@ -177,17 +177,23 @@ export function previewSummary(rows: Row[], { group, op, field, filters }: Aggre
  * Designer interaction stays in memory, including foreign-key lookups and mutations.
  * A new design or preview session discards these records. Server hooks never run in the designer.
  */
-export function previewRecords(app: Application, startEmpty = false): Records & { initialRows: Choices } {
+export function previewRecords(app: Application, startEmpty = false, designPage?: string): Records & { initialRows: Choices } {
 	const repeated = new Set<string>();
-	for (const page of app.site?.pages ?? []) {
-		visitPage(page.components[0], node => {
-			if (node.props?.['data-view'] === 'cards' || node.props?.['data-view'] === 'chart') { repeated.add(node.props['data-collection'] as string); }
+	for (const { document, owner } of pageDocuments(app)) {
+		const selected = designPage === (owner ? tablePageId(owner.tableId) : document.meta.id);
+		visitPage(document.components[0], node => {
+			const view = node.props?.['data-view'];
+			if (view === 'cards' || view === 'chart' || view === 'table' && selected) {
+				repeated.add(node.props!['data-collection'] as string);
+			}
 		});
 	}
 	// Match the runtime's descending record order before the canvas and paged cards share the samples.
 	const tables = new Map(app.tables.map(table => {
-		const rows = startEmpty ? [] : sampleRows(table, repeated.has(table.id));
-		if (repeated.has(table.id) && !table.catalog) { rows.reverse(); }
+		// Show alternating rows in the editor without changing the preview session's starting records.
+		const repeat = repeated.has(table.id) || designPage === tablePageId(table.id);
+		const rows = startEmpty ? [] : sampleRows(table, repeat);
+		if (repeat && !table.catalog) { rows.reverse(); }
 		return [table.id, rows];
 	}));
 	const editions = previewEditions(tables);

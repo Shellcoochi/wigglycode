@@ -4,7 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { createContext, useCallback, useContext, useState, type ComponentProps, type CSSProperties, type ReactNode } from 'react';
-import { visitPage, type Application, type Table } from '../../src/application';
+import { visitPage, type Application, type AppPage, type Table } from '../../src/application';
 import type { PageSchema } from '../../src/pageModel';
 import { editableRecord, priceCents, useQuery, type Records, type RecordTask } from './applicationRecords';
 import { DashboardChart } from './DashboardChart';
@@ -12,6 +12,7 @@ import type { AggregateQuery } from '../../src/dashboard';
 import { Button } from './components/web-designer/material/button/button';
 import { Container } from './components/web-designer/material/container/container';
 import { Text } from './components/web-designer/material/text/text';
+import { EmbeddedTable, RecordButton, RecordFilters, RecordTable } from './RecordParts';
 import { money, ProductAction, Shop } from './Shop';
 import { ActionButton } from './studio/controls';
 import { caption, captionFields, fieldFor, pageFor, tableFor, valueOf, type Choices, type Row } from './studio/RecordFields';
@@ -21,24 +22,33 @@ type CardLoader = (records: Records, signal: AbortSignal, before?: number) => Pr
 
 /** Merge the fields used by cards on this page. Metrics never request rows.
  * A reference only adds its caption fields, without following references recursively. */
-export function collectionQueries(app: Application, page: PageSchema) {
+export function collectionQueries(app: Application, page: PageSchema, binding?: AppPage) {
 	const rows = new Map<string, Set<string>>();
 	const counts = new Set<string>();
 	const fullTables = new Set<string>();
+	const parts = new Set<string>();
 	function columns(id: string) {
 		if (!rows.has(id)) { rows.set(id, new Set(['id'])); }
 		return rows.get(id)!;
 	}
-	function include(table: Table, id: string) {
-		columns(table.id).add(id);
+	/** Foreign keys used by a filter, the current page of records and a card share one lookup. */
+	function includeReference(table: Table, id: string, filter = false) {
 		const { reference } = fieldFor(table, id);
 		if (reference) {
 			fullTables.add(reference);
-			for (const key of captionFields(app, tableFor(app, reference))) { columns(reference).add(key); }
+			const target = tableFor(app, reference);
+			for (const key of captionFields(app, target)) { columns(reference).add(key); }
+			if (filter && target.activeFieldId) { columns(reference).add(target.activeFieldId); }
 		}
+	}
+	function include(table: Table, id: string) {
+		columns(table.id).add(id);
+		includeReference(table, id);
 	}
 	visitPage(page.components[0], (node, card) => {
 		const props = node.props;
+		const part = props?.['data-record-part'];
+		if (typeof part === 'string') { parts.add(part); }
 		if (card) {
 			const table = tableFor(app, card.props!['data-collection'] as string);
 			const field = props?.['data-field'];
@@ -51,8 +61,15 @@ export function collectionQueries(app: Application, page: PageSchema) {
 		if (view === 'metric') { counts.add(id); return; }
 		// Charts fetch only aggregate buckets until a specific branch is opened.
 		if (view === 'chart') { return; }
-		const fields = columns(id);
 		const table = tableFor(app, id);
+		// A table owns a paged query. Only its related labels and filter choices are shared.
+		if (view === 'table') {
+			const page = pageFor(app, table);
+			page.columns.forEach(key => includeReference(table, key));
+			page.filters.forEach(key => includeReference(table, key, true));
+			return;
+		}
+		const fields = columns(id);
 		if (view !== 'cards') { fullTables.add(id); }
 		if (view === 'board') {
 			for (const key of captionFields(app, table)) { fields.add(key); }
@@ -64,6 +81,11 @@ export function collectionQueries(app: Application, page: PageSchema) {
 			if (table.activeFieldId) { fields.add(table.activeFieldId); }
 		}
 	});
+	if (binding) {
+		const table = tableFor(app, binding.tableId);
+		if (parts.has('filters')) { binding.filters.forEach(id => includeReference(table, id, true)); }
+		if (parts.has('table')) { binding.columns.forEach(id => includeReference(table, id)); }
+	}
 	// Resolve after visiting the entire page. A later board, shop or foreign key can
 	// require every row of a table already encountered in an ordinary card list.
 	const cardLoaders = new Map<string, CardLoader>();
@@ -76,10 +98,11 @@ export function collectionQueries(app: Application, page: PageSchema) {
 			return records.list(table, params.toString(), signal, [...fields]);
 		});
 	}
-	return { rows, counts, cardLoaders };
+	return { rows, counts, cardLoaders, parts };
 }
 
-interface CollectionSource {
+/** Shared page state for cards, dashboard views and independently paged table components. */
+export interface CollectionSource {
 	app: Application;
 	records: Records;
 	samples?: Choices;
@@ -88,7 +111,9 @@ interface CollectionSource {
 	totals?: Record<string, number>;
 	cardLoaders?: ReadonlyMap<string, CardLoader>;
 	error?: string;
-	allowed: (table: Table, action: 'create' | 'update') => boolean;
+	preview: boolean;
+	signedIn: boolean;
+	allowed: (table: Table, action: 'create' | 'update' | 'disable' | 'export') => boolean;
 	open: (task: RecordTask) => void;
 	refresh: () => void;
 }
@@ -97,7 +122,8 @@ export const CollectionContext = createContext<CollectionSource | undefined>(und
 
 interface Binding {
 	'data-collection': string;
-	'data-view': 'metric' | 'cards' | 'board' | 'shop' | 'chart';
+	'data-view': 'metric' | 'cards' | 'board' | 'shop' | 'chart' | 'table';
+	style?: CSSProperties;
 	'data-chart'?: 'bars' | 'table';
 	'data-operation'?: AggregateQuery['op'];
 	'data-drill'?: string;
@@ -126,8 +152,16 @@ function openCardDetail({ open, table, row }: CardRecord) {
 }
 
 /** Preserve the heading or paragraph and its node ID. The native button handles Enter and Space. */
-function CardText(props: ComponentProps<typeof Text> & { 'data-field'?: string; 'data-label'?: boolean; 'data-detail'?: boolean }) {
+function CardText(props: ComponentProps<typeof Text> & {
+	'data-field'?: string; 'data-label'?: boolean; 'data-detail'?: boolean;
+	'data-renderer-id': string; 'data-record-part'?: 'filters' | 'table';
+}) {
 	const card = useContext(CardContext);
+	const part = props['data-record-part'];
+	if (part) {
+		const Component = part === 'filters' ? RecordFilters : RecordTable;
+		return <Component data-record-part={part} data-renderer-id={props['data-renderer-id']} style={props.style} />;
+	}
 	const id = props['data-field'];
 	const detail = props['data-detail'];
 	if (!id && !detail) { return <Text {...props} />; }
@@ -146,9 +180,12 @@ function CardText(props: ComponentProps<typeof Text> & { 'data-field'?: string; 
 /** A create button can stand alone. Edit and detail always use this copy's record, never the first row. */
 function CardButton(props: ComponentProps<typeof Button> & {
 	'data-detail'?: boolean; 'data-shop-action'?: 'cart' | 'favorite'; 'data-create'?: string; 'data-edit'?: boolean;
+	'data-record-part'?: 'query' | 'reset' | 'refresh';
 }) {
 	const source = useContext(CollectionContext)!;
 	const card = useContext(CardContext);
+	const part = props['data-record-part'];
+	if (part) { return <RecordButton {...props} data-record-part={part} />; }
 	const create = props['data-create'];
 	if (create) {
 		const table = tableFor(source.app, create);
@@ -196,9 +233,13 @@ function PagedCards({ table, first, load, children }: {
 
 /** Keep record titles, dates, status labels and relation captions identical to the business list. */
 function Collection(props: Binding) {
-	const { app, data, totals, cardLoaders, error, open, refresh, records, samples, revision } = useContext(CollectionContext)!;
+	const source = useContext(CollectionContext)!;
+	const { app, data, totals, cardLoaders, error, open, refresh, records, samples, revision } = source;
 	const table = tableFor(app, props['data-collection']);
 	const view = props['data-view'];
+	if (view === 'table') {
+		return <EmbeddedTable key={table.id} source={source} table={table} style={props.style} />;
+	}
 	if (view === 'chart') {
 		return <DashboardChart key={JSON.stringify([table.id, props['data-group'], props['data-drill'], props['data-measure'], props['data-operation']])}
 			app={app} table={table} open={open} records={records} sample={samples?.[table.id]} revision={revision}

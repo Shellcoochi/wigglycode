@@ -104,7 +104,7 @@ function validateCardItem(node: DesignerNode, table?: Table) {
 }
 
 /** Only authored documents can reference fields. The default list reads the binding directly. */
-function* pageDocuments(app: Application): Generator<{ document: PageSchema; owner?: AppPage }> {
+export function* pageDocuments(app: Application): Generator<{ document: PageSchema; owner?: AppPage }> {
 	for (const document of app.site?.pages ?? []) { yield { document }; }
 	for (const owner of app.pages) {
 		if (owner.layout) { yield { document: owner.layout, owner }; }
