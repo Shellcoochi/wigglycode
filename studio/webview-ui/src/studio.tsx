@@ -19,6 +19,7 @@ import { InstructionDialog, ProposalPreview, type AIState, type Proposal } from 
 import { Services } from './studio/Bindings';
 import { Deployment } from './studio/Deployment';
 import { host, type DocumentState, type Draft } from './studio/host';
+import { currentDraft, recordEdit, stepHistory, workspace, type Workspace } from './studio/editHistory';
 import { PageWorkspace, type Layouts } from './studio/PageWorkspace';
 import { AccessPanel } from './studio/AccessPanel';
 import { Workflows } from './studio/Workflow';
@@ -89,15 +90,6 @@ function Delivery({ send, app, history, deployment, report }: Pick<Editor, 'send
 	</section>;
 }
 
-interface Workspace extends DocumentState {
-	history: Application[];
-	index: number;
-}
-
-function workspace({ app, version }: DocumentState, draft?: Application): Workspace {
-	return { app, version, history: draft ? [app, draft] : [app], index: draft ? 1 : 0 };
-}
-
 function Studio() {
 	const [modelSettings, setModelSettings] = useState(false);
 	const [editing, editForm] = useState<PageSchema>();
@@ -133,7 +125,7 @@ function Studio() {
 		latest.current = state;
 		setReport(undefined);
 		if (!state) { return; }
-		const app = state.index ? state.history[state.index] : null;
+		const app = currentDraft(state);
 		if (app === (persisted.current?.app ?? null) && (!app || persisted.current?.base === state.app)) {
 			return;
 		}
@@ -192,10 +184,10 @@ function Studio() {
 					const site = app.site ?? { pages: [], accent: '#136e65', footer: '' };
 					try {
 						const next = validateApplication({ ...app, site: { ...site, pages: [...site.pages, data.payload] } });
-						setState({ ...current, history: [...current.history.slice(0, current.index + 1), next], index: current.index + 1 });
+						setState(recordEdit(current, next));
 						navigate(data.payload.meta.id);
 					} catch (error) {
-						log(items => [{ kind: 'error' as const, message: error.message }, ...items]);
+						log(items => [{ kind: 'error' as const, message: error.message }, ...items].slice(0, 50));
 					}
 					break;
 				}
@@ -253,12 +245,12 @@ function Studio() {
 		}
 		if (command === 'undo' || command === 'redo') {
 			if (!state) { return; }
-			const index = state.index + (command === 'undo' ? -1 : 1);
-			if (index >= 0 && index < state.history.length) {
-				setState({ ...state, index });
+			const next = stepHistory(state, command);
+			if (next !== 'host') {
+				setState(next);
 				return;
 			}
-			if (!host.desktop || state.index > 0) { return; }
+			if (!host.desktop) { return; }
 		}
 		host.postMessage({ command, payload: { app: state?.history[state.index], version: state?.version, ...data } });
 	}
@@ -289,6 +281,7 @@ function Studio() {
 		</div>;
 	}
 	const app = state.history[state.index];
+	const dirty = currentDraft(state) !== null;
 	const table = app.tables.find(item => item.id === selected) ?? app.tables[0];
 	const update = (candidate: Application) => {
 		// The source and all instances enter history together. If an edit would orphan an
@@ -303,7 +296,7 @@ function Studio() {
 			host.postMessage({ command: 'createProject', payload: { app: next } });
 			return;
 		}
-		setState({ ...state, history: [...state.history.slice(0, state.index + 1), next], index: state.index + 1 });
+		setState(recordEdit(state, next));
 	};
 	const editor = { app, send, update };
 	const currentTab = !table && (tab === 'flow' || tab === 'rules') ? 'data' : tab;
@@ -327,7 +320,7 @@ function Studio() {
 					<defs><linearGradient id="brand"><stop stopColor="#29bffc"/><stop offset="1" stopColor="#9762ff"/></linearGradient></defs>
 					<path fill="none" stroke="url(#brand)" strokeWidth="3.6" strokeLinecap="round" strokeLinejoin="round" d="M3 11l5 11L19 7m-5 13 2 4L29 7M8 16l5-8"/>
 				</svg>
-				<strong>{app.name}</strong>{state.index > 0 && <span className="unsaved" title="有未保存的修改" />}
+				<strong>{app.name}</strong>{dirty && <span className="unsaved" title="有未保存的修改" />}
 			</button>
 			{!isPreview ? <nav>{(Object.keys(tabs) as (keyof typeof tabs)[]).map(index =>
 				<button key={index} title={!table && (index === 'rules' || index === 'flow') ? '请先在数据模型中创建表' : undefined} disabled={!table && (index === 'rules' || index === 'flow')} aria-current={currentTab === index ? 'page' : undefined} onClick={() => go(index)}>
@@ -372,7 +365,7 @@ function Studio() {
 				{status.details && <ActionButton icon="list-ordered" variant="ghost" onClick={() => showDetails(true)}>查看详情</ActionButton>}
 			</> : <small>{pageCount(app)} 个页面 · {app.tables.length} 张表</small>}
 			<span className="grow" />
-			<small>{host.desktop ? (state.index ? '未保存' : '已保存') : (state.index ? '修改未导出' : '本地设计 · 导出设计包后可在桌面端生成程序')}</small>
+			<small>{host.desktop ? (dirty ? '未保存' : '已保存') : (dirty ? '修改未导出' : '本地设计 · 导出设计包后可在桌面端生成程序')}</small>
 		</footer>}
 		{name !== undefined && <Dialog title="修改应用名称" confirm="确定" close={() => rename(undefined)} onConfirm={() => {
 			update({ ...app, name });
