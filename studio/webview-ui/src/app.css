@@ -167,7 +167,9 @@ th:last-child, td:last-child { width: 1%; padding-right: 24px; }
 .status::before { content: ""; width: 6px; height: 6px; border-radius: 100%; background: currentColor; }
 .status.active { color: #08775c; background: #e5f7f0; }
 .status.workflow { color: #325b9b; background: #edf3ff; }
-.records footer { color: #67757e; font-size: 13px; padding: 15px 24px; }
+.records footer { flex-wrap: wrap; justify-content: space-between; color: #67757e; font-size: 13px; padding: 15px 24px; }
+.record-pager { display: flex; align-items: center; gap: 8px; color: var(--color-foreground); }
+.record-pager button:disabled { cursor: default; }
 .issue { color: var(--color-destructive); background: #fff2f0; padding: 12px 16px; border-radius: 8px; overflow-wrap: anywhere; }
 .records .issue { margin: 0 22px 18px; }
 .empty { padding: clamp(58px, 9vw, 112px) 20px; display: grid; justify-items: center; gap: 6px; border-bottom: 1px solid #eaf0f2; color: #697981; }
@@ -274,6 +276,7 @@ dt { color: #67757e; }
 	.page-heading { margin-bottom: 16px; }
 	h1 { font-size: 22px; }
 	.toolbar { padding: 14px; gap: 8px; }
+	.records footer { padding: 14px; }
 	label.search { width: 100%; }
 	.toolbar > input, .toolbar > select { max-width: 100%; min-width: 90px; flex: 1; }
 	th, td { padding: 13px; }

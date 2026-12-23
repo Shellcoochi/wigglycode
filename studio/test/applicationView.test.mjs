@@ -8,14 +8,17 @@ import { mkdtempDisposableSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { after, test } from 'node:test';
 import { buildSync } from 'esbuild';
 import { JSDOM } from 'jsdom';
-import { customerApp, emptyApp, tablePageId, validateApplication } from '../out/application.js';
+import { customerApp, defaultPage, emptyApp, tablePageId, validateApplication } from '../out/application.js';
 import { materialize } from '../out/forms.js';
 import { findNode } from '../out/pageModel.js';
 import { blankSitePage, cardField, collectionBlock, group, portalTemplate, siteBlock } from '../out/site.js';
 import { contentStudio, storefront } from '../out/starters.js';
+import { openApp } from './emittedApp.mjs';
+import { endpoint } from './http.mjs';
 
 // Exercise both sources through the shared React tree. No browser, network or editor process is required.
 const temp = mkdtempDisposableSync(join(tmpdir(), 'application-view-'));
@@ -99,6 +102,94 @@ test('预览的新增、编辑、停用与关联筛选仅改变本次会话的�
 	assert.equal((await store.list(customers, 'active=false&q=a002')).length, 1);
 	await assert.rejects(store.write({ table: followups, action: 'create' }, followup), /已停用/);
 	assert.equal((await previewRecords(app).list(customers, 'q=a002')).length, 0);
+});
+
+test('空白工程的活动报名按页读取，关联选择和筛选导出覆盖全部记录', async t => {
+	using database = new DatabaseSync(':memory:');
+	const app = emptyApp();
+	app.tables.push({
+		id: 'registrations', name: '报名', x: 32, y: 32, fields: [
+			{ id: 'person', label: '报名人', type: 'text', required: true, unique: false },
+			{ id: 'eventId', label: '场次', type: 'reference', reference: 'events', required: true, unique: false }
+		]
+	}, {
+		id: 'events', name: '场次', x: 394, y: 32, fields: [
+			{ id: 'title', label: '场次名称', type: 'text', required: true, unique: false }
+		]
+	});
+	app.pages = app.tables.map(defaultPage);
+	const api = endpoint(database, materialize(app));
+	for (let id = 1; id <= 31; id++) {
+		await api('/api/events', 201, undefined, 'POST', { title: '分享会' + id });
+	}
+	for (let id = 1; id <= 62; id++) {
+		await api('/api/registrations', 201, undefined, 'POST', { person: id === 62 ? '主持人' : '嘉宾' + id, eventId: 1 });
+	}
+	const requests = [];
+	const document = openApp(t, (path, ...args) => {
+		requests.push(new URL(path, 'https://offline.invalid/'));
+		return api(path, ...args);
+	});
+	const find = selector => document.querySelector(selector);
+	const button = title => [...document.querySelectorAll('button')].find(item => item.textContent === title);
+	const wait = check => t.waitFor(() => assert.ok(check(), document.body.textContent));
+	const first = name => wait(() => find('tbody td')?.textContent === name);
+	await first('主持人');
+	assert.equal(document.querySelectorAll('tbody tr').length, 30);
+	assert.equal(find('select[name="eventId"]').options.length, 32);
+	assert.equal(find('td[data-label="场次"]').textContent, '分享会1');
+	assert.equal(button('上一页').disabled, true);
+	button('下一页').click();
+	await first('嘉宾32');
+	assert.equal(requests.at(-1).searchParams.get('$before'), '33');
+	button('下一页').click();
+	await first('嘉宾2');
+	assert.equal(document.querySelectorAll('tbody tr').length, 2);
+	assert.equal(button('下一页').disabled, true);
+	button('上一页').click();
+	await first('嘉宾32');
+	button('首页').click();
+	await first('主持人');
+	assert.equal(requests.filter(url => url.pathname === '/api/events').length, 1);
+
+	button('下一页').click();
+	await first('嘉宾32');
+	find('input[name="q"]').value = '嘉宾';
+	button('查询').click();
+	await first('嘉宾61');
+	button('下一页').click();
+	await first('嘉宾31');
+	const view = document.defaultView;
+	let download;
+	view.Blob = Blob;
+	view.URL.createObjectURL = blob => { download = blob; return 'blob:offline'; };
+	view.URL.revokeObjectURL = () => {};
+	view.HTMLAnchorElement.prototype.click = () => {};
+	button('导出数据').click();
+	await wait(() => download);
+	assert.deepEqual([...requests.at(-1).searchParams], [['q', '嘉宾']]);
+	assert.equal(JSON.parse(await download.text()).length, 61);
+
+	// Editing the only remaining match must never strand the user on an empty third page.
+	button('下一页').click();
+	await first('嘉宾1');
+	button('编辑').click();
+	await wait(() => find('dialog input[name="person"]'));
+	find('dialog input[name="person"]').value = '志愿者';
+	find('dialog button[type="submit"]').click();
+	await first('嘉宾61');
+	button('下一页').click();
+	await first('嘉宾31');
+	assert.equal(button('下一页').disabled, true);
+	button('清除筛选').click();
+	await first('主持人');
+	button('下一页').click();
+	await first('嘉宾32');
+	find('button[title="刷新列表"]').click();
+	await first('主持人');
+	const lists = requests.filter(url => url.pathname === '/api/registrations');
+	assert.ok(lists.every(url => url.searchParams.get('$limit') === '31'));
+	assert.equal(lists.at(-1).searchParams.has('$before'), false);
 });
 
 test('门户卡片与看板共享绑定表和关联表，统计指标不加载无关表', async () => {

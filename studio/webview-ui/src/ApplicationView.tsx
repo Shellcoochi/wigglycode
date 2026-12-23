@@ -289,21 +289,42 @@ function RecordList({ app, forms, records, preview, page }: Design & DataView & 
 	const disable = can(account, table, 'disable');
 	const [syncing, showSync] = useState(false);
 	const [query, setQuery] = useState('');
+	const [cursors, setCursors] = useState<number[]>([]);
+	const before = cursors.at(-1);
+	const pageSize = 30;
 	const { dialogs, open, refresh, revision } = useRecordDialogs({ app, forms, records, preview }, table);
-	const { data, error } = useQuery(useCallback(async signal => {
+	// Related labels and filter options belong to the whole table, not the current page.
+	const choices = useQuery(useCallback(signal =>
+		choicesFor(records, app, signal, referencedTables(table, [...page.columns, ...page.filters])),
+	[app, table, page, records, revision]));
+	const list = useQuery(useCallback(async signal => {
 		const fields = new Set(['id', ...page.columns]);
 		if (page.display) { captionFields(app, table).forEach(id => fields.add(id)); }
 		if (table.activeFieldId) { fields.add(table.activeFieldId); }
 		if (table.workflow) { fields.add(table.workflow.fieldId); }
 		if (editorial(table)) { fields.add('$status'); }
-		const [rows, choices] = await Promise.all([
-			records.list(table, query, signal, [...fields]),
-			choicesFor(records, app, signal, referencedTables(table, [...page.columns, ...page.filters]))
-		]);
-		return { rows, choices };
-	}, [app, table, page, records, query, revision]));
+		// Read one extra row to detect the next page. Exports use only the applied filters.
+		const params = new URLSearchParams(query);
+		params.set('$limit', String(pageSize + 1));
+		if (before !== undefined) { params.set('$before', String(before)); }
+		const rows = await records.list(table, params.toString(), signal, [...fields]);
+		return { rows: rows.slice(0, pageSize), next: rows.length > pageSize ? rows[pageSize - 1].id : undefined };
+	}, [app, table, page, records, query, before, revision]));
+	const data = list.data && choices.data && { ...list.data, choices: choices.data };
+	const error = list.error ?? choices.error;
+	// A workflow action can move the last matching row out of a filtered page.
+	useLayoutEffect(() => {
+		if (before !== undefined && list.data?.rows.length === 0) { setCursors([]); }
+	}, [before, list.data]);
 	const columns = page.columns.map(id => fieldFor(table, id));
 
+	/** A cursor identifies a position only within the filter that produced it. */
+	function applyFilters(filters: string) {
+		setCursors([]);
+		setQuery(filters);
+	}
+
+	/** Keep the submitted filter separate from any unsubmitted toolbar edits. */
 	function search(event: FormEvent<HTMLFormElement>) {
 		event.preventDefault();
 		const params = new URLSearchParams();
@@ -312,7 +333,7 @@ function RecordList({ app, forms, records, preview, page }: Design & DataView & 
 				params.set(id, id === 'createdAt' ? new Date(String(value)).toISOString() : String(value));
 			}
 		}
-		setQuery(params.toString());
+		applyFilters(params.toString());
 	}
 
 	return <main>
@@ -321,7 +342,7 @@ function RecordList({ app, forms, records, preview, page }: Design & DataView & 
 			{create && <ActionButton icon="add" variant="default" size="default" onClick={() => open({ table, action: 'create' })}>新增{table.name}</ActionButton>}
 		</header>
 		<section className="records" aria-label={page.title + '列表'}>
-			<form className="toolbar" onSubmit={search} onReset={() => setQuery('')}>
+			<form className="toolbar" onSubmit={search} onReset={() => applyFilters('')}>
 				<label className="search"><Icon name="search" /><Input type="search" name="q" placeholder={'搜索' + table.name} aria-label="搜索" /></label>
 				{editorial(table) && <select name="$status" aria-label="发布状态">
 					<option value="">全部发布状态</option>
@@ -333,7 +354,7 @@ function RecordList({ app, forms, records, preview, page }: Design & DataView & 
 				{!!table.sources?.length && <ActionButton icon="refresh" onClick={() => showSync(true)}>数据同步</ActionButton>}
 				{!preview && can(account, table, 'export') && <ExportRecords key={query} table={table} records={records} query={query} />}
 				{query && <Button type="reset" variant="ghost">清除筛选</Button>}
-				<ActionButton icon="refresh" title="刷新列表" variant="ghost" size="icon" onClick={refresh} />
+				<ActionButton icon="refresh" title="刷新列表" variant="ghost" size="icon" onClick={() => { setCursors([]); refresh(); }} />
 			</form>
 			<Issue page={page} error={error} />
 			<div className="table-wrap">
@@ -370,7 +391,16 @@ function RecordList({ app, forms, records, preview, page }: Design & DataView & 
 				<h3>{query ? '未找到匹配记录' : '暂无' + table.name}</h3>
 				{(query || create) && <p>{query ? '试试其他关键词或清除筛选条件' : '点击「新增' + table.name + '」创建第一条记录'}</p>}
 			</div>}
-			{data && <footer>共 {data.rows.length} 条记录</footer>}
+			{data && <footer>
+				{before === undefined && data.next === undefined ? <span>共 {data.rows.length} 条记录</span> : <>
+					<span role="status">第 {cursors.length + 1} 页 · 本页 {data.rows.length} 条</span>
+					<div className="record-pager" role="group" aria-label="列表翻页">
+						<Button type="button" size="sm" variant="ghost" disabled={!cursors.length} onClick={() => setCursors([])}>首页</Button>
+						<Button type="button" size="sm" variant="outline" disabled={!cursors.length} onClick={() => setCursors(cursors.slice(0, -1))}>上一页</Button>
+						<Button type="button" size="sm" variant="outline" disabled={data.next === undefined} onClick={() => setCursors([...cursors, data.next!])}>下一页</Button>
+					</div>
+				</>}
+			</footer>}
 		</section>
 		{syncing && <SyncDialog table={table} records={records} refresh={refresh} close={() => showSync(false)} demo={!!preview} />}
 		{dialogs}
