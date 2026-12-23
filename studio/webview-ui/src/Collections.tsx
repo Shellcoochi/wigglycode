@@ -7,6 +7,7 @@ import { createContext, useCallback, useContext, useState, type ComponentProps, 
 import { visitPage, type Application, type AppPage, type Table } from '../../src/application';
 import type { PageSchema } from '../../src/pageModel';
 import { editableRecord, priceCents, useQuery, type Records, type RecordTask } from './applicationRecords';
+import { DisplayData, Glyph } from './DisplayData';
 import { DashboardChart } from './DashboardChart';
 import type { AggregateQuery } from '../../src/dashboard';
 import { Button } from './components/web-designer/material/button/button';
@@ -295,6 +296,7 @@ function Collection(props: Binding) {
 
 /** Maintain the original Container and renderer ID, including through loading and errors. */
 export const collectionComponents = {
+	DisplayData, Glyph,
 	Text: CardText,
 	Button: CardButton,
 	Container(props: ComponentProps<typeof Container> & Binding) {

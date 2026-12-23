@@ -1,0 +1,65 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+import { useState } from 'react';
+import { icons, displays, readDisplay, type Display } from '../../../src/displayData';
+import type { DesignerNode } from '../../../src/pageModel';
+import { ActionButton, Dialog } from './controls';
+
+/** Filter the bundled set by localized name or Lucide identifier and preview the exact mask. */
+function IconPicker({ value, choose }: { value: string; choose: (value: string) => void }) {
+	const [query, filter] = useState('');
+	const matches = Object.entries(icons).filter(([name, label]) => (name + label).includes(query.trim().toLowerCase()));
+	return <>
+		<input type="search" placeholder="搜索图标" aria-label="搜索图标" value={query} onChange={event => filter(event.target.value)} />
+		<div className="glyph-picker">
+			{matches.map(([name, label]) => <button key={name} type="button" aria-pressed={name === value}
+				data-icon-name={name} title={label} onClick={() => choose(name)}>
+				<span className="page-glyph"><i data-glyph={name} /></span>{label}
+			</button>)}
+		</div>
+		{!matches.length && <small>没有匹配的图标</small>}
+	</>;
+}
+
+/** Keep incomplete spreadsheet edits inside the dialog until all columns have passed validation. */
+export function DisplaySettings({ node, save }: { node: DesignerNode; save: (props: Record<string, string | boolean>) => void }) {
+	const [open, show] = useState(false);
+	if (node.componentName === 'Glyph') {
+		return <IconPicker value={String(node.props!.name)} choose={name => save({ name })} />;
+	}
+	return <>
+		<ActionButton icon="table" onClick={() => show(true)}>编辑展示数据</ActionButton>
+		{open && <DisplayForm node={node} save={save} close={() => show(false)} />}
+	</>;
+}
+
+/** Mount a fresh draft on every open so cancel and undo never leak previous inputs. */
+function DisplayForm({ node, save, close }: {
+	node: DesignerNode; save: (props: Record<string, string | boolean>) => void; close: () => void;
+}) {
+	const [kind, choose] = useState(node.props!.kind as Display);
+	const [caption, setCaption] = useState(String(node.props!.caption));
+	const [subtitle, setSubtitle] = useState(node.props!.subtitle === true);
+	const [text, edit] = useState(String(node.props!.text));
+	const [hint, setHint] = useState(String(node.props!.hint));
+	return <Dialog title="编辑展示数据" confirm="应用数据" close={close} onConfirm={() => {
+		readDisplay(kind, text);
+		save({ kind, text, hint, caption, subtitle });
+		close();
+	}}>
+		<label>展示标题<input aria-label="展示标题" value={caption} onChange={event => setCaption(event.target.value)} /></label>
+		<label>展示形式<select aria-label="展示形式" value={kind} onChange={event => choose(event.target.value as Display)}>
+			{Object.entries(displays).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+		</select></label>
+		{kind === 'table' && <label>搜索提示<input aria-label="搜索提示" value={hint} onChange={event => setHint(event.target.value)} /></label>}
+		{kind === 'table' && <label className="text-action"><input type="checkbox" checked={subtitle} onChange={event => setSubtitle(event.target.checked)} />第二列显示为首列副标题</label>}
+		<p>从表格粘贴，第一行为表头。内容随页面公开，请勿粘贴私密数据。</p>
+		<small>{kind === 'feed' ? '依次为分类、标题、内容、时间。左上角填写全部分类按钮名称。'
+			: kind === 'table' ? '支持全表搜索。百分数自动显示进度。'
+			: (kind === 'ring' || kind === 'horizontal' ? '分类和数值共两列。' : '首列为分类，其余列为数值。') + '多组数据用空行隔开，左上角填写切换名称。'}</small>
+		<textarea aria-label="表格数据" rows={10} wrap="off" value={text} onChange={event => edit(event.target.value)} />
+	</Dialog>;
+}

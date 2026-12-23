@@ -3,6 +3,7 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import { icons, displays, readDisplay, type Display } from './displayData';
 import { z } from 'zod';
 
 /** An ID is local to its document, independent of the label shown in the designer. */
@@ -127,7 +128,7 @@ export interface DesignerNode extends z.infer<typeof editable> {
 
 export const nodeSchema: z.ZodType<DesignerNode> = editable.extend({
 	id: identifier,
-	componentName: z.enum(['Button', 'Text', 'Container', 'Image', 'TextInput', 'Switch']),
+	componentName: z.enum(['Button', 'Text', 'Container', 'Image', 'TextInput', 'Switch', 'DisplayData', 'Glyph']),
 	isContainer: z.boolean().optional(),
 	shared: shared.optional(),
 	instanceOf: identifier.optional(),
@@ -201,6 +202,16 @@ export function validatePage(input: unknown): PageSchema {
 		ids.add(node.id);
 		if (node.componentName === 'Container' ? !node.isContainer : node.isContainer || node.children?.length) {
 			throw new Error(`组件 ${node.id} 的容器标记或子节点无效`);
+		}
+		if (node.componentName === 'Glyph' && (typeof node.props?.name !== 'string' || !Object.hasOwn(icons, node.props.name) || node.bindings?.name)) {
+			throw new Error('请选择图标库中已有的图标');
+		}
+		if (node.componentName === 'DisplayData') {
+			const { kind, text } = node.props ?? {};
+			if (typeof kind !== 'string' || !Object.hasOwn(displays, kind) || typeof text !== 'string' || node.bindings?.kind || node.bindings?.text) {
+				throw new Error('展示组件需要有效的展示形式和表格文本');
+			}
+			readDisplay(kind as Display, text);
 		}
 		if (node.bindings?.as || node.props?.as !== undefined && !/^(p|span|div|h[1-6]|label)$/.test(String(node.props.as))) {
 			throw new Error(`组件 ${node.id} 的标签无效`);

@@ -4,6 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { useState, type Ref } from 'react';
+import { iconName } from '../../../src/displayData';
 import { repeatsRecords, tablePageId, visitPage, type Table } from '../../../src/application';
 import { applyPageOperations, findNode, findParentNodeId, type DesignerNode, type PageSchema } from '../../../src/pageModel';
 import { recordPart, type RecordPart } from '../../../src/recordLayout';
@@ -95,10 +96,19 @@ export function pageEditing({ app, update }: Pick<Editor, 'app' | 'update'>, pag
 	function repeat(rows: string[][]) {
 		const copies = rows.map(row => {
 			const copy = copyNode(independent(node!));
-			const labels = staticContent(copy).labels;
+			const { labels, glyphs } = staticContent(copy);
+			// Preserve custom layer names. A container named after its first label follows the pasted label.
+			if (copy.isContainer && copy.title === labels[0].props!.children && row[0].trim()) {
+				copy.title = row[0].trim();
+			}
 			row.forEach((children, column) => {
-				const label = labels[column];
-				label.props = { ...label.props, children };
+				if (column < labels.length) {
+					const label = labels[column];
+					label.props = { ...label.props, children };
+				} else {
+					const glyph = glyphs[column - labels.length];
+					glyph.props = { ...glyph.props, name: iconName(children)! };
+				}
 			});
 			return copy;
 		});
@@ -120,17 +130,19 @@ export function pageEditing({ app, update }: Pick<Editor, 'app' | 'update'>, pag
 export function staticContent(node: DesignerNode) {
 	let repeatable = true;
 	const pictures: DesignerNode[] = [];
+	const glyphs: DesignerNode[] = [];
 	const labels: DesignerNode[] = [];
 	function collect(item: DesignerNode) {
 		// Do not edit locked components, repeated records or system-owned labels from a parent.
 		if (item.instanceOf || item.shared || item.props?.['data-collection'] || item.props?.['data-record-part']) { repeatable = false; return; }
+		if (item.componentName === 'Glyph') { glyphs.push(item); }
 		if (item.componentName === 'Image' && !item.bindings?.src) { pictures.push(item); }
 		if (['Text', 'Button'].includes(item.componentName) && !item.props?.['data-field'] && !item.bindings?.children &&
 			typeof item.props?.children === 'string') { labels.push(item); }
 		item.children?.forEach(collect);
 	}
 	collect(node);
-	return { pictures, labels, repeatable };
+	return { pictures, labels, glyphs, repeatable };
 }
 
 export type PageEditing = ReturnType<typeof pageEditing>;
@@ -218,6 +230,15 @@ export function PagePalette({ editing, drag, search }: {
 		id: kind, label, icon, insert: target => insert(siteBlock(kind, destination), target)
 	}));
 	basics.push(
+		{ id: 'glyph', label: '图标', icon: 'symbol-class', insert: target => insert({
+			id: 'glyph', title: '图标', componentName: 'Glyph', props: { name: 'star' },
+			style: { width: 40, height: 40, fontSize: 20, color: '#2563eb' }
+		}, target) },
+		{ id: 'sheet', label: '粘贴数据 · 图表与列表', icon: 'table', insert: target => insert({
+			id: 'sheet', title: '数据展示', componentName: 'DisplayData',
+			props: { kind: 'columns', text: '月份\t数量\n一月\t12\n二月\t20\n三月\t16', hint: '搜索', caption: '', subtitle: false },
+			style: { minHeight: 240 }
+		}, target) },
 		{ id: 'input', label: '输入框', icon: 'edit', insert: target => insert({
 			id: 'input', title: '输入框', componentName: 'TextInput', props: { placeholder: '请输入文字' }
 		}, target) },

@@ -12,6 +12,8 @@ import { Color } from './Color';
 import { TableAppearance } from './TableAppearance';
 import type { BindingMode } from './Bindings';
 import { SharedPanel } from './SharedPanel';
+import { DisplaySettings } from './DisplaySettings';
+import { icons, iconName, pastedRows } from '../../../src/displayData';
 import { AdvancedStyle } from './AdvancedStyle';
 import { LayoutSettings } from './LayoutSettings';
 import { aggregations } from '../../../src/dashboard';
@@ -63,18 +65,25 @@ function PageFont({ page, commit }: { page: PageSchema; commit: (value: PageSche
 function RepeatLayers({ editing }: { editing: PageEditing }) {
 	const [open, show] = useState(false);
 	const [text, setText] = useState('');
-	const { labels, repeatable } = staticContent(editing.node!);
+	const { labels, glyphs, repeatable } = staticContent(editing.node!);
 	if (!repeatable || !labels.length) { return null; }
-	const rows = text.split(/\r?\n/).filter(line => line.trim()).map(line => line.split('\t'));
-	const invalid = rows.some(row => row.length > labels.length);
+	const rows = pastedRows(text);
+	// Append icons after the original text columns, preserving existing clipboard layouts.
+	const columns = labels.length + glyphs.length;
+	const invalid = rows.findIndex(row => row.length > columns || row.slice(labels.length).some(value => !iconName(value)));
 	return <>
 		<ActionButton icon="copy" onClick={() => { setText(''); show(true); }}>批量复制</ActionButton>
-		{open && <Dialog title="批量复制" confirm={'新增 ' + rows.length + ' 份'} disabled={!rows.length || invalid}
+		{open && <Dialog title="批量复制" confirm={'新增 ' + rows.length + ' 份'} disabled={!rows.length || invalid >= 0}
 			onConfirm={() => editing.repeat(rows)} close={() => show(false)}>
 			<p>每行新增一份，保留原件。可直接粘贴表格，缺少的末尾列沿用原文。</p>
-			<ol className="repeat-columns">{labels.map(label => <li key={label.id}>{String(label.props!.children)}</li>)}</ol>
+			<ol className="repeat-columns">
+				{labels.map(label => <li key={label.id}>{String(label.props!.children)}</li>)}
+				{glyphs.map(glyph => <li key={glyph.id}>图标 · {icons[String(glyph.props!.name)]}</li>)}
+			</ol>
+			{glyphs.length > 0 && <details><summary>可选图标名称 · 放在文字列之后</summary>{Object.values(icons).join('、')}</details>}
 			<textarea aria-label="批量内容" rows={7} value={text} placeholder="按上方列顺序粘贴，列之间用制表符分隔" onChange={event => setText(event.target.value)} />
-			{invalid && <small role="alert">每行最多可填 {labels.length} 列，请检查粘贴内容。</small>}
+			{invalid >= 0 && <small role="alert">第 {invalid + 1} 行{rows[invalid].length > columns
+				? '超过 ' + columns + ' 列' : '的图标名称无效，请查看可选图标名称'}</small>}
 		</Dialog>}
 	</>;
 }
@@ -572,7 +581,9 @@ export function SiteInspector({ editing, device, openPalette, column, setMode, a
 				<ActionButton icon="trash" title="删除" disabled={!remove} onClick={remove} />
 			</div>
 			{removalIssue && !node.shared && <small>{removalIssue}</small>}
-			{part === 'filters' ? <ActionButton icon="search" onClick={() => setMode('filters')}>设置筛选字段</ActionButton>
+			{node.componentName === 'DisplayData' || node.componentName === 'Glyph'
+				? <DisplaySettings node={node} save={props => patch({ props })} />
+				: part === 'filters' ? <ActionButton icon="search" onClick={() => setMode('filters')}>设置筛选字段</ActionButton>
 				: part === 'table' ? <ActionButton icon="table" onClick={() => setMode('columns')}>选择和排列字段</ActionButton>
 				: node.props?.['data-collection']
 				? <CollectionSettings locked={scope.locked} app={app} page={page} node={styled} device={device} commit={commit} patch={patch} addField={addField} addDetail={addDetail} />

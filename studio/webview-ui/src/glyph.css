@@ -1,0 +1,60 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+/* Restrict icon masks to the bundled Lucide assets. */
+.page-glyph [data-glyph="building-2"] { mask-image: url("lucide-static/icons/building-2.svg"); }
+.page-glyph [data-glyph="building"] { mask-image: url("lucide-static/icons/building.svg"); }
+.page-glyph [data-glyph="panels-top-left"] { mask-image: url("lucide-static/icons/panels-top-left.svg"); }
+.page-glyph [data-glyph="calendar-days"] { mask-image: url("lucide-static/icons/calendar-days.svg"); }
+.page-glyph [data-glyph="folder-open"] { mask-image: url("lucide-static/icons/folder-open.svg"); }
+.page-glyph [data-glyph="house"] { mask-image: url("lucide-static/icons/house.svg"); }
+.page-glyph [data-glyph="key-round"] { mask-image: url("lucide-static/icons/key-round.svg"); }
+.page-glyph [data-glyph="tag"] { mask-image: url("lucide-static/icons/tag.svg"); }
+.page-glyph [data-glyph="contact"] { mask-image: url("lucide-static/icons/contact.svg"); }
+.page-glyph [data-glyph="wrench"] { mask-image: url("lucide-static/icons/wrench.svg"); }
+.page-glyph [data-glyph="wallet"] { mask-image: url("lucide-static/icons/wallet.svg"); }
+.page-glyph [data-glyph="message-square-text"] { mask-image: url("lucide-static/icons/message-square-text.svg"); }
+.page-glyph [data-glyph="chart-no-axes-combined"] { mask-image: url("lucide-static/icons/chart-no-axes-combined.svg"); }
+.page-glyph [data-glyph="settings"] { mask-image: url("lucide-static/icons/settings.svg"); }
+.page-glyph [data-glyph="menu"] { mask-image: url("lucide-static/icons/menu.svg"); }
+.page-glyph [data-glyph="search"] { mask-image: url("lucide-static/icons/search.svg"); }
+.page-glyph [data-glyph="moon"] { mask-image: url("lucide-static/icons/moon.svg"); }
+.page-glyph [data-glyph="maximize"] { mask-image: url("lucide-static/icons/maximize.svg"); }
+.page-glyph [data-glyph="bell"] { mask-image: url("lucide-static/icons/bell.svg"); }
+.page-glyph [data-glyph="palette"] { mask-image: url("lucide-static/icons/palette.svg"); }
+.page-glyph [data-glyph="house-plus"] { mask-image: url("lucide-static/icons/house-plus.svg"); }
+.page-glyph [data-glyph="user-plus"] { mask-image: url("lucide-static/icons/user-plus.svg"); }
+.page-glyph [data-glyph="file-check"] { mask-image: url("lucide-static/icons/file-check.svg"); }
+.page-glyph [data-glyph="banknote"] { mask-image: url("lucide-static/icons/banknote.svg"); }
+.page-glyph [data-glyph="calendar-check"] { mask-image: url("lucide-static/icons/calendar-check.svg"); }
+.page-glyph [data-glyph="door-open"] { mask-image: url("lucide-static/icons/door-open.svg"); }
+.page-glyph [data-glyph="users"] { mask-image: url("lucide-static/icons/users.svg"); }
+.page-glyph [data-glyph="hourglass"] { mask-image: url("lucide-static/icons/hourglass.svg"); }
+.page-glyph [data-glyph="store"] { mask-image: url("lucide-static/icons/store.svg"); }
+.page-glyph [data-glyph="badge-dollar-sign"] { mask-image: url("lucide-static/icons/badge-dollar-sign.svg"); }
+.page-glyph [data-glyph="chevron-down"] { mask-image: url("lucide-static/icons/chevron-down.svg"); }
+.page-glyph [data-glyph="arrow-right"] { mask-image: url("lucide-static/icons/arrow-right.svg"); }
+.page-glyph [data-glyph="plus"] { mask-image: url("lucide-static/icons/plus.svg"); }
+.page-glyph [data-glyph="x"] { mask-image: url("lucide-static/icons/x.svg"); }
+.page-glyph [data-glyph="clock"] { mask-image: url("lucide-static/icons/clock.svg"); }
+.page-glyph [data-glyph="circle-check"] { mask-image: url("lucide-static/icons/circle-check.svg"); }
+.page-glyph [data-glyph="heart"] { mask-image: url("lucide-static/icons/heart.svg"); }
+.page-glyph [data-glyph="shopping-cart"] { mask-image: url("lucide-static/icons/shopping-cart.svg"); }
+.page-glyph [data-glyph="star"] { mask-image: url("lucide-static/icons/star.svg"); }
+.page-glyph [data-glyph="mail"] { mask-image: url("lucide-static/icons/mail.svg"); }
+.page-glyph [data-glyph="phone"] { mask-image: url("lucide-static/icons/phone.svg"); }
+.page-glyph [data-glyph="map-pin"] { mask-image: url("lucide-static/icons/map-pin.svg"); }
+.page-glyph [data-glyph="globe"] { mask-image: url("lucide-static/icons/globe.svg"); }
+.page-glyph [data-glyph="camera"] { mask-image: url("lucide-static/icons/camera.svg"); }
+.page-glyph [data-glyph="image"] { mask-image: url("lucide-static/icons/image.svg"); }
+.page-glyph [data-glyph="bookmark"] { mask-image: url("lucide-static/icons/bookmark.svg"); }
+.page-glyph [data-glyph="pencil"] { mask-image: url("lucide-static/icons/pencil.svg"); }
+.page-glyph [data-glyph="trash-2"] { mask-image: url("lucide-static/icons/trash-2.svg"); }
+.page-glyph [data-glyph="lock"] { mask-image: url("lucide-static/icons/lock.svg"); }
+.page-glyph [data-glyph="shield"] { mask-image: url("lucide-static/icons/shield.svg"); }
+.page-glyph [data-glyph="truck"] { mask-image: url("lucide-static/icons/truck.svg"); }
+.page-glyph [data-glyph="package"] { mask-image: url("lucide-static/icons/package.svg"); }
+.page-glyph { display: inline-grid; place-items: center; flex: none; }
+.page-glyph i { display: block; width: 1em; height: 1em; background: currentColor; mask: center / contain no-repeat; }

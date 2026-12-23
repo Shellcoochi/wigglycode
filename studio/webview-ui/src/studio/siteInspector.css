@@ -120,3 +120,8 @@
 .section-tools .style-sources { display: grid; gap: 4px; width: 100%; grid-template-columns: minmax(0, 1fr); }
 .style-sources input, .section-tools textarea { width: 100%; padding: 6px 8px; border: 1px solid var(--line); border-radius: 5px; }
 .repeat-columns { max-height: 140px; overflow: auto; list-style: decimal inside; }
+
+.glyph-picker { display: grid; grid-template-columns: repeat(auto-fit,minmax(54px,1fr)); max-height: 220px; overflow-y: auto; gap: 4px; }
+.glyph-picker button { display: grid; place-items: center; padding: 6px 0; gap: 4px; font-size: 11px; }
+.glyph-picker .page-glyph { font-size: 19px; }
+.glyph-picker button[aria-pressed=true] { background: #e9efff; color: #154bc1; border-radius: 6px; }

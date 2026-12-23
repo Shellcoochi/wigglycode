@@ -292,8 +292,17 @@ function sectionAction(root: HTMLElement, button: HTMLButtonElement) {
 	if (!target) { return; }
 	if (mode === 'jump') { target.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
 	if (mode === 'toggle') {
-		const open = target.toggleAttribute('data-expanded');
-		button.setAttribute('aria-expanded', String(open));
+		// Both a visible desktop panel and a hidden drawer can be the initial state.
+		const open = target.ownerDocument.defaultView!.getComputedStyle(target).display === 'none';
+		if (target.hasAttribute('data-expanded') || target.hasAttribute('data-collapsed')) {
+			target.removeAttribute('data-expanded');
+			target.removeAttribute('data-collapsed');
+		} else {
+			target.setAttribute(open ? 'data-expanded' : 'data-collapsed', '');
+		}
+		root.querySelectorAll<HTMLButtonElement>('button[data-section-action]').forEach(control => {
+			if (control.dataset.sectionAction === action) { control.setAttribute('aria-expanded', String(open)); }
+		});
 		return;
 	}
 	const [first, second] = target.children;
@@ -333,6 +342,15 @@ function PageContent({ target, selectPage, app, forms, records, preview, samples
 		return () => window.removeEventListener('resize', resize);
 	}, [viewport]);
 	const active = viewport === undefined ? device : deviceAt(viewport);
+	// A desktop collapse must not invert the first tap after switching to a mobile drawer.
+	const content = useRef<HTMLElement>(null);
+	useLayoutEffect(() => {
+		content.current!.querySelectorAll('[data-renderer-id][data-expanded], [data-renderer-id][data-collapsed]').forEach(panel => {
+			panel.removeAttribute('data-expanded');
+			panel.removeAttribute('data-collapsed');
+		});
+		content.current!.querySelectorAll('button[data-section-action^="toggle:"]').forEach(button => button.removeAttribute('aria-expanded'));
+	}, [active, page.meta.id]);
 	const components = useMemo(() => layoutTree(page.components, active), [page, active]);
 	const bindings = useMemo(() => getBindingContext(page), [page]);
 	const tables = useMemo(() => collectionQueries(app, page, binding), [app, page, binding]);
@@ -358,7 +376,7 @@ function PageContent({ target, selectPage, app, forms, records, preview, samples
 			pageFor(app, target).fields.length > 0 && (!!samples || !editorial(target)))
 	};
 	const tree = <SafeRenderer schema={components} components={collectionComponents} {...bindings} />;
-	return <main className={binding ? 'site-content record-content' : 'site-content'} onClick={event => {
+	return <main ref={content} className={binding ? 'site-content record-content' : 'site-content'} onClick={event => {
 		// Canvas clicks come from another Window, so a parent-realm instanceof check would fail.
 		const target = (event.target as Element).closest<HTMLButtonElement>('button[data-page],button[data-section-action]');
 		if (preview?.mode !== 'design' && target?.dataset.sectionAction && !event.defaultPrevented) { sectionAction(event.currentTarget, target); }

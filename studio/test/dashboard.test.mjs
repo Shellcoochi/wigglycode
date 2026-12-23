@@ -184,3 +184,12 @@ test('生成应用分两级聚合，选中分组后才请求对应明细，点�
 	find('.chart-entry').click();
 	await wait(() => find('dialog')?.textContent.includes('A1'));
 });
+
+test('粘贴数据严格检查行列，百分比表格允许末列留空，环形图拒绝全零', async () => {
+	const { readDisplay } = await import('../out/displayData.js');
+	assert.throws(() => readDisplay('columns', '区域\t数量\n华东'), /第 2 行/);
+	assert.throws(() => readDisplay('area', '区域\t数量\n华东\t'), /第 2 列/);
+	assert.throws(() => readDisplay('ring', '区域\t数量\n华东\t0'), /大于零/);
+	assert.throws(() => readDisplay('feed', '类别\t标题\n新增\t商品'), /四列/);
+	assert.deepEqual(readDisplay('table', '地区\t进度\t备注\r\n华东\t20%\t\r\n')[0].rows, [['华东', '20%', '']]);
+});
