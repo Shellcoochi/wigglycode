@@ -11,7 +11,7 @@ import { spawnSync } from 'node:child_process';
  */
 const suites = [
 	'access', 'accessPanel', 'application', 'applicationAI', 'checkApplication', 'applicationView', 'cardDelivery', 'dashboard', 'dataSync', 'dataProjection', 'debugSample', 'desktop', 'deploymentStatus', 'deploymentView',
-	'designArchive', 'designScope', 'editHistory', 'embeddedRecords', 'flowDesigner', 'flowView', 'formBuilder', 'formEditor', 'formEvents', 'fulfillment', 'layoutSettings', 'openApi', 'pageAI', 'pageDocument', 'pageMove', 'pageWorkspace', 'parkAcceptance', 'projectImport', 'publication', 'recordScope',
+	'designArchive', 'designScope', 'editHistory', 'embeddedRecords', 'flowDesigner', 'flowView', 'formBuilder', 'formEditor', 'formEvents', 'fulfillment', 'layoutSettings', 'openApi', 'pageAI', 'pageDocument', 'pageMove', 'pageWorkspace', 'parkAcceptance', 'projectImport', 'publication', 'recordLayout', 'recordScope',
 	'releaseUpgrade', 'remoteStatus', 'responsive', 'sharedComponents', 'shop', 'site', 'siteAI', 'sourceEditor', 'standalone',
 	'starters', 'storefrontView', 'studioDeployment', 'validation', 'validationRunner', 'venueFlow', 'workflow'
 ];

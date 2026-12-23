@@ -58,6 +58,14 @@ export function checkTarget(app: Application, scope: DesignScope, op: {
  * masking only the selected subtree, so a local command cannot change a sibling instance. */
 export function checkPropagation(before: Application, after: Application, scope: DesignScope) {
 	if (scope.kind === 'application') { return; }
+	// A renamed field may label a card on a different management route.
+	for (const page of before.pages) {
+		if (!page.layout || scope.kind === 'table' && page.tableId === scope.tableId) { continue; }
+		const next = after.pages.find(item => item.tableId === page.tableId)!;
+		if (JSON.stringify(page.layout) !== JSON.stringify(next.layout)) {
+			throw new Error('变更会同步到范围外的管理页面 · ' + page.title);
+		}
+	}
 	const outside = (node: DesignerNode): DesignerNode | null => {
 		if (scope.kind === 'selection' && node.id === scope.nodeId) { return null; }
 		return node.children ? { ...node, children: node.children.map(outside).filter(item => item !== null) } : node;

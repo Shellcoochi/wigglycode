@@ -83,7 +83,7 @@ export function modelContext(app: Application, scope: DesignScope = { kind: 'app
 	}
 	return {
 		version: app.version, name: app.name, sites,
-		pages: app.pages.filter(page => editable(page.tableId)),
+		pages: app.pages.filter(page => editable(page.tableId)).map(({ layout, hideNavigation, ...binding }) => binding),
 		rules: app.rules.filter(rule => editable(rule.tableId)),
 		tables: app.tables.filter(table => editable(table.id) || tableIds.has(table.id)).map(table => {
 			const { id, name, fields, activeFieldId, catalog, workflow, form, sources, publication } = table;

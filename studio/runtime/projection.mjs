@@ -96,6 +96,14 @@ function projection(application, session) {
 	return { tables, routes };
 }
 
+/** A hidden column's name must not survive as a CSS variable on any device. */
+function visibleStyles(style, grant) {
+	return Object.fromEntries(Object.entries(style).filter(([key]) => {
+		const field = /^--table-(?:width|align)-(?<id>.+)$/.exec(key)?.groups.id;
+		return !field || readable(grant, field);
+	}));
+}
+
 /** Filter before serializing the page. A link requires a route, a collection only requires data.
  * Never send authoring links to main components owned by a different page. */
 function visibleNodes(nodes, policy, owner, form = false) {
@@ -113,6 +121,13 @@ function visibleNodes(nodes, policy, owner, form = false) {
 		if ((props['data-shop-action'] || props['data-favorites']) && !source.grant.actions.includes('order')) { continue; }
 		const field = props['data-field'];
 		if (field && !(form ? source.writable.has(field) : readable(source.grant, field))) { continue; }
+		if (!form && (props['data-record-part'] === 'table' || props['data-view'] === 'table')) {
+			if (node.style) { node.style = visibleStyles(node.style, source.grant); }
+			if (node.breakpoints) {
+				node.breakpoints = Object.fromEntries(Object.entries(node.breakpoints).map(([device, style]) =>
+					[device, visibleStyles(style, source.grant)]));
+			}
+		}
 		if (node.children) { node.children = visibleNodes(node.children, policy, source, form); }
 		if (form) {
 			const prefix = node.componentName === 'Container' ? 'field_' : node.componentName === 'Text' ? 'label_' : undefined;
@@ -141,7 +156,11 @@ function visibleBinding(page, policy) {
 		fields: page.fields.filter(id => writable.has(id)), columns: columns.length || display ? columns : ['id'],
 		filters: open ? page.filters.filter(allowed) : [],
 		display, refresh: page.refresh, ...(page.errorMode && { errorMode: page.errorMode }),
-		...(open && page.path && { path: page.path })
+		...(open && page.path && { path: page.path }),
+		...(open && page.hideNavigation && { hideNavigation: true }),
+		...(open && page.layout && { layout: {
+			...page.layout, components: visibleNodes(page.layout.components, policy, policy.tables.get(page.tableId))
+		} })
 	};
 }
 

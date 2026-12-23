@@ -213,8 +213,22 @@ export function siteBlock(kind: 'feature' | 'gallery' | 'heading' | 'paragraph' 
 	}
 }
 
-export const collectionViews = { cards: '数据卡片', metric: '统计指标', chart: '聚合图表', board: '分组看板', shop: '商品橱窗' } as const;
+export const collectionViews = { cards: '数据卡片', table: '数据表格', metric: '统计指标', chart: '聚合图表', board: '分组看板', shop: '商品橱窗' } as const;
 type View = keyof typeof collectionViews;
+
+/** Column overrides belong to their source field, including a null reset on a smaller device. */
+export function* tableColumnStyles(node: DesignerNode) {
+	const styles: (Record<string, string | number | null | undefined> | undefined)[] = [
+		node.style, node.breakpoints?.tablet, node.breakpoints?.mobile
+	];
+	for (const style of styles) {
+		if (!style) { continue; }
+		for (const key of Object.keys(style)) {
+			const column = /^(?<prefix>--table-(?:width|align)-)(?<field>.+)$/.exec(key)?.groups;
+			if (column) { yield { style, key, prefix: column.prefix, field: column.field }; }
+		}
+	}
+}
 
 function collectionProps(view: View, table: Table, groupId = table.fields[0].id) {
 	if (view === 'shop' && !table.catalog) { throw new Error('商品橱窗只能绑定商品表'); }
@@ -244,10 +258,10 @@ export function cardDetail(): DesignerNode {
 }
 
 /** Creation picks a fixed table. An edit always follows the current card, including after rebinding. */
-export function recordFormButton(target: Table | 'edit'): DesignerNode {
+export function recordFormButton(target: Table | 'edit', id: string = crypto.randomUUID()): DesignerNode {
 	const title = target === 'edit' ? '编辑记录' : '新增' + target.name;
 	return {
-		id: crypto.randomUUID(), title, componentName: 'Button',
+		id, title, componentName: 'Button',
 		props: target === 'edit' ? { children: title, 'data-edit': true, variant: 'outline' }
 			: { children: title, 'data-create': target.id },
 		style: target === 'edit' ? { borderRadius: 8 } : { backgroundColor: 'var(--site-accent)', color: '#ffffff', borderRadius: 8 }
@@ -363,6 +377,9 @@ export function bindCollection(page: PageSchema, id: string, view: View, table: 
 	const props = collectionProps(view, table, groupId);
 	if (view !== 'shop') { delete node.props['data-favorites']; }
 	if (view !== 'cards' && view !== 'shop') { delete node.props['data-columns']; }
+	if (node.props['data-view'] === 'table' && (view !== 'table' || node.props['data-collection'] !== table.id)) {
+		for (const { style, key } of tableColumnStyles(node)) { delete style[key]; }
+	}
 	if (node.props['data-view'] !== view || node.props['data-collection'] !== table.id || fieldIds !== undefined) {
 		node.children = collectionContents(view, table, fieldIds);
 	}

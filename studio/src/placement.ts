@@ -53,6 +53,9 @@ export function moveIssue(page: PageSchema, source: PlacementSource, parentId: s
 		if (destination && child.props?.['data-collection']) {
 			issue = '卡片内不能嵌套数据区块';
 		}
+		if (destination && child.props?.['data-record-part']) {
+			issue = '列表组件不能移入数据卡片';
+		}
 		if (!card && (child.props?.['data-field'] || child.props?.['data-detail'] || child.props?.['data-edit'] || child.props?.['data-shop-action']) && origin !== destination) {
 			issue = '字段和记录操作只能在原列表内移动';
 		}

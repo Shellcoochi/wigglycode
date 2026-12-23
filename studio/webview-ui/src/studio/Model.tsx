@@ -4,7 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { useRef, useState, type PointerEvent, type ReactNode } from 'react';
-import { appendField, defaultPage, referencesFor, renameField, setFieldLabel, tableGrants, type Application, type Field, type Table } from '../../../src/application';
+import { appendField, changeColumnField, defaultPage, referencesFor, renameField, setFieldLabel, tableGrants, type Application, type Field, type Table } from '../../../src/application';
 import { productTable } from '../../../src/starters';
 import { Input } from '../components/ui/input';
 import { ActionButton, Dialog, Icon, TablePicker, nextId, type Editor } from './controls';
@@ -132,6 +132,7 @@ export function ModelDialog({ app, action, commit, close }: {
 					delete target.activeFieldId;
 				}
 				const page = result.pages.find(item => item.tableId === id)!;
+				changeColumnField(result, id, original.id);
 				for (const key of ['fields', 'columns', 'filters'] as const) {
 					page[key] = page[key].filter(value => value !== original.id);
 				}

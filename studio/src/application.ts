@@ -11,11 +11,12 @@ import { designEdits, editDesign } from './designEdits';
 import { checkPropagation, checkTarget, resolveScope, type DesignScope } from './designScope';
 import { validateWorkflow, workflowSchema } from './workflow';
 import { publicationSchema, validatePublication } from './publication';
-import { findNode, identifier as pageId, pageSchema, routePath, parseValue, validatePage, type DesignerNode } from './pageModel';
+import { findNode, identifier as pageId, pageSchema, routePath, parseValue, validatePage, type DesignerNode, type PageSchema } from './pageModel';
+import { validateRecordPart, type RecordPart } from './recordLayout';
 import { syncShared, validateShared } from './sharedComponents';
 import { fieldFor } from './recordFields';
 import { aggregations } from './dashboard';
-import { buttonActions, cardPage, heading as headingStyle, section, sitePage, text, siteBlock } from './site';
+import { buttonActions, cardPage, heading as headingStyle, section, sitePage, text, siteBlock, tableColumnStyles } from './site';
 
 const identifier = /^[a-zA-Z][a-zA-Z0-9_]*$/;
 const key = z.string().regex(identifier, '标识以字母开头，仅允许字母、数字和下划线');
@@ -34,10 +35,11 @@ const table = z.object({
 const rule = z.object({
 	id: key, tableId: key, referenceId: key, activeFieldId: key, message: label, enabled: z.boolean()
 }).strict();
-const page = z.object({
+const binding = z.object({
 	tableId: key, title: label, path: routePath.optional(), fields: z.array(key), columns: z.array(key).min(1, '请选择列表列'),
 	filters: z.array(key), display: z.string(), refresh: z.boolean(), errorMode: z.enum(['inline', 'toast']).optional()
 }).strict();
+const page = binding.extend({ layout: pageSchema.optional(), hideNavigation: z.boolean().optional() });
 /** A site owns its navigation order. Only record pages require a table. */
 const color = z.string().regex(/^#[0-9a-fA-F]{6}$/);
 const site = z.object({
@@ -101,14 +103,42 @@ function validateCardItem(node: DesignerNode, table?: Table) {
 	}
 }
 
-/** A public page can reference other pages, never a local data connection or its samples. */
-function validateSite(app: Application): void {
-	if (!app.site) { return; }
-	const ids = app.site.pages.map(item => item.meta.id);
+/** Only authored documents can reference fields. The default list reads the binding directly. */
+function* pageDocuments(app: Application): Generator<{ document: PageSchema; owner?: AppPage }> {
+	for (const document of app.site?.pages ?? []) { yield { document }; }
+	for (const owner of app.pages) {
+		if (owner.layout) { yield { document: owner.layout, owner }; }
+	}
+}
+
+/** An embedded table owns an explicit source. The list on a management page uses its route. */
+function columnSource(node: DesignerNode, owner?: AppPage) {
+	if (node.props?.['data-view'] === 'table') { return node.props['data-collection']; }
+	return node.props?.['data-record-part'] === 'table' ? owner?.tableId : undefined;
+}
+
+/** Renaming a field preserves its local column design. Removing a field also removes inherited resets. */
+export function changeColumnField(app: Application, tableId: string, from: string, to?: string) {
+	for (const { document, owner } of pageDocuments(app)) {
+		visitPage(document.components[0], node => {
+			if (columnSource(node, owner) !== tableId) { return; }
+			for (const { style, prefix, field, key } of tableColumnStyles(node)) {
+				if (field !== from) { continue; }
+				if (to) { style[prefix + to] = style[key]; }
+				delete style[key];
+			}
+		});
+	}
+}
+
+/** Layouts share the same link and collection rules. Management routes provide the list context
+ * without becoming website pages or receiving a separate set of navigation permissions. */
+function validateLayouts(app: Application): void {
+	const ids = app.site?.pages.map(item => item.meta.id) ?? [];
 	distinct(ids, '网站页面');
 	const routes = new Set([...ids, ...app.pages.map(item => tablePageId(item.tableId))]);
 	const chartProps = ['data-drill', 'data-measure', 'data-operation', 'data-chart'];
-	const fixedProps = [...buttonActions, ...chartProps, 'data-collection', 'data-view', 'data-group', 'data-field', 'data-label', 'data-columns', 'data-favorites'];
+	const fixedProps = [...buttonActions, ...chartProps, 'data-collection', 'data-view', 'data-group', 'data-field', 'data-label', 'data-columns', 'data-favorites', 'data-record-part'];
 	function inspect(node: DesignerNode, card?: DesignerNode) {
 		if (fixedProps.some(prop => node.bindings?.[prop])) {
 			throw new Error('页面链接与数据区块须使用固定的目标 · ' + node.title);
@@ -156,7 +186,7 @@ function validateSite(app: Application): void {
 		}
 		const table = app.tables.find(item => item.id === collection);
 		if (!table || node.id === 'root' || node.componentName !== 'Container' || !repeatsRecords(node) && node.children?.length
-			|| (view !== 'cards' && view !== 'metric' && view !== 'board' && view !== 'chart' && !(view === 'shop' && table.catalog))) {
+			|| (view !== 'cards' && view !== 'table' && view !== 'metric' && view !== 'board' && view !== 'chart' && !(view === 'shop' && table.catalog))) {
 			throw new Error('请检查数据区块的关联表和展示方式 · ' + node.title);
 		}
 		if ((view === 'board' || view === 'chart') ? !table.fields.some(field => field.id === group) : group !== undefined) {
@@ -176,14 +206,27 @@ function validateSite(app: Application): void {
 			}
 		}
 	}
-	for (const item of app.site.pages) {
+	for (const { document: item, owner } of pageDocuments(app)) {
 		validatePage(item);
 		if (item.dataSources.some(source => Object.keys(source.config).length)) {
 			throw new Error(item.meta.name + ' · 公开页面不能包含本地数据源连接或样本');
 		}
-		visitPage(item.components[0], inspect);
+		const parts = owner && new Set<RecordPart>();
+		visitPage(item.components[0], (node, card) => {
+			if (owner && (node.shared || node.instanceOf || node.slot || node.customSlot)) {
+				throw new Error('管理页面不能包含共享组件或插槽 · ' + node.title);
+			}
+			validateRecordPart(node, card ? undefined : parts);
+			inspect(node, card);
+			const source = columnSource(node, owner);
+			if (source) {
+				const table = app.tables.find(item => item.id === source);
+				if (!table) { throw new Error('数据表格引用了不存在的表 · ' + source); }
+				for (const { field } of tableColumnStyles(node)) { fieldFor(table, field); }
+			}
+		});
 	}
-	validateShared(app.site.pages);
+	if (app.site) { validateShared(app.site.pages); }
 }
 
 /** Offsets match textarea selection ranges (UTF-16). Displayed columns count Unicode code points. */
@@ -260,7 +303,7 @@ function validateCatalog(app: Application, table: Table) {
 /** Validate cross-table references before the editor or generator changes any files. */
 export function validateApplication(input: unknown): Application {
 	const app = parseValue(definition, input);
-	validateSite(app);
+	validateLayouts(app);
 	const byId = new Map(app.tables.map(t => [t.id, t]));
 	distinct(app.tables.map(t => t.id), '数据表');
 	distinct(app.pages.map(p => p.tableId), '页面');
@@ -368,7 +411,7 @@ export function defaultPage(t: Table): AppPage {
 /** Report field consumers before an identifier change. Display names never alter the SQL schema. */
 export function referencesFor(app: Application, tableId: string, fieldId: string): string[] {
 	const result: string[] = [];
-	for (const item of app.site?.pages ?? []) {
+	for (const { document: item } of pageDocuments(app)) {
 		visitPage(item.components[0], (node, card) => {
 			if (node.props?.['data-collection'] === tableId && node.props['data-group'] === fieldId) {
 				result.push(item.meta.name + ' · 看板分组');
@@ -430,7 +473,7 @@ function ruleParent(app: Application, r: Rule): string | undefined {
 
 /** Refresh generated layer names in the working copy without overwriting a custom layer title. */
 export function setFieldLabel(app: Application, table: Table, field: Field, label: string) {
-	for (const page of app.site?.pages ?? []) {
+	for (const { document: page } of pageDocuments(app)) {
 		visitPage(page.components[0], (node, card) => {
 			if (card?.props?.['data-collection'] === table.id && node.props?.['data-field'] === field.id && node.title === field.label) {
 				node.title = label;
@@ -449,7 +492,7 @@ export function renameField(app: Application, tableId: string, from: string, to:
 	}
 	const replace = (id: string) => id === from ? to : id;
 	selected.id = parseValue(key, to);
-	for (const item of result.site?.pages ?? []) {
+	for (const { document: item } of pageDocuments(result)) {
 		visitPage(item.components[0], (node, card) => {
 			if (node.props?.['data-collection'] === tableId) {
 				for (const key of ['data-group', 'data-drill', 'data-measure']) {
@@ -490,6 +533,7 @@ export function renameField(app: Application, tableId: string, from: string, to:
 			t.catalog[prop] = replace(t.catalog[prop]);
 		}
 	}
+	changeColumnField(result, tableId, from, to);
 	for (const p of result.pages.filter(p => p.tableId === tableId)) {
 		p.fields = p.fields.map(replace);
 		p.columns = p.columns.map(replace);
@@ -540,7 +584,7 @@ export function customerApp(): Application {
 }
 
 /** A page patch replaces only named settings. The page's table is its identity, never a setting. */
-const pagePatch = page.omit({ tableId: true }).partial().strict().refine(
+const pagePatch = binding.omit({ tableId: true }).partial().strict().refine(
 	patch => Object.keys(patch).length > 0 && Object.values(patch).every(value => value !== undefined),
 	'请提供要修改的页面设置'
 );
@@ -562,7 +606,7 @@ const changes = z.array(z.discriminatedUnion('type', [
 	z.object({ type: z.literal('addField'), tableId: key, field, filter: z.boolean().optional() }).strict(),
 	z.object({ type: z.literal('setFieldLabel'), tableId: key, fieldId: key, label }).strict(),
 	z.object({ type: z.literal('setRule'), rule }).strict(),
-	z.object({ type: z.literal('setPage'), page }).strict(),
+	z.object({ type: z.literal('setPage'), page: binding }).strict(),
 	z.object({ type: z.literal('patchPage'), tableId: key, patch: pagePatch }).strict()
 ])).min(1, '请给出工程操作');
 
@@ -669,7 +713,9 @@ export function applyApplicationOperations(base: Application, input: unknown, sc
 			case 'setPage': {
 				const index = app.pages.findIndex(p => p.tableId === op.page.tableId);
 				if (index < 0) { throw new Error('未建表 · ' + op.page.tableId); }
-				app.pages[index] = op.page;
+				// A binding replacement cannot replace the authored canvas or the page shell.
+				const { layout, hideNavigation } = app.pages[index];
+				app.pages[index] = { ...op.page, ...(layout && { layout }), ...(hideNavigation !== undefined && { hideNavigation }) };
 				summary.push(`更新页面 · ${op.page.title}（${op.page.fields.join('、')}）`);
 				break;
 			}
