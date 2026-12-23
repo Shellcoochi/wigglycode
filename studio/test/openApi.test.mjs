@@ -122,6 +122,7 @@ test('启用状态保留旧版匿名写入，开启权限后只能经专用操�
 	assert.ok(spec.paths['/api/customers/{id}/disable'].post.responses[403]);
 	assert.equal(spec.paths['/api/followups/{id}/disable'], undefined);
 	assert.equal(spec.paths['/api/customers/{id}/history'], undefined);
+	assert.equal(spec.paths['/api/customers/{id}/actions'], undefined);
 });
 
 test('报销流程声明状态枚举、独立流转与只读审批历史，未登录时可先探测会话', () => {
@@ -149,6 +150,55 @@ test('报销流程声明状态枚举、独立流转与只读审批历史，未�
 	assert.deepEqual(history.security ?? spec.security, [token]);
 	assert.equal(body(history.responses[200]).items.$ref, '#/components/schemas/HistoryEntry');
 	assert.deepEqual(schemas.HistoryEntry.required, ['id', 'createdAt', 'member', 'organization', 'role', 'action', 'from', 'to']);
+	const available = paths['/api/expenses/{id}/actions'];
+	assert.deepEqual(available.parameters.map(item => item.name), ['id']);
+	assert.deepEqual(available.get.security ?? spec.security, [token]);
+	assert.deepEqual(body(available.get.responses[200]).items, action.parameters[1].schema);
+	assert.equal(body(available.get.responses[200]).uniqueItems, true);
+	for (const code of [401, 403, 404]) { assert.ok(available.get.responses[code]); }
+});
+
+test('回填和流程专属字段禁止普通写入，流转请求按操作声明可填值和合并后的必填约束', () => {
+	const app = expenseApproval();
+	const directory = customerApp();
+	app.tables.push(directory.tables[0]);
+	app.pages.push(directory.pages[0]);
+	app.access.roles[0].grants.push({ pageId: tablePageId('customers'), actions: ['view'] });
+	const [expenses] = app.tables;
+	expenses.form = { lookups: [{
+		field: 'applicant', tableId: 'customers', match: 'code', assign: [{ source: 'name', target: 'purpose' }], checks: []
+	}] };
+	const flow = expenses.workflow;
+	flow.nodeOnly = ['notes'];
+	app.pages[0].fields = app.pages[0].fields.filter(id => id !== 'notes');
+	Object.assign(flow.transitions[1], { handler: 'organization', fields: ['notes'], required: ['notes'] });
+	flow.transitions[2].fields = ['amount', 'notes'];
+	const { paths, components: { schemas } } = openApi(validateApplication(app));
+	assert.deepEqual(schemas['Create.expenses'].required, ['applicant', 'amount']);
+	for (const id of ['purpose', 'notes']) {
+		assert.equal(schemas['Record.expenses'].properties[id].readOnly, true);
+		assert.equal(schemas['Create.expenses'].properties[id], undefined);
+		assert.equal(schemas['Patch.expenses'].properties[id], undefined);
+	}
+	const { requestBody, responses } = paths['/api/expenses/{id}/transitions/{transitionId}'].post;
+	assert.equal(requestBody.required, false);
+	assert.deepEqual(body(requestBody).required, ['fields']);
+	assert.equal(body(requestBody).additionalProperties, false);
+	const variants = body(requestBody).properties.fields.anyOf;
+	assert.equal(variants.length, 2);
+	const [approve, sendBack] = variants;
+	assert.match(approve.title, /approve/);
+	assert.match(approve.description, /notes/);
+	assert.deepEqual(Object.keys(approve.properties), ['notes']);
+	assert.equal(approve.properties.notes.type, 'string');
+	assert.equal(approve.properties.notes.readOnly, undefined);
+	assert.equal(approve.required, undefined);
+	assert.equal(approve.additionalProperties, false);
+	assert.equal(sendBack.properties.amount.type, 'number');
+	assert.deepEqual(sendBack.properties.notes.type, ['string', 'null']);
+	for (const code of [400, 403, 409, 413, 415, 422]) { assert.ok(responses[code]); }
+	assert.ok(!schemas.HistoryEntry.required.includes('changes'));
+	assert.deepEqual(schemas.HistoryEntry.properties.changes.additionalProperties.type, ['string', 'number', 'boolean', 'null']);
 });
 
 test('纯门户构建产物保留页面、会话和健康检查，表单为空且没有业务接口', async () => {

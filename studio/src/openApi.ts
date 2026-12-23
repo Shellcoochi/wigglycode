@@ -5,6 +5,8 @@
 
 import { accessSchema } from './access';
 import { editableField, tablePageId, type Application, type Field, type Table } from './application';
+import { autofillFields } from './formEvents';
+import { fieldFor } from './recordFields';
 
 const positiveInteger = { type: 'integer', minimum: 1, maximum: Number.MAX_SAFE_INTEGER };
 const generated = { id: positiveInteger, createdAt: { type: 'string', format: 'date-time' } };
@@ -44,20 +46,28 @@ function fieldType(field: Field) {
 	}
 }
 
+/** A submitted value may clear an optional field. Workflow operations can tighten this per step. */
+function columnValue(field: Field, required: boolean) {
+	const value = fieldType(field);
+	return {
+		...value, title: field.label, type: required ? value.type : [value.type, 'null'],
+		...(required && field.type === 'text' && { pattern: '\\S' })
+	};
+}
+
 /** Request columns follow storage constraints. Responses may omit a column or mask a foreign key. */
 function recordSchemas(table: Table, protectedApp: boolean) {
 	const writable: Record<string, object> = {};
+	const autofill = autofillFields(table);
 	const columns = Object.fromEntries(table.fields.map(field => {
 		const active = field.id === table.activeFieldId;
 		const flow = field.id === table.workflow?.fieldId ? table.workflow : undefined;
 		// Legacy, unrestricted APIs accept the active flag on insert and patch. Forms never bind it.
-		const canWrite = editableField(table, field.id) || (active && !protectedApp);
-		const value = fieldType(field);
+		const canWrite = !autofill.has(field.id) && !table.workflow?.nodeOnly?.includes(field.id) &&
+			(editableField(table, field.id) || (active && !protectedApp));
 		const column = {
-			...value, title: field.label,
-			type: active || flow || field.required ? value.type : [value.type, 'null'],
+			...columnValue(field, active || !!flow || field.required),
 			...(!canWrite && { readOnly: true }),
-			...(field.required && field.type === 'text' && { pattern: '\\S' }),
 			...(active && { default: true }),
 			...(flow && { default: flow.initial, enum: [...new Set([flow.initial, ...flow.transitions.map(step => step.to)])] }),
 			...(table.catalog?.priceField === field.id && { minimum: 0.01, multipleOf: 0.01, maximum: Number.MAX_SAFE_INTEGER / 100 }),
@@ -68,14 +78,15 @@ function recordSchemas(table: Table, protectedApp: boolean) {
 		// A required foreign key is still mandatory on insert, even when the linked row is hidden on read.
 		if (protectedApp && field.type === 'reference') {
 			return [field.id, {
-				...column, type: [value.type, 'null'],
+				...column, type: [positiveInteger.type, 'null'],
 				description: `关联 ${field.reference}.id，关联记录超出当前成员的数据范围时返回 null`
 			}];
 		}
 		return [field.id, column];
 	}));
 	const patch = { type: 'object', properties: writable, additionalProperties: false };
-	const required = table.fields.filter(field => field.required && editableField(table, field.id)).map(field => field.id);
+	const required = table.fields.filter(field => field.required && field.id !== table.activeFieldId && Object.hasOwn(writable, field.id))
+		.map(field => field.id);
 	return {
 		['Record.' + table.id]: {
 			type: 'object', properties: { ...generated, ...columns }, required: Object.keys(generated), additionalProperties: false,
@@ -83,6 +94,30 @@ function recordSchemas(table: Table, protectedApp: boolean) {
 		},
 		['Create.' + table.id]: { ...patch, required },
 		['Patch.' + table.id]: patch
+	};
+}
+
+/**
+ * A field can belong to several actions, so an empty or partial body may match multiple
+ * variants. Required values are checked on the merged record, not the request alone.
+ */
+function transitionBody(table: Table) {
+	const variants = table.workflow!.transitions.flatMap(step => {
+		if (!step.fields?.length) { return []; }
+		const properties = Object.fromEntries(step.fields.map(id => {
+			const field = fieldFor(table, id);
+			return [id, columnValue(field, field.required || !!step.required?.includes(id))];
+		}));
+		return [{
+			title: step.name + ' · ' + step.id, type: 'object', properties, additionalProperties: false,
+			...(step.required?.length && { description: '与记录合并后必填的字段为 ' + step.required.join('、') + '。' })
+		}];
+	});
+	if (!variants.length) { return; }
+	return {
+		required: false,
+		description: '仅提交当前操作允许填写的字段，省略的字段保留原值。没有变更时可省略请求体。',
+		...json(complete({ fields: { anyOf: variants } }))
 	};
 }
 
@@ -104,7 +139,7 @@ function sessionGrants(guest: boolean) {
 		readFields: { ...fields, description: '可读业务字段。省略时全部可读，空数组仅返回系统字段。' },
 		writeFields: {
 			...fields, ...(guest && { maxItems: 0 }),
-			description: '持有新增或编辑权限时可写的业务字段。省略时可填写除启用状态与流程状态以外的可读字段。'
+			description: '允许写入的业务字段。普通写入排除状态、自动回填与流程专属字段。流转时还须在该操作的可填写范围内。'
 		}
 	};
 	return {
@@ -218,8 +253,8 @@ export function openApi(app: Application) {
 	const readErrors = { ...accessErrors, 400: failure('参数错误'), 500: failure('服务内部错误') };
 	const missing = { 404: failure(app.access ? '记录不存在或超出当前数据范围' : '记录不存在') };
 	const writeErrors = {
-		...readErrors, 403: failure(app.access ? '没有操作或字段写入权限、直接写入状态字段或跨站写入' : '不允许跨站写入'),
-		409: failure('唯一字段冲突、违反关联规则或记录状态不允许此操作'), 422: failure('手写校验未通过')
+		...readErrors, 403: failure('没有操作或字段写入权限、直接写入自动回填字段或跨站写入'),
+		409: failure('唯一字段冲突、违反关联规则或记录状态不允许此操作'), 422: failure('表单回填、跨表校验或手写校验未通过')
 	};
 	const inputErrors = { 413: failure('请求内容超过 1 MiB'), 415: failure('请提交 JSON 数据') };
 	const bodyErrors = { ...writeErrors, ...inputErrors };
@@ -325,7 +360,25 @@ export function openApi(app: Application) {
 			};
 		}
 		if (table.workflow) {
-			schemas.HistoryEntry = complete({ ...generated, member: text, organization: text, role: text, action: text, from: text, to: text });
+			const entry = complete({ ...generated, member: text, organization: text, role: text, action: text, from: text, to: text });
+			entry.properties.changes = {
+				type: 'object', additionalProperties: { type: ['string', 'number', 'boolean', 'null'] },
+				description: '本次操作变更且当前可读的字段值，不含关联编号。没有可展示的变更时省略。'
+			};
+			schemas.HistoryEntry = entry;
+			const transitionId = { type: 'string', enum: table.workflow.transitions.map(step => step.id) };
+			const requestBody = transitionBody(table);
+			paths[path + '/{id}/actions'] = {
+				parameters: [idParameter],
+				get: {
+					...operation('actions', '查看当前可办理操作 · '),
+					description: '按记录状态、成员角色、数据范围及操作指定的处理人范围筛选。',
+					responses: {
+						200: response('当前成员可以执行的流转操作标识', { type: 'array', items: transitionId, uniqueItems: true }),
+						...readErrors, ...missing
+					}
+				}
+			};
 			paths[path + '/{id}/history'] = {
 				parameters: [idParameter],
 				get: {
@@ -338,14 +391,15 @@ export function openApi(app: Application) {
 			};
 			paths[path + '/{id}/transitions/{transitionId}'] = {
 				parameters: [idParameter, {
-					in: 'path', name: 'transitionId', required: true, description: '从当前成员的应用定义中选择流转操作',
-					schema: { type: 'string', enum: table.workflow.transitions.map(step => step.id) }
+					in: 'path', name: 'transitionId', required: true, description: '从当前记录的 actions 接口返回值中选择',
+					schema: transitionId
 				}],
 				post: {
-					...operation('transition', '流转'), description: '操作须匹配成员角色及记录当前状态。已停用的记录不能流转。',
+					...operation('transition', '流转'), description: '服务端复核角色、处理人范围及状态，同一事务内更新字段、流转并写入历史。已停用的记录不能流转。',
+					...(requestBody && { requestBody }),
 					responses: {
-						200: response('流转后的记录', row), ...writeErrors, ...missing,
-						409: failure('记录已停用或状态已变更，请刷新后重试')
+						200: response('流转后的记录', row), ...bodyErrors, ...missing,
+						409: failure('记录已停用、流程版本或状态已变更、唯一字段冲突或违反关联规则')
 					}
 				}
 			};
