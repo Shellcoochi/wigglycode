@@ -30,7 +30,7 @@ type Command =
 const plan = z.object({ sql: z.array(z.string()), blocked: z.array(z.string()) });
 const version = z.string().regex(/^[0-9a-f]{16}$/);
 const files = [
-	'project-id.txt', 'version.txt', 'application.json', 'server.mjs', 'database.mjs', 'access.mjs', 'publication.mjs', 'build.mjs',
+	'project-id.txt', 'version.txt', 'application.json', 'server.mjs', 'database.mjs', 'access.mjs', 'publication.mjs', 'sync.mjs', 'build.mjs',
 	'custom/validate.mjs', 'public/index.html', 'public/app.js', 'public/app.css', 'public/forms.json',
 	'package.json', 'schema.sql', 'Dockerfile', 'compose.yaml'
 ];

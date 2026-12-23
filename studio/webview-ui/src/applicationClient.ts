@@ -4,6 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import type { Grant } from '../../src/access';
+import type { SyncRun } from '../../src/syncFiles';
 import type { Application, Table } from '../../src/application';
 import type { PageSchema } from '../../src/pageModel';
 import type { HistoryEntry, Order, Records } from './applicationRecords';
@@ -58,6 +59,10 @@ export async function openSession(token: string, lifetime: AbortSignal, expired:
 			(selected === undefined ? '' : '?version=' + selected), { signal }),
 		decide: (table, id, decision) => request<Versions>(pathFor(table) + '/' + id + '/versions', {
 			method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(decision)
+		}),
+		syncRuns: (table, signal) => request<SyncRun[]>(pathFor(table) + '/sync', { signal }),
+		synchronize: (table, input) => request<SyncRun>(pathFor(table) + '/sync', {
+			method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input)
 		}),
 		list(table, query, signal, fields) {
 			const params = new URLSearchParams(query);

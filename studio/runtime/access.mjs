@@ -136,11 +136,24 @@ export function authorizeWorkflow(session, table, transitionId) {
 	return step;
 }
 
+/** Never disclose a source mapping unless the member can write every mapped field. */
+export function allowedSources(table, session, grant) {
+	if (!session.member || table.publication || table.workflow || table.catalog ||
+		!['open', 'create', 'update'].every(action => grant.actions.includes(action))) { return []; }
+	return (table.sources ?? []).filter(source => source.mappings.every(({ field }) =>
+		readable(grant, field) && (!grant.writeFields || grant.writeFields.includes(field))));
+}
+
 /** Project field metadata together with lifecycle bindings so clients cannot infer hidden columns. */
 function visibleTable(table, grant, session) {
 	const { workflow, activeFieldId, catalog, form, publication, ...result } = table;
 	if (publication && editorialRole(table, session)) { result.editorialRole = editorialRole(table, session); }
 	result.fields = table.fields.filter(field => readable(grant, field.id));
+	if (table.sources) {
+		const allowed = allowedSources(table, session, grant);
+		if (allowed.length) { result.sources = allowed; }
+		else { delete result.sources; }
+	}
 	if (activeFieldId && readable(grant, activeFieldId)) { result.activeFieldId = activeFieldId; }
 	if (catalog && Object.values(catalog).every(id => readable(grant, id)) && (!activeFieldId || result.activeFieldId)) {
 		result.catalog = catalog;

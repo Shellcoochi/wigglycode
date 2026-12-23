@@ -7,6 +7,7 @@ import { useEffect, useState } from 'react';
 import { visitPage, type Application, type Table } from '../../src/application';
 import { autofillFields } from '../../src/formEvents';
 import { previewEditions, type Decision, type Versions } from './publication';
+import type { SyncRequest, SyncRun } from '../../src/syncFiles';
 import { assignedValues, dependsOn, lookupProblem } from './formLookups';
 import type { AggregateBucket, AggregateQuery } from '../../src/dashboard';
 import { fieldFor, sampleRows, type Choices, type Row, type Value } from './studio/RecordFields';
@@ -83,6 +84,8 @@ export interface Records {
 	reading?: boolean;
 	versions(table: Table, id: number, signal: AbortSignal, selected?: number): Promise<Versions>;
 	decide(table: Table, id: number, decision: Decision): Promise<Versions>;
+	syncRuns(table: Table, signal: AbortSignal): Promise<SyncRun[]>;
+	synchronize(table: Table, input: SyncRequest): Promise<SyncRun>;
 	list(table: Table, query: string, signal: AbortSignal, fields?: readonly string[]): Promise<Row[]>;
 	count(table: Table, signal: AbortSignal): Promise<number>;
 	aggregate(table: Table, query: AggregateQuery, signal: AbortSignal): Promise<AggregateBucket[]>;
@@ -195,6 +198,7 @@ export function previewRecords(app: Application): Records & { initialRows: Choic
 		}
 	}
 	const history = new Map<string, HistoryEntry[]>();
+	const batches = new Map<string, SyncRun[]>();
 	const orders = new Map<string, Map<string, Order>>();
 	const saved = new Map<string, Set<number>>();
 
@@ -249,6 +253,39 @@ export function previewRecords(app: Application): Records & { initialRows: Choic
 		initialRows: Object.fromEntries(tables),
 		async versions(table, id, _signal, selected) { return editions.view(table, id, selected); },
 		async decide(table, id, decision) { return editions.decide(table, id, decision); },
+		async syncRuns(table) { return batches.get(table.id) ?? []; },
+		async synchronize(table, input) {
+			const source = table.sources!.find(item => item.id === input.sourceId)!;
+			const rows = tables.get(table.id)!;
+			// Preview writes replace whole rows. Restoring the original row references undoes the batch.
+			const before = rows.slice();
+			const entries = batches.get(table.id) ?? [];
+			const result: SyncRun = {
+				id: (entries[0]?.id ?? 0) + 1, sourceId: source.id, createdAt: new Date().toISOString(),
+				total: input.rows.length, inserted: 0, updated: 0, unchanged: 0, retryOf: input.retryOf
+			};
+			let index = 0;
+			try {
+				for (; index < input.rows.length; index++) {
+					const values = Object.fromEntries(source.mappings.map(pair => [pair.field, input.rows[index][pair.column]]));
+					const previous = rows.find(row => row[source.key] === values[source.key]);
+					if (previous && Object.keys(values).every(key => previous[key] === values[key])) { result.unchanged++; }
+					else if (previous) {
+						await this.write({ table, action: 'update', id: previous.id }, values);
+						result.updated++;
+					} else {
+						await this.write({ table, action: 'create' }, values);
+						result.inserted++;
+					}
+				}
+			} catch (error) {
+				rows.splice(0, rows.length, ...before);
+				result.inserted = result.updated = result.unchanged = 0;
+				result.failure = { row: index + 1, message: error.message };
+			}
+			batches.set(table.id, [result, ...entries.slice(0, 19)]);
+			return result;
+		},
 		async list(table, query, _signal, fields) {
 			const filters = new URLSearchParams(query);
 			const before = filters.get('$before');

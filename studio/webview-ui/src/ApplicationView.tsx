@@ -13,6 +13,7 @@ import type { Account } from './applicationClient';
 import { availableTransitions, editableRecord, previewRecords, requiresOwnership, useQuery, type HistoryEntry, type Records, type RecordTask as Task } from './applicationRecords';
 import { CollectionContext, collectionComponents, collectionQueries } from './Collections';
 import { downloadJson } from './download';
+import { SyncDialog } from './SyncDialog';
 import { Button } from './components/ui/button';
 import { Input } from './components/ui/input';
 import { Toaster } from './components/ui/sonner';
@@ -286,6 +287,7 @@ function RecordList({ app, forms, records, preview, page }: Design & DataView & 
 	const create = can(account, table, 'create');
 	const update = page.fields.length > 0 && can(account, table, 'update');
 	const disable = can(account, table, 'disable');
+	const [syncing, showSync] = useState(false);
 	const [query, setQuery] = useState('');
 	const { dialogs, open, refresh, revision } = useRecordDialogs({ app, forms, records, preview }, table);
 	const { data, error } = useQuery(useCallback(async signal => {
@@ -328,6 +330,7 @@ function RecordList({ app, forms, records, preview, page }: Design & DataView & 
 				{data && page.filters.map(id => <FieldInput key={id} app={app} table={table} field={fieldFor(table, id)} filter choices={data.choices}
 					initial={new URLSearchParams(query).get(id)} />)}
 				<Button type="submit" variant="secondary">查询</Button>
+				{!!table.sources?.length && <ActionButton icon="refresh" onClick={() => showSync(true)}>数据同步</ActionButton>}
 				{!preview && can(account, table, 'export') && <ExportRecords key={query} table={table} records={records} query={query} />}
 				{query && <Button type="reset" variant="ghost">清除筛选</Button>}
 				<ActionButton icon="refresh" title="刷新列表" variant="ghost" size="icon" onClick={refresh} />
@@ -369,6 +372,7 @@ function RecordList({ app, forms, records, preview, page }: Design & DataView & 
 			</div>}
 			{data && <footer>共 {data.rows.length} 条记录</footer>}
 		</section>
+		{syncing && <SyncDialog table={table} records={records} refresh={refresh} close={() => showSync(false)} demo={!!preview} />}
 		{dialogs}
 	</main>;
 }

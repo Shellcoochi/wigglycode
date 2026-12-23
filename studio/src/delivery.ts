@@ -29,7 +29,7 @@ const manifest = '.wiggly-deploy.json';
 const control = '.wiggly-service.json';
 const identityFiles = ['project-id.txt', 'version.txt'];
 const files = [
-	...identityFiles, 'application.json', 'server.mjs', 'database.mjs', 'access.mjs', 'publication.mjs',
+	...identityFiles, 'application.json', 'server.mjs', 'database.mjs', 'access.mjs', 'publication.mjs', 'sync.mjs',
 	'custom/validate.mjs', 'public/index.html', 'public/app.js', 'public/app.css', 'public/forms.json',
 	'package.json', 'schema.sql', 'build.mjs', 'Dockerfile', 'compose.yaml'
 ];

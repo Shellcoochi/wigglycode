@@ -1,0 +1,15 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+.sync-dialog fieldset { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
+.sync-dialog label, .sync-upload, .sync-run, .sync-mapping { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.sync-dialog select, .sync-upload input { flex: 1 1 200px; min-width: 0; }
+.sync-upload input::file-selector-button { cursor: pointer; margin-right: 8px; }
+.sync-dialog textarea { border: 1px solid var(--border); border-radius: 8px; padding: 10px; font: 13px/1.6 monospace; resize: vertical; }
+.sync-dialog summary { cursor: pointer; }
+.sync-dialog footer, .sync-run { padding-top: 12px; border-top: 1px solid var(--border); margin-top: 12px; }
+.sync-run span { flex: 1 1 280px; }
+.sync-mapping span, .sync-ok, .sync-upload input::file-selector-button { color: var(--color-secondary-foreground); background: var(--color-secondary); padding: 5px 10px; border-radius: 6px; }
+.sync-mapping span { font-size: 12px; }

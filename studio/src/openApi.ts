@@ -316,6 +316,39 @@ export function openApi(app: Application) {
 				}
 			};
 		}
+		if (table.sources) {
+			const counter = { type: 'integer', minimum: 0 };
+			const result = complete({ ...generated, sourceId: text, total: positiveInteger, inserted: counter, updated: counter, unchanged: counter });
+			result.properties.retryOf = positiveInteger;
+			result.properties.failure = complete({ row: positiveInteger, message: text });
+			const batches = table.sources.map(source => {
+				const columns = Object.fromEntries(source.mappings.map(({ column, field }) => {
+					const target = fieldFor(table, field);
+					return [column, columnValue(target, target.required || source.key === field)];
+				}));
+				const batch = complete({
+					sourceId: { const: source.id }, requestId: { ...text, pattern: '^[a-zA-Z0-9_-]{1,80}$' },
+					rows: { type: 'array', items: complete(columns), minItems: 1, maxItems: 1000 }
+				});
+				batch.properties.retryOf = positiveInteger;
+				return { ...batch, title: source.name, description: '按 ' + source.key + ' 匹配并更新已有记录，未匹配时新增。' };
+			});
+			paths[path + '/sync'] = {
+				get: {
+					...operation('syncRuns', '查询同步批次 · '),
+					responses: { 200: response('当前成员可见的最近 20 批', { type: 'array', items: result }), ...readErrors }
+				},
+				post: {
+					...operation('sync', '按唯一键同步 · '),
+					description: '只提交映射列，使用源列名和目标字段的 JSON 类型。网络重试复用 requestId。修正后使用新的 requestId 和原失败编号 retryOf。',
+					requestBody: { required: true, ...json({ oneOf: batches }) },
+					responses: {
+						200: response('批次回执。含 failure 时整批已撤销，row 从第 1 条数据起算。', result),
+						...readErrors, ...inputErrors, 409: failure('批次内容变化或重跑编号不适用')
+					}
+				}
+			};
+		}
 		paths[path] = {
 			get: {
 				...operation('list', '查询'), ...(publicRead && optionalToken), parameters,

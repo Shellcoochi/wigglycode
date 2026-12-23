@@ -1,6 +1,6 @@
 FROM node:24-bookworm-slim
 WORKDIR /app
-COPY server.mjs database.mjs access.mjs publication.mjs build.mjs application.json version.txt project-id.txt package.json ./
+COPY server.mjs database.mjs access.mjs publication.mjs sync.mjs build.mjs application.json version.txt project-id.txt package.json ./
 COPY --chown=node:node schema.sql ./
 COPY public/index.html public/app.js public/app.css public/forms.json ./public/
 COPY custom/validate.mjs ./custom/

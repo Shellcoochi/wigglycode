@@ -6,6 +6,7 @@
 import { z } from 'zod';
 import { accessSchema, validateAccess } from './access';
 import { formDependencies, formSchema, validateFormEvents } from './formEvents';
+import { fileSources, validateSources } from './dataSync';
 import { validateWorkflow, workflowSchema } from './workflow';
 import { publicationSchema, validatePublication } from './publication';
 import { findNode, identifier as pageId, pageSchema, routePath, parseValue, validatePage, type DesignerNode } from './pageModel';
@@ -23,6 +24,7 @@ const field = z.object({
 }).strict();
 const table = z.object({
 	publication: publicationSchema.optional(),
+	sources: fileSources.optional(),
 	id: key, name: label, x: z.number().finite(), y: z.number().finite(),
 	fields: z.array(field).min(1, '每张表至少需要一个业务字段'), activeFieldId: key.optional(), workflow: workflowSchema.optional(), form: formSchema.optional(),
 	catalog: z.object({ nameField: key, priceField: key, stockField: key }).strict().optional()
@@ -272,6 +274,7 @@ export function validateApplication(input: unknown): Application {
 		distinct(['id', 'createdAt', 'q', 'constructor', 'prototype', ...t.fields.map(f => f.id)], t.name);
 		validateWorkflow(app, t, tablePageId(t.id));
 		validateCatalog(app, t);
+		validateSources(app, t, tablePageId(t.id));
 		if (t.activeFieldId && !t.fields.some(f => f.id === t.activeFieldId && f.type === 'boolean' && !f.unique)) {
 			throw new Error(`${t.name} 的启用状态应绑定非唯一布尔字段`);
 		}
@@ -381,6 +384,9 @@ export function referencesFor(app: Application, tableId: string, fieldId: string
 	}
 	const t = app.tables.find(t => t.id === tableId);
 	if (t && formDependencies(t).has(fieldId)) { result.push('表单事件 · 输入或回填'); }
+	for (const source of t?.sources ?? []) {
+		if (source.mappings.some(item => item.field === fieldId)) { result.push('数据同步 · ' + source.name); }
+	}
 	for (const owner of app.tables) {
 		if (owner.form?.lookups.some(rule => rule.tableId === tableId && (rule.match === fieldId ||
 			[...rule.assign, ...rule.checks].some(item => item.source === fieldId)))) {
@@ -454,6 +460,10 @@ export function renameField(app: Application, tableId: string, from: string, to:
 		});
 	}
 	if (t.activeFieldId === from) { t.activeFieldId = to; }
+	for (const source of t.sources ?? []) {
+		source.key = replace(source.key);
+		for (const pair of source.mappings) { pair.field = replace(pair.field); }
+	}
 	if (t.workflow?.fieldId === from) { t.workflow.fieldId = to; }
 	if (t.workflow?.nodeOnly) { t.workflow.nodeOnly = t.workflow.nodeOnly.map(replace); }
 	for (const step of t.workflow?.transitions ?? []) {
@@ -545,7 +555,7 @@ const changes = z.array(z.discriminatedUnion('type', [
 		type: z.literal('createCardPage'), id: pageId, name: label, tableId: key, fields: z.array(key).min(1)
 	}).strict(),
 	z.object({ type: z.literal('setPageText'), pageId, nodeId: pageId, text: label }).strict(),
-	z.object({ type: z.literal('createTable'), table: table.omit({ x: true, y: true, workflow: true, catalog: true, form: true, publication: true }) }).strict(),
+	z.object({ type: z.literal('createTable'), table: table.omit({ x: true, y: true, workflow: true, catalog: true, form: true, publication: true, sources: true }) }).strict(),
 	z.object({ type: z.literal('addField'), tableId: key, field, filter: z.boolean().optional() }).strict(),
 	z.object({ type: z.literal('setFieldLabel'), tableId: key, fieldId: key, label }).strict(),
 	z.object({ type: z.literal('setRule'), rule }).strict(),

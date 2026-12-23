@@ -10,7 +10,7 @@ import { applyPageOperations, findNode, findParentNodeId, type PageSchema } from
 import { validateShared } from '../../../src/sharedComponents';
 import { changeLayout, deviceAt, type Device } from '../../../src/pageLayout';
 import { blankSitePage, cardPage, collectionBlock, portalTemplate } from '../../../src/site';
-import { contentStudio, expenseApproval, salesBoard, storefront, venueBooking } from '../../../src/starters';
+import { contentStudio, dataHub, expenseApproval, salesBoard, storefront, venueBooking } from '../../../src/starters';
 import { host } from './host';
 import { Input } from '../components/ui/input';
 import { Canvas, type CardOccurrence } from './Canvas';
@@ -325,6 +325,7 @@ export function PageWorkspace({ app, update, send, base, layouts, template, show
 			<div className="start-options">
 				<button onClick={portal}><Icon name="globe" /><h2>门户网站</h2><small>首页、作品、关于</small></button>
 				<button onClick={() => openTemplate(customerApp())}><Icon name="table" /><h2>客户管理</h2><small>业务表单和关联数据</small></button>
+				<button onClick={() => openTemplate(dataHub())}><Icon name="refresh" /><h2>数据同步</h2><small>门店 CSV、线上 JSON 合并客户</small></button>
 				<button onClick={() => openTemplate(contentStudio())}><Icon name="note" /><h2>内容管理</h2><small>草稿、审核、定时发布与版本历史</small></button>
 				<button onClick={() => openTemplate(salesBoard())}><Icon name="dashboard" /><h2>销售看板</h2><small>指标、分组与订单，成员登录</small></button>
 				<button onClick={() => openTemplate(expenseApproval())}><Icon name="layers" /><h2>费用报销</h2><small>申请、审批、退回与重提</small></button>

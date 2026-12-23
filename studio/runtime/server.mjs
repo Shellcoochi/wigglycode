@@ -7,6 +7,7 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, unlinkSync, unwatchF
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { backup, DatabaseSync } from 'node:sqlite';
+import { synchronize, syncRuns } from './sync.mjs';
 import { authenticate, authorize, authorizePayment, authorizeStore, authorizeWorkflow, issueMember, revokeMember, visibleForms, visibleSchema } from './access.mjs';
 import { actions, aggregate, count, detail, favorites, fulfillOrder, history, list, migrate, migrationPlan, orders, placeOrder, RequestError, schemaSql, setFavorite, transition, write } from './database.mjs';
 import { decidePublication, versions } from './publication.mjs';
@@ -108,6 +109,16 @@ async function route(request, response, { application, database, validate, versi
 		return send(response, 200, visibleForms(forms, session, application));
 	}
 	authorize(session);
+	const sync = /^\/api\/(?<tableId>[^/]+)\/sync$/.exec(pathname)?.groups;
+	if (sync) {
+		const target = application.tables.find(item => item.id === sync.tableId);
+		if (!target?.sources) { throw new RequestError(404, '接口不存在'); }
+		if (method === 'GET') { return send(response, 200, syncRuns(database, target, session)); }
+		if (method === 'POST') {
+			return send(response, 200, synchronize(database, application, target, session, await readRecord(request), validate));
+		}
+		throw new RequestError(405, '此接口不支持该操作');
+	}
 	const match = recordPath.exec(pathname)?.groups;
 	const table = match && application.tables.find(table => table.id === match.tableId);
 	if (!table || (match.store && !table.catalog)) {

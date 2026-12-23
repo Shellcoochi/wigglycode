@@ -13,6 +13,7 @@ import { ActionButton, Dialog, Icon, nextId, type Editor } from './controls';
 import { sample, fieldFor, pageFor, type Value } from './RecordFields';
 import { Validation } from './Validation';
 import { FormEvents } from './FormEvents';
+import { SyncSources } from './SyncSources';
 import './display.css';
 
 function relations(app: Application) {
@@ -233,6 +234,7 @@ export function Pages({ app, update, send, table, mode, setMode, editFields }: E
 			</>}
 		</section>
 		{mode === 'fields' && <FormEvents app={app} table={table} update={update} />}
+		{mode === 'columns' && <SyncSources app={app} table={table} update={update} />}
 		<section>
 				<div className="row"><h3>记录标题</h3><span className="grow" />
 					<ActionButton icon="code" onClick={() => setEditing('display')}>编辑表达式</ActionButton>

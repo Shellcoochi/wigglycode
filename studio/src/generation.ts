@@ -73,7 +73,7 @@ export async function buildSource(assets: string, node: string, directory: strin
 			}
 		})
 	};
-	for (const name of ['README.md', 'Dockerfile', 'compose.yaml', 'build.mjs', 'server.mjs', 'database.mjs', 'access.mjs', 'publication.mjs', 'check-validation.mjs']) {
+	for (const name of ['README.md', 'Dockerfile', 'compose.yaml', 'build.mjs', 'server.mjs', 'database.mjs', 'access.mjs', 'publication.mjs', 'sync.mjs', 'check-validation.mjs']) {
 		files[name] = await read('runtime/' + name);
 	}
 	const sources: Record<string, string> = JSON.parse(await read('webview-dist/client-sources.json'));

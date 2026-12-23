@@ -7,6 +7,34 @@ import type { Grant, Role } from './access';
 import { customerApp, defaultPage, tablePageId, validateApplication, type Application, type Table } from './application';
 import { collectionBlock, group, picture, section, sitePage, text } from './site';
 
+/** Two independent file feeds reconcile the same customer by business code, never by row position. */
+export function dataHub(): Application {
+	const [customers] = customerApp().tables;
+	customers.sources = [
+		{
+			id: 'branches', name: '门店名单', format: 'csv', key: 'code',
+			mappings: [{ column: '编号', field: 'code' }, { column: '名称', field: 'name' }, { column: '电话', field: 'phone' }]
+		},
+		{
+			id: 'online', name: '线上客户', format: 'json', key: 'code',
+			mappings: [{ column: 'customerNo', field: 'code' }, { column: 'company', field: 'name' }, { column: 'mobile', field: 'phone' }]
+		}
+	];
+	const pageId = tablePageId(customers.id);
+	const writer: Role = { id: crypto.randomUUID(), name: '数据专员', grants: [
+		{ pageId, actions: ['view', 'open', 'create', 'update'], scope: 'organization' }
+	] };
+	const viewer: Role = { id: crypto.randomUUID(), name: '业务查询', grants: [
+		{ pageId, actions: ['view', 'open'], scope: 'organization', readFields: ['code', 'name'] }
+	] };
+	return validateApplication({
+		version: 1, name: '客户数据同步', tables: [customers], rules: [], pages: [defaultPage(customers)],
+		access: { roles: [writer, viewer], organizations: [
+			{ id: crypto.randomUUID(), name: '总部', roleIds: [writer.id, viewer.id] }
+		] }
+	});
+}
+
 /** A collection inside an existing section shares its horizontal margins. */
 function insetCollection(view: Parameters<typeof collectionBlock>[0], table: Table, groupId?: string, fieldIds?: string[]) {
 	const block = collectionBlock(view, table, groupId, fieldIds);

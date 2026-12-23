@@ -56,6 +56,13 @@ const historySql = `CREATE TABLE "_wiggly_history" (
 const historyFieldsSql = `CREATE TABLE "_wiggly_history_fields" (
 	historyId INTEGER PRIMARY KEY REFERENCES "_wiggly_history"(id), changes TEXT NOT NULL
 ) STRICT`;
+// Only lineage and outcomes are retained. Raw source records are never copied into audit storage.
+const syncRunsSql = `CREATE TABLE "_wiggly_sync_runs" (
+	id INTEGER PRIMARY KEY, tableId TEXT NOT NULL, memberId TEXT NOT NULL, sourceId TEXT NOT NULL,
+	requestId TEXT NOT NULL, digest TEXT NOT NULL, definition TEXT NOT NULL, result TEXT NOT NULL,
+	createdAt TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+	UNIQUE (tableId, memberId, requestId)
+) STRICT`;
 const instancesSql = `CREATE TABLE "_wiggly_instances" (
 	tableId TEXT NOT NULL, recordId INTEGER NOT NULL, revision TEXT NOT NULL, finished INTEGER NOT NULL,
 	PRIMARY KEY (tableId, recordId)
@@ -137,6 +144,7 @@ export function migrationPlan(database, application) {
 		{ name: '_wiggly_editions', sql: editionsSql, enabled: application.tables.some(table => table.publication) },
 		{ name: '_wiggly_members', sql: membersSql, enabled: application.access },
 		{ name: '_wiggly_ownership', sql: ownershipSql, enabled: application.access },
+		{ name: '_wiggly_sync_runs', sql: syncRunsSql, enabled: application.tables.some(table => table.sources) },
 		{ name: '_wiggly_history', sql: historySql, enabled: hasWorkflow },
 		{ name: '_wiggly_history_fields', sql: historyFieldsSql, enabled: hasWorkflow },
 		{ name: '_wiggly_instances', sql: instancesSql, enabled: hasWorkflow },
@@ -659,7 +667,7 @@ export function write(database, application, table, operation, id, changes, vali
 	if (flow && Object.hasOwn(changes, flow.fieldId)) {
 		throw new RequestError(403, '流程状态只能通过流转操作修改');
 	}
-	return transaction(database, () => {
+	const commit = () => {
 		const previous = operation === 'create' ? undefined : previousRow(database, table, id, session);
 		if (flow && previous && (previous[flow.fieldId] !== flow.initial || lockedInstance(database, table, id))) {
 			throw new RequestError(409, '仅初始状态的记录可编辑或停用');
@@ -698,7 +706,9 @@ export function write(database, application, table, operation, id, changes, vali
 			}
 			throw error;
 		}
-	});
+	};
+	// Synchronization takes the write lock once for all rows, including ownership and the run receipt.
+	return database.isTransaction ? commit() : transaction(database, commit);
 }
 
 /** The role determines eligible actions. Ownership can further restrict the handler of a specific record. */

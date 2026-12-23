@@ -289,7 +289,7 @@ export function Workflows({ app, update, onAccess }: Editor & { onAccess: () => 
 				<ActionButton icon="shield" variant="default" onClick={onAccess}>设置角色权限</ActionButton>
 			</>}
 		</div>}
-		{!flow && !table.catalog && !table.activeFieldId &&
+		{!flow && !table.catalog && !table.activeFieldId && !table.sources &&
 			<PublicationSettings key={table.id} app={app} table={table} update={update} onAccess={onAccess} />}
 		{edit && <WorkflowDialog app={app} table={table} update={update} edit={edit} close={() => open(undefined)} />}
 	</section>;

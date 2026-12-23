@@ -26,7 +26,7 @@ function application(directory) {
 	for (const name of ['custom', 'public', 'data']) {
 		mkdirSync(join(root, name));
 	}
-	for (const name of ['server.mjs', 'database.mjs', 'access.mjs', 'publication.mjs', 'Dockerfile', 'compose.yaml']) {
+	for (const name of ['server.mjs', 'database.mjs', 'access.mjs', 'publication.mjs', 'sync.mjs', 'Dockerfile', 'compose.yaml']) {
 		copyFileSync(join(import.meta.dirname, '../runtime', name), join(root, name));
 	}
 	const write = (name, value) => writeFileSync(join(root, name), value);
