@@ -3,7 +3,8 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { useState } from 'react';
+import { useLayoutEffect, useState } from 'react';
+import type { DesignScope } from '../../../src/designScope';
 import { readableFields, requiredWorkflowFields, writableFields, type Grant } from '../../../src/access';
 import { appendField, editableField, tablePageId, validateApplication, type Application, type Table } from '../../../src/application';
 import { autofillFields, formDependencies } from '../../../src/formEvents';
@@ -255,10 +256,14 @@ function Diagram({ app, table, open }: Pick<Props, 'app' | 'table'> & { open: (e
 	</div>;
 }
 
-export function Workflows({ app, update, onAccess }: Editor & { onAccess: () => void }) {
+export function Workflows({ app, update, onAccess, scopeRef }: Editor & { onAccess: () => void; scopeRef: { current?: DesignScope } }) {
 	const [selected, select] = useState(() => app.tables.find(item => item.workflow)?.id);
 	const [edit, open] = useState<Edit>();
 	const table = app.tables.find(item => item.id === selected) ?? app.tables[0];
+	useLayoutEffect(() => {
+		scopeRef.current = { kind: 'table', tableId: table.id };
+		return () => { scopeRef.current = undefined; };
+	}, [scopeRef, table.id]);
 	const flow = table.workflow;
 	const hasRoles = participants(app, tablePageId(table.id)).length > 0;
 	return <section className="content stack workflow-panel">

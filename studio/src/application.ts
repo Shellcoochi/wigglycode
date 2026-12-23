@@ -7,6 +7,8 @@ import { z } from 'zod';
 import { accessSchema, validateAccess } from './access';
 import { formDependencies, formSchema, validateFormEvents } from './formEvents';
 import { fileSources, validateSources } from './dataSync';
+import { designEdits, editDesign } from './designEdits';
+import { checkPropagation, checkTarget, resolveScope, type DesignScope } from './designScope';
 import { validateWorkflow, workflowSchema } from './workflow';
 import { publicationSchema, validatePublication } from './publication';
 import { findNode, identifier as pageId, pageSchema, routePath, parseValue, validatePage, type DesignerNode } from './pageModel';
@@ -544,6 +546,7 @@ const pagePatch = page.omit({ tableId: true }).partial().strict().refine(
 );
 
 const changes = z.array(z.discriminatedUnion('type', [
+	...designEdits,
 	z.object({ type: z.literal('name'), name: label }).strict(),
 	z.object({
 		type: z.literal('createPage'), id: pageId, name: label,
@@ -577,10 +580,12 @@ function describePagePatch(patch: z.infer<typeof pagePatch>): string {
 }
 
 /** Models may contribute declarative edits, never migrations, source files or deployment commands. */
-export function applyApplicationOperations(base: Application, input: unknown) {
+export function applyApplicationOperations(base: Application, input: unknown, scope: DesignScope = { kind: 'application' }) {
+	resolveScope(base, scope);
 	const app = structuredClone(base);
 	const summary: string[] = [];
 	for (const op of parseValue(changes, input)) {
+		checkTarget(app, scope, op);
 		switch (op.type) {
 			case 'createPage': {
 				const blocks = op.sections.map(({ heading, body, link }, index) => {
@@ -675,8 +680,11 @@ export function applyApplicationOperations(base: Application, input: unknown) {
 				Object.assign(current, op.patch);
 				break;
 			}
+			default: summary.push(editDesign(app, op));
 		}
 	}
 	if (!pageCount(app)) { throw new Error('请至少创建一个页面或数据表'); }
-	return { app: validateApplication(syncShared(base, app)), summary };
+	const result = validateApplication(syncShared(base, app));
+	checkPropagation(base, result, scope);
+	return { app: result, summary };
 }

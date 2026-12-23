@@ -42,3 +42,10 @@
 .studio .ai-preview del { color: var(--quiet); }
 .studio .ai-preview del::before { content: "−"; color: var(--studio-gitDecoration-deletedResourceForeground, var(--quiet)); }
 .studio .ai-preview ins::before { content: "+"; color: var(--studio-gitDecoration-addedResourceForeground, var(--link)); }
+
+.studio .ai-preview h3 { overflow-wrap: anywhere; }
+.studio .ai-preview p { line-height: 1.65; }
+.studio .ai-preview dl { margin: 0; }
+.studio .ai-preview dd { margin: 0; min-width: 0; }
+.studio .ai-preview ins { background: color-mix(in srgb, var(--link) 6%, transparent); }
+.studio .ai-preview del { background: color-mix(in srgb, var(--studio-errorForeground) 6%, transparent); }

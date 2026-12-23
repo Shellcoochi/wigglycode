@@ -5,6 +5,7 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { customerApp, emptyApp, pageCount, tablePageId, validateApplication, type Application } from '../../../src/application';
+import type { DesignScope } from '../../../src/designScope';
 import { materialize, type Forms } from '../../../src/forms';
 import { applyPageOperations, findNode, findParentNodeId, type PageSchema } from '../../../src/pageModel';
 import { validateShared } from '../../../src/sharedComponents';
@@ -77,6 +78,7 @@ function NewPage({ close, add, app, start }: {
 }
 
 interface Props extends Editor {
+	scopeRef: { current?: DesignScope };
 	template?: Application;
 	showTemplate: (value?: Application) => void;
 	base: Application;
@@ -122,7 +124,7 @@ function SelectionPath({ editing }: { editing: PageEditing }) {
 }
 
 /** Page selection and viewport size are editor state. Neither is written to the published site. */
-export function PageWorkspace({ app, update, send, base, layouts, template, showTemplate, route, navigate, preview, exitPreview, shortcut }: Props) {
+export function PageWorkspace({ app, update, send, scopeRef, base, layouts, template, showTemplate, route, navigate, preview, exitPreview, shortcut }: Props) {
 	const [viewport, setViewport] = useState(sizes.desktop);
 	const device = deviceAt(viewport);
 	const [selection, setSelection] = useState<Bookmark['selection']>();
@@ -163,6 +165,16 @@ export function PageWorkspace({ app, update, send, base, layouts, template, show
 	}
 	const table = visible.tables.find(item => tablePageId(item.id) === current?.id);
 	const expanded = preview || !!template;
+	// The toolbar reads this only when opening the dialog. Selection changes never re-render the workbench.
+	useLayoutEffect(() => {
+		if (expanded) { return; }
+		if (table) { scopeRef.current = { kind: 'table', tableId: table.id }; }
+		if (page) {
+			scopeRef.current = selected ? { kind: 'selection', pageId: page.meta.id, nodeId: selected }
+				: { kind: 'page', pageId: page.meta.id };
+		}
+		return () => { scopeRef.current = undefined; };
+	}, [expanded, page?.meta.id, selected, table?.id, scopeRef]);
 	const index = page ? site!.pages.indexOf(page) : -1;
 	const design = useMemo(() => {
 		if (template) { return materialize(template); }

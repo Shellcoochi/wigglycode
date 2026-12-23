@@ -6,7 +6,9 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { validateApplication } from './application';
+import { isDeepStrictEqual } from 'node:util';
+import { validateApplication, type Application } from './application';
+import { resolveScope } from './designScope';
 import { applicationPrompt, modelContext, proposeApplication } from './applicationAI';
 import { checkApplication } from './checkApplication';
 import { debugSample } from './debugSample';
@@ -33,7 +35,7 @@ export interface StudioOptions extends Pick<PublishOptions, 'assets' | 'userData
 export class Studio {
 	private readonly publish: Publish;
 	private readonly urls = new Set<string>();
-	private pending?: { version: number; proposalId: string; design: Design };
+	private pending?: { version: number; proposalId: string; base: Application; design: Design };
 	private request?: AbortController;
 	private busy = false;
 
@@ -161,14 +163,21 @@ export class Studio {
 				}
 				this.pending = undefined;
 				if (command === 'cancelProposal') { return this.status('ok', '已放弃本次修改'); }
+				if (!isDeepStrictEqual(validateApplication(payload.app), pending.base)) {
+					throw new Error('生成方案后草稿已修改，请根据最新设计重新生成');
+				}
+				// Local edits share the same disk revision. Returning one accepted draft preserves
+				// the entire manual undo branch, even when it has never been saved.
+				if (payload.run !== true) {
+					options.post({ command: 'reviewedDraft', payload: { version, app: pending.design.app } });
+					return this.status('ok', '已应用到当前草稿，可撤销或保存');
+				}
+				if (!isDeepStrictEqual(project.app, pending.base)) { throw new Error('请先保留手工草稿，再单独运行'); }
+				await options.trustProject();
 				await workspace.commit(current => current.save(pending.design));
 				this.sync(true);
 				this.status('ok', '已应用设计，可撤销本次修改');
-				if (payload.run === true) {
-					await options.trustProject();
-					return this.publish.build('run', pending.design, workspace.project.check);
-				}
-				return;
+				return this.publish.build('run', pending.design, workspace.project.check);
 			}
 			case 'exportDesign': {
 				const design = exportDesign(project.prepare(payload.app), project.pages);
@@ -233,6 +242,8 @@ export class Studio {
 	/** Capture the exact proposal, including its revision. No model output goes directly to disk. */
 	private async propose(payload: CommandPayload) {
 		const app = validateApplication(payload.app);
+		if (!payload.scope) { throw new Error('请选择 AI 编辑范围'); }
+		const { scope } = resolveScope(app, payload.scope);
 		const instruction = payload.instruction?.trim();
 		if (!instruction) { throw new Error('请描述应用需求'); }
 		const { project, version } = this.workspace;
@@ -241,20 +252,22 @@ export class Studio {
 		try {
 			this.status('busy', '正在检查本机 Node.js 环境…');
 			await buildEnvironment('node');
+			const context = modelContext(app, scope);
 			const send = this.options.models.createSession(request.signal);
 			const result = await proposeApplication(
 				app,
 				(failure, previousOperations) => send({
 					system: applicationPrompt,
-					user: JSON.stringify({ instruction, app: modelContext(app), failure, previousOperations })
+					user: JSON.stringify({ instruction, scope, app: context, failure, previousOperations })
 				}),
 				candidate => checkApplication(this.options.assets, 'node', project.projectId, project.prepare(candidate), request.signal),
 				message => this.status('busy', message),
-				() => { request.signal.throwIfAborted(); project.check(); }
+				() => { request.signal.throwIfAborted(); project.check(); },
+				scope
 			);
 			const proposalId = randomUUID();
-			this.pending = { version, proposalId, design: project.prepare(result.app) };
-			this.options.post({ command: 'proposal', payload: { ...result, version, proposalId } });
+			this.pending = { version, proposalId, base: app, design: project.prepare(result.app) };
+			this.options.post({ command: 'proposal', payload: { ...result, version, proposalId, scope } });
 		} finally { this.request = undefined; }
 	}
 }

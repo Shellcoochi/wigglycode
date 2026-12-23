@@ -14,10 +14,11 @@ import { ActionButton, Dialog, Icon, type Editor } from './controls';
 import './access.css';
 
 const tabs = { roles: '角色权限', organizations: '组织管理', members: '成员令牌' } as const;
-const labels = {
+export const actionLabels = {
 	view: '查看数据', open: '打开管理页', export: '导出', create: '新增', update: '编辑', disable: '停用', order: '下单', manageOrders: '查看全部订单', fulfill: '收款与履约'
 } as const;
-const actions = Object.keys(labels) as AccessAction[];
+export const scopeLabels = { all: '全部记录', own: '本人创建', organization: '本组织', subtree: '本组织及下级' } as const;
+const actions = Object.keys(actionLabels) as AccessAction[];
 const orderAction = (action: AccessAction) => action === 'order' || action === 'manageOrders' || action === 'fulfill';
 type Entity = 'roles' | 'organizations';
 type Change = { kind: 'disable' } | { kind: 'add'; entity: Entity } | { kind: 'rename' | 'remove'; entity: Entity; item: Role | Organization };
@@ -100,10 +101,7 @@ function TableGrant({ app, role, table, save }: GrantEditor & { table: Table }) 
 			{!guest && <label className="scope-select">记录范围
 				<select aria-label={table.name + ' · 记录范围'} value={scope}
 					onChange={event => change({ scope: event.target.value as Grant['scope'] })}>
-					<option value="all">全部记录</option>
-					<option value="own">本人创建</option>
-					<option value="organization">本组织</option>
-					<option value="subtree">本组织及下级</option>
+					{Object.entries(scopeLabels).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
 				</select>
 			</label>}
 		</div>
@@ -112,12 +110,12 @@ function TableGrant({ app, role, table, save }: GrantEditor & { table: Table }) 
 			{grant.actions.includes('update') && !hasEditor && <small>表单中没有可写字段，页面不显示编辑按钮。请调整表单或字段权限。</small>}
 			<div className="grant-options">
 				{operations.map(action => <label key={action}>
-					<input type="checkbox" aria-label={table.name + ' · ' + labels[action]} checked={grant.actions.includes(action)}
+					<input type="checkbox" aria-label={table.name + ' · ' + actionLabels[action]} checked={grant.actions.includes(action)}
 						disabled={!!reasons.get(action)} onChange={event => {
 							const next = checked(grant.actions, action, event.target.checked);
 							change({ actions: action === 'manageOrders' && !event.target.checked ? next.filter(item => item !== 'fulfill') : next });
 						}} />
-					{labels[action]}
+					{actionLabels[action]}
 				</label>)}
 			</div>
 			{[...new Set(reasons.values())].map(reason => reason && <small key={reason}>{reason}</small>)}

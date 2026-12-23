@@ -7,6 +7,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { syncShared } from '../../src/sharedComponents';
 import { pageCount, validateApplication, type Application } from '../../src/application';
+import type { DesignScope } from '../../src/designScope';
 import type { DeploymentView } from '../../src/deploymentStatus';
 import type { TargetInput } from '../../src/publish';
 import type { PageSchema } from '../../src/pageModel';
@@ -15,7 +16,7 @@ import { ModelSettings } from './studio/ModelSettings';
 import { CodePanel } from './studio/CodePanel';
 import { ChoosePage, TargetDialog } from './studio/DesktopDialogs';
 import { Input } from './components/ui/input';
-import { InstructionDialog, ProposalPreview, type AIState, type Proposal } from './studio/AI';
+import { DesignChanges, InstructionDialog, ProposalPreview, type AIState, type Proposal } from './studio/AI';
 import { Services } from './studio/Bindings';
 import { Deployment } from './studio/Deployment';
 import { host, type DocumentState, type Draft } from './studio/host';
@@ -111,8 +112,12 @@ function Studio() {
 	const [deployment, setDeployment] = useState<DeploymentView | null>(null);
 	const [report, setReport] = useState<Status>();
 	const [details, showDetails] = useState(false);
+	const [review, showReview] = useState(false);
 	const [ai, setAI] = useState<AIState>();
 	const [instruction, setInstruction] = useState('');
+	const scopeRef = useRef<DesignScope | undefined>(undefined);
+	const [scope, setScope] = useState<DesignScope>({ kind: 'application' });
+	const requested = useRef<Application | undefined>(undefined);
 	const cancelling = useRef(false);
 	const status = history[0];
 	const busy = ai?.phase === 'applying' || status?.kind === 'busy' && !proposal;
@@ -141,7 +146,11 @@ function Studio() {
 				case 'document': {
 					const current = latest.current;
 					const incoming = data.payload;
-					if (!incoming.accepted) { editForm(undefined); }
+					if (!incoming.accepted) {
+						editForm(undefined);
+						setAI(undefined);
+						requested.current = undefined;
+					}
 					setProposal(undefined);
 					if (incoming.opened) {
 						setTab('pages');
@@ -213,12 +222,26 @@ function Studio() {
 						if (data.payload.kind === 'error') { setProposal(undefined); }
 					}
 					break;
+				case 'reviewedDraft': {
+					const current = latest.current!;
+					if (current.version === data.payload.version && current.history[current.index] === requested.current) {
+						setState(recordEdit(current, data.payload.app));
+						setInstruction('');
+					} else {
+						log(items => [{ kind: 'error' as const, message: '草稿已变更，未应用旧方案' }, ...items]);
+					}
+					setAI(undefined);
+					requested.current = undefined;
+					break;
+				}
 				case 'proposal': {
 					// A cancellation may cross the final response in flight. Never show or
 					// apply work for a cancelled request or a replaced document.
 					const { version, proposalId } = data.payload;
-					if (cancelling.current || version !== latest.current?.version) {
+					if (cancelling.current || version !== latest.current?.version || latest.current.history[latest.current.index] !== requested.current) {
 						host.postMessage({ command: 'cancelProposal', payload: { version, proposalId } });
+						setAI(undefined);
+						requested.current = undefined;
 						break;
 					}
 					setAI(undefined);
@@ -240,6 +263,7 @@ function Studio() {
 			setReport(undefined);
 		}
 		if (command === 'ai') {
+			setScope(tab === 'data' && table ? { kind: 'table', tableId: table.id } : scopeRef.current ?? { kind: 'application' });
 			setAI({ phase: 'editing' });
 			return;
 		}
@@ -303,10 +327,11 @@ function Studio() {
 	const respond = (run?: boolean) => {
 		const { version, proposalId } = proposal!;
 		if (run === undefined) {
+			requested.current = undefined;
 			host.postMessage({ command: 'cancelProposal', payload: { version, proposalId } });
 		} else {
 			setAI({ phase: 'applying' });
-			host.postMessage({ command: 'applyProposal', payload: { version, proposalId, run } });
+			host.postMessage({ command: 'applyProposal', payload: { version, proposalId, app, run } });
 		}
 		setProposal(undefined);
 	};
@@ -329,6 +354,7 @@ function Studio() {
 			)}</nav> : <strong>交互预览</strong>}
 			<div className="work-actions">
 				{isPreview ? <ActionButton icon="close" onClick={() => setPreview(false)}>退出预览</ActionButton> : <>
+					{dirty && <ActionButton variant="ghost" title="查看未保存的变更" icon="history" onClick={() => showReview(true)} />}
 					<ActionButton variant="ghost" title="撤销" icon="undo" onClick={() => send('undo')} />
 					<ActionButton variant="ghost" title="重做" icon="redo" onClick={() => send('redo')} />
 					{host.desktop ? <>
@@ -350,9 +376,9 @@ function Studio() {
 				<button onClick={() => go('pages')}><Icon name="layout" /><h2>设计页面</h2><p>创建自由页面或网站</p></button>
 				{host.desktop && <button onClick={() => send('ai')}><Icon name="sparkle" /><h2>用 AI 创建</h2><p>描述业务，确认生成结果</p></button>}
 			</>} />}
-			{currentTab === 'flow' && <Workflows {...editor} onAccess={() => go('access')} />}
+			{currentTab === 'flow' && <Workflows {...editor} scopeRef={scopeRef} onAccess={() => go('access')} />}
 			{currentTab === 'rules' && <Services {...editor} />}
-			{currentTab === 'pages' && <PageWorkspace {...editor} shortcut={shortcut} base={state.app} layouts={layouts?.version === state.version ? layouts : undefined}
+			{currentTab === 'pages' && <PageWorkspace {...editor} scopeRef={scopeRef} shortcut={shortcut} base={state.app} layouts={layouts?.version === state.version ? layouts : undefined}
 				template={template} showTemplate={showTemplate} route={route} navigate={navigate} preview={isPreview} exitPreview={() => setPreview(false)} />}
 			{currentTab === 'publish' && <Delivery app={app} send={send} history={history} deployment={deployment} report={report} />}
 			{currentTab === 'access' && <AccessPanel {...editor} />}
@@ -383,10 +409,12 @@ function Studio() {
 			<pre>{debug.details}</pre>
 		</Dialog>}
 		{!modelSettings && ai && ai.phase !== 'applying' && <InstructionDialog app={app} instruction={instruction} state={ai}
+			scope={scope} focus={scopeRef.current} selectScope={setScope}
 			edit={setInstruction} configure={() => send('configureAI')} submit={() => {
+				requested.current = app;
 				cancelling.current = false;
 				setAI({ phase: 'generating' });
-				host.postMessage({ command: 'ai', payload: { app, version: state.version, instruction: instruction.trim() } });
+				host.postMessage({ command: 'ai', payload: { app, version: state.version, scope, instruction: instruction.trim() } });
 			}} close={() => {
 				if (ai.phase === 'editing') {
 					setAI(undefined);
@@ -396,7 +424,10 @@ function Studio() {
 					send('cancel');
 				}
 			}} />}
-		{proposal && <ProposalPreview current={app} proposal={proposal} cancel={() => respond()} apply={respond} />}
+		{review && <Dialog title="未保存的变更" confirm="返回设计" close={() => showReview(false)} onConfirm={() => showReview(false)}>
+			<section className="ai-preview"><DesignChanges current={state.app} next={app} /></section>
+		</Dialog>}
+		{proposal && <ProposalPreview current={app} dirty={dirty} proposal={proposal} cancel={() => respond()} apply={respond} />}
 		{details && <Dialog title={status.message} confirm="关闭" cancel="查看记录" close={() => { showDetails(false); setTab('publish'); }} onConfirm={() => showDetails(false)}>
 			<pre>{status.details}</pre>
 		</Dialog>}

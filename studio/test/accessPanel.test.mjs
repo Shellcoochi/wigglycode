@@ -26,7 +26,7 @@ const bundle = buildSync({
 				function Editor() {
 					const [app, update] = useState(initial);
 					const save = next => { window.draft = next; update(next); };
-					return workflow ? <Workflows app={app} update={save} /> : <AccessPanel app={app} update={save} />;
+					return workflow ? <Workflows scopeRef={{}} app={app} update={save} /> : <AccessPanel app={app} update={save} />;
 				}
 				return window.simulate(() => root.render(<Editor />));
 			};

@@ -23,7 +23,7 @@ const bundle = buildSync({
 			window.show = initial => {
 				function Editor() {
 					const [app, update] = useState(initial);
-					return <Workflows app={app} update={next => { window.draft = next; update(next); }} />;
+					return <Workflows scopeRef={{}} app={app} update={next => { window.draft = next; update(next); }} />;
 				}
 				return window.simulate(() => createRoot(document.getElementById('root')).render(<Editor />));
 			};

@@ -4,6 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import type { Application } from './application';
+import type { DesignScope } from './designScope';
 import type { DeploymentView } from './deploymentStatus';
 import type { Forms } from './forms';
 import type { ModelCommand, ModelResult } from './modelSettings';
@@ -22,6 +23,7 @@ export interface Status {
 	version?: string;
 }
 export interface Proposal extends DocumentState {
+	scope: DesignScope;
 	proposalId: string;
 	summary: string[];
 	checks: string[];
@@ -34,6 +36,7 @@ export type HostMessage =
 	| { command: 'status'; payload: Status }
 	| { command: 'deployment'; payload: DeploymentView | null }
 	| { command: 'proposal'; payload: Proposal }
+	| { command: 'reviewedDraft'; payload: DocumentState }
 	| { command: 'editPage'; payload: PageSchema }
 	| { command: 'target'; payload: TargetInput }
 	| { command: 'choosePage'; payload: { id: string; name: string }[] }
@@ -50,6 +53,7 @@ export interface CommandPayload {
 	base?: Application;
 	version?: number;
 	instruction?: string;
+	scope?: DesignScope;
 	input?: string;
 	proposalId?: string;
 	run?: boolean;
