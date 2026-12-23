@@ -1,0 +1,59 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+.layout-settings {
+	min-width: 0;
+	border-top: 1px solid var(--line);
+	padding-top: 12px;
+	display: grid;
+	gap: 10px;
+}
+.layout-settings > h3 { margin: 0; }
+.layout-modes {
+	display: flex;
+	align-items: stretch;
+	gap: 2px;
+	padding: 3px;
+	border-radius: 7px;
+	background: var(--surface);
+}
+.layout-modes button {
+	flex: 1;
+	min-height: 28px;
+	border-radius: 5px;
+	color: var(--quiet);
+	white-space: nowrap;
+}
+.layout-modes button:hover { color: var(--link); }
+.layout-modes [aria-pressed=true] {
+	color: var(--link);
+	font-weight: 600;
+	background: var(--background);
+	box-shadow: 0 1px 3px #0002;
+}
+.layout-dimension {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) minmax(0, .8fr);
+	align-items: center;
+	gap: 8px;
+}
+.studio .site-inspector .layout-dimension label {
+	display: grid;
+	align-items: center;
+	grid-template-columns: auto minmax(0, 1fr);
+	gap: 7px;
+}
+.studio .site-inspector .layout-dimension label + label {
+	position: relative;
+	display: block;
+}
+.layout-unit {
+	position: absolute;
+	clip-path: inset(50%);
+	pointer-events: none;
+}
+.studio .layout-settings details { color: var(--quiet); }
+.layout-settings details > .site-grid { margin-top: 8px; }
+.studio .layout-settings small { line-height: 1.6; }

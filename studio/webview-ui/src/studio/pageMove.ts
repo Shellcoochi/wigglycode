@@ -120,7 +120,8 @@ function destination(page: PageSchema, source: PageSource, event: DragEvent) {
 	let edge = false;
 	if (node.isContainer && node.id !== 'root' && scope === element) {
 		const rect = element.getBoundingClientRect();
-		const horizontal = element.ownerDocument.defaultView!.getComputedStyle(element.parentElement!).flexDirection.startsWith('row');
+		const parent = element.ownerDocument.defaultView!.getComputedStyle(element.parentElement!);
+		const horizontal = parent.display === 'grid' || parent.flexDirection.startsWith('row');
 		const distance = horizontal ? Math.min(point.x - rect.left, rect.right - point.x) : Math.min(point.y - rect.top, rect.bottom - point.y);
 		edge = distance >= 0 && distance < Math.min(12, (horizontal ? rect.width : rect.height) / 4);
 	}

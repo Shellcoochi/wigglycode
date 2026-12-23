@@ -7,7 +7,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { customerApp, emptyApp, pageCount, tablePageId, type Application } from '../../../src/application';
 import { materialize, type Forms } from '../../../src/forms';
 import { applyPageOperations, findNode, findParentNodeId, type PageSchema } from '../../../src/pageModel';
-import { deviceAt, type Device } from '../../../src/pageLayout';
+import { changeLayout, deviceAt, type Device } from '../../../src/pageLayout';
 import { blankSitePage, cardPage, collectionBlock, portalTemplate } from '../../../src/site';
 import { contentStudio, expenseApproval, salesBoard, storefront } from '../../../src/starters';
 import { host } from './host';
@@ -277,6 +277,7 @@ export function PageWorkspace({ app, update, send, base, layouts, template, show
 					{!template && layouts?.error ? <p role="alert">{layouts.error}</p> : !design ? <p>正在加载页面…</p>
 						: 'error' in design ? <p role="alert">{design.error}</p>
 							: <Canvas {...design} drag={drag} shortcut={shortcut} viewport={viewport} pageId={current.id} selectPage={template ? setTemplatePage : navigate} selectedId={selected}
+								resize={editing?.node ? style => editing.commit(changeLayout(editing.page, editing.node!.id, device, style)) : undefined}
 								selectNode={pick} occurrence={occurrence} setOccurrence={setOccurrence} moveNode={page && !expanded ? moveNode : undefined}
 								preview={expanded} form={!template && mode === 'fields'} closeForm={() => setMode('columns')} exitPreview={leave} />}
 				</div>

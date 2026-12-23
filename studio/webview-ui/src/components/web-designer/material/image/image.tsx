@@ -2,6 +2,8 @@ import * as React from "react";
 import { cn } from "@/lib/utils";
 
 export interface ImageProps extends React.ImgHTMLAttributes<HTMLImageElement> {
+  /** Selection and layout must point to the same box, including during image loading. */
+  "data-renderer-id"?: string;
   /**
    * 图片地址
    */
@@ -98,6 +100,7 @@ const Image = React.forwardRef<HTMLImageElement, ImageProps>(
       quality = 75,
       className,
       style,
+      "data-renderer-id": rendererId,
       ...props
     },
     ref
@@ -158,7 +161,7 @@ const Image = React.forwardRef<HTMLImageElement, ImageProps>(
     );
 
     return (
-      <div className={containerClassName} style={containerStyle}>
+      <div data-renderer-id={rendererId} className={containerClassName} style={containerStyle}>
         {/* 加载状态 */}
         {loading && showLoading && (
           <div

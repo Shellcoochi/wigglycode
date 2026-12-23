@@ -343,3 +343,32 @@ test('橱窗复用卡片编辑，给第三个商品插入收藏按钮，再把�
 	await click('撤销');
 	assert.equal(canvas().querySelector('[data-view="shop"]').dataset.favorites, undefined);
 });
+
+test('嵌套网格和自由定位写入当前断点，切换宽度和预览保持同一树', async t => {
+	const site = { pages: [blankSitePage('活动')], accent: '#136e65', footer: '' };
+	const { click, canvas, draft, find, window } = await workspace(t, { ...emptyApp(), site });
+	await click('网格');
+	const insert = id => window.simulate(() => find('[data-material="' + id + '"]').click());
+	await insert('group');
+	await click('网格');
+	await insert('image');
+	assert.ok(canvas().querySelector('[data-selected] > img'));
+	assert.equal(canvas().querySelectorAll('.layout-handles [data-grip]').length, 3);
+	await click('手机');
+	await click('自由定位');
+	await click('右下');
+	const image = () => canvas().querySelector('[data-selected]');
+	assert.equal(image().style.position, 'absolute');
+	assert.equal(canvas().querySelectorAll('.layout-handles [data-grip]').length, 8);
+	assert.equal(image().style.right, '0px');
+	assert.equal(image().style.left, '');
+	await click('桌面');
+	assert.equal(image().style.position, '');
+	const root = draft().site.pages[0].components[0];
+	assert.equal(root.style.display, 'grid');
+	assert.equal(root.children[0].style.display, 'grid');
+	await click('手机');
+	await click('预览');
+	assert.equal(canvas().querySelector('.layout-handles'), null);
+	assert.equal(canvas().querySelector('.site-content img').parentElement.style.position, 'absolute');
+});

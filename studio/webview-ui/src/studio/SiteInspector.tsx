@@ -8,6 +8,7 @@ import { repeatsRecords, tablePageId, type Application, type Table } from '../..
 import { applyPageOperations, findNode, type DesignerNode, type PageOperation, type PageSchema } from '../../../src/pageModel';
 import { bindCollection, cardDetail, cardField, collectionViews } from '../../../src/site';
 import { changeLayout, layoutStyle, type Device } from '../../../src/pageLayout';
+import { LayoutSettings } from './LayoutSettings';
 import { Input } from '../components/ui/input';
 import { NumberSetter } from '../components/web-designer/setter/number-setter';
 import type { NodePatch } from '../components/web-designer/types';
@@ -148,16 +149,6 @@ function Properties({ app, node, patch, table, shop }: {
 			<Spacing label="圆角" value={style.borderRadius} change={borderRadius => patch({ style: { borderRadius } })} />
 		</>;
 		case 'Container': return <>
-			<label>内容排列<select value={String(props.direction)} onChange={event => {
-				const direction = event.target.value;
-				const classes = String(props.className ?? '').split(' ').filter(name => name && name !== 'site-row');
-				if (direction === 'row') { classes.push('site-row'); }
-				patch({ props: { direction, className: classes.join(' ') } });
-			}}><option value="col">纵向排列</option><option value="row">横向排列 · 小屏换行</option></select></label>
-			<div className="site-grid">
-				<Spacing label="间距" value={style.gap} change={gap => patch({ style: { gap } })} />
-				<Spacing label="内边距" value={style.padding} change={padding => patch({ style: { paddingBlock: '', padding } })} />
-			</div>
 			{color('backgroundColor', '背景色', '#ffffff')}
 		</>;
 		default: throw new Error('未知页面组件 · ' + componentName);
@@ -304,12 +295,14 @@ export function SiteInspector({ editing, device, openPalette }: { editing: PageE
 			{node.props?.['data-collection']
 				? <CollectionSettings app={app} page={page} node={styled} commit={commit} patch={patch} addField={addField} addDetail={addDetail} />
 				: <Properties shop={card?.props?.['data-view'] === 'shop'} app={app} node={styled} table={table} patch={patch} />}
+			<LayoutSettings node={styled} change={style => patch({ style })} />
 			{node.isContainer && container === node && <ActionButton variant="default" icon="add" onClick={openPalette}>
 				{node === card ? '向卡片插入组件' : '向容器插入组件'}
 			</ActionButton>}
 		</section>}
 		{!node && <section>
 			<ActionButton icon="add" onClick={openPalette}>插入组件</ActionButton>
+			<LayoutSettings node={styled} change={style => patch({ style })} />
 			<label>当前页面页头<select aria-label="当前页面页头" value={page.meta.header ?? 'shared'}
 				onChange={event => commit({ ...page, meta: { ...page.meta, header: event.target.value as 'hidden' | 'shared' } })}>
 				<option value="shared">使用共享页头</option><option value="hidden">无导航专题页</option>

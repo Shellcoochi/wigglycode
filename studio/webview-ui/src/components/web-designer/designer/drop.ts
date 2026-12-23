@@ -9,7 +9,8 @@ import { findNode, findParentNodeId } from '../utils/tools';
 /** Project both native palette drops and React DnD moves onto the parent flex axis. */
 export function getDropResult(node: DesignerNode, element: Element, point: { x: number; y: number }, childAttribute: 'data-node-id' | 'data-renderer-id' = 'data-node-id'): DropResult {
 	const container = node.isContainer ? element : element.parentElement!;
-	const direction = container.ownerDocument.defaultView!.getComputedStyle(container).flexDirection;
+	const computed = container.ownerDocument.defaultView!.getComputedStyle(container);
+	const direction = computed.display === 'grid' ? 'row' : computed.flexDirection;
 	const horizontal = direction === 'row' || direction === 'row-reverse';
 
 	const edge = (id: string, rect: DOMRectReadOnly): DropResult => ({

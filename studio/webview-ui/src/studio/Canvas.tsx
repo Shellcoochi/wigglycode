@@ -5,7 +5,9 @@
 
 import { useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import type { DesignerNode } from '../../../src/pageModel';
 import type { Design } from '../../../src/forms';
+import { connectLayoutHandles } from './layoutHandles';
 import { ApplicationView } from '../ApplicationView';
 import { connectPageMoves, findCard, type PageDrag, type PageSource } from './pageMove';
 
@@ -20,6 +22,7 @@ export type CanvasProps = Design & {
 	selectPage: (id: string) => void;
 	selectedId?: string;
 	selectNode: (id?: string) => void;
+	resize?: (style: NonNullable<DesignerNode['style']>) => void;
 	moveNode?: (id: string, parentId: string, index: number) => void;
 	drag?: PageDrag;
 	shortcut?: (event: KeyboardEvent) => void;
@@ -33,7 +36,7 @@ export type CanvasProps = Design & {
  * Mount the exported client inside an empty document. Its CSS, viewport units and media
  * queries use the artboard dimensions. No application script or server is loaded here.
  */
-export function Canvas({ app, forms, viewport, pageId, selectPage, selectedId, selectNode, moveNode, occurrence, setOccurrence, drag, shortcut, preview, form, closeForm, exitPreview }: CanvasProps) {
+export function Canvas({ app, forms, viewport, pageId, selectPage, selectedId, selectNode, moveNode, resize, occurrence, setOccurrence, drag, shortcut, preview, form, closeForm, exitPreview }: CanvasProps) {
 	const frame = useRef<HTMLIFrameElement>(null);
 	const [body, setBody] = useState<HTMLElement>();
 	const page = app.site?.pages.find(item => item.meta.id === pageId);
@@ -113,6 +116,8 @@ export function Canvas({ app, forms, viewport, pageId, selectPage, selectedId, s
 		return () => doc.removeEventListener('keydown', key);
 	}, [body, exitPreview, shortcut, preview]);
 
+	const applySize = useEffectEvent((style: NonNullable<DesignerNode['style']>) => resize!(style));
+	const resizable = !!resize;
 	// A portal can replace all card DOM nodes while reloading example records after any page edit.
 	// Remember the clicked occurrence outside the design and reapply handles when the rows return.
 	useLayoutEffect(() => {
@@ -121,6 +126,7 @@ export function Canvas({ app, forms, viewport, pageId, selectPage, selectedId, s
 		const card = selectedId && findCard(page, selectedId);
 		const row = card && occurrence?.page === pageId && occurrence.card === card.id ? occurrence.row : undefined;
 		let active: HTMLElement | undefined;
+		let disconnect: (() => void) | undefined;
 		function decorate() {
 			const matches: HTMLElement[] = [];
 			for (const element of content.querySelectorAll<HTMLElement>('[data-renderer-id]')) {
@@ -134,7 +140,9 @@ export function Canvas({ app, forms, viewport, pageId, selectPage, selectedId, s
 				item.toggleAttribute('data-repeated', item !== current);
 			}
 			if (active !== current) {
+				disconnect?.();
 				active = current;
+				disconnect = current && resizable && selectedId !== 'root' ? connectLayoutHandles(current, applySize) : undefined;
 				active?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 			}
 		}
@@ -143,13 +151,14 @@ export function Canvas({ app, forms, viewport, pageId, selectPage, selectedId, s
 		observer.observe(content, { childList: true, subtree: true });
 		return () => {
 			observer.disconnect();
+			disconnect?.();
 			for (const element of content.querySelectorAll('[data-renderer-id]')) {
 				if (movable) { element.removeAttribute('draggable'); }
 				element.removeAttribute('data-selected');
 				element.removeAttribute('data-repeated');
 			}
 		};
-	}, [body, page, pageId, preview, selectedId, occurrence, movable]);
+	}, [body, page, pageId, preview, selectedId, occurrence, movable, resizable, viewport]);
 
 	const place = useEffectEvent((source: PageSource, parentId: string, index: number, row?: string) => {
 		const card = findCard(page!, parentId);
