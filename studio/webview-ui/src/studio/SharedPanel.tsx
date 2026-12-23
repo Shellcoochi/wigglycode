@@ -5,32 +5,24 @@
 
 import { useState } from 'react';
 import { visitPage } from '../../../src/application';
-import { findNode, findParentNodeId, type DesignerNode, type PageSchema } from '../../../src/pageModel';
+import { replaceComponent } from '../../../src/componentLibrary';
+import { findNode, type DesignerNode } from '../../../src/pageModel';
 import { includesShared, independent, instantiate } from '../../../src/sharedComponents';
 import { Input } from '../components/ui/input';
 import { generateNodeId } from '../components/web-designer/utils/tools';
 import { ActionButton, Dialog, Icon } from './controls';
+import { ExportComponent, ImportComponent } from './ComponentLibrary';
 import type { PageEditing } from './PagePalette';
-
-/** Replace a complete subtree, including keys removed by a reset. Keep IDs so selection survives undo. */
-function replace(page: PageSchema, item: DesignerNode) {
-	const next = structuredClone(page);
-	const parent = findParentNodeId(next.components, item.id)!;
-	const children = findNode(parent, next.components)!.children!;
-	children[children.findIndex(child => child.id === item.id)] = item;
-	next.meta.updatedAt = new Date().toISOString();
-	return next;
-}
 
 /** Editing a shared component changes the document once, even when it spans several pages. */
 export function SharedPanel({ editing }: { editing: PageEditing }) {
 	const { page, app, site, shared, scope, card, commit, update, locate, select } = editing;
 	const node = editing.node!;
 	const { owner, slot } = scope;
-	const [dialog, show] = useState<'name' | 'slot' | 'restore' | 'reset' | 'remove'>();
+	const [dialog, show] = useState<'name' | 'slot' | 'restore' | 'reset' | 'remove' | 'export'>();
 	const [name, rename] = useState('');
 	const close = () => show(undefined);
-	const change = (next: DesignerNode) => commit(replace(page, next));
+	const change = (next: DesignerNode) => commit(replaceComponent(page, next));
 
 	/** Slot labels are unique inside one definition. Component names appear in one global palette. */
 	function assignName() {
@@ -71,9 +63,9 @@ export function SharedPanel({ editing }: { editing: PageEditing }) {
 		/** Preserve every page's local content when removing the definition from the library. */
 		function stopSharing() {
 			const pages = site.pages.map(item => {
-				let next = item === page ? replace(item, independent(owner!)) : item;
+				let next = item === page ? replaceComponent(item, independent(owner!)) : item;
 				for (const instance of instances) {
-					if (instance.page === item) { next = replace(next, independent(instance.node)); }
+					if (instance.page === item) { next = replaceComponent(next, independent(instance.node)); }
 				}
 				return next;
 			});
@@ -81,7 +73,7 @@ export function SharedPanel({ editing }: { editing: PageEditing }) {
 			close();
 		}
 		return <div className="shared-panel">
-			<strong><Icon name="symbol-class" />主组件 · {owner.shared.name}</strong>
+			<strong><Icon name="symbol-class" />主组件 · {owner.shared.name}{owner.shared.release && ' · V' + owner.shared.release.history.length}</strong>
 			{instances.length ? <>
 				<small>将同步到 {instances.length} 个实例 · {[...new Set(linked)].join('、')}</small>
 				<div className="instance-list">{instances.map(({ page, node }, index) =>
@@ -89,7 +81,12 @@ export function SharedPanel({ editing }: { editing: PageEditing }) {
 						{page.meta.name} · 实例 {index + 1}
 					</button>)}</div>
 			</> : <small>从其他页面的组件库插入实例</small>}
-			{node === owner && <button onClick={() => show('remove')}>取消共享</button>}
+			{node === owner && <div className="instance-actions">
+				<button onClick={() => show('export')}>导出组件包</button>
+				{owner.shared.release && <ImportComponent editing={editing} />}
+				<button onClick={() => show('remove')}>取消共享</button>
+			</div>}
+			{dialog === 'export' && <ExportComponent node={owner} save={change} close={close} />}
 			{node.slot && <>
 				<small>插槽 · {node.slot}</small>
 				{!editing.removalIssue && <button onClick={() => change({ ...node, slot: undefined })}>移除插槽</button>}

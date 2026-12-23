@@ -100,24 +100,36 @@ const editable = z.object({
 	bindings: z.record(property, binding.optional()).optional()
 }).strict();
 
+/** Releases track the team's revision chain and the local result after mapping links to this project. */
+const digest = z.string().regex(/^[a-f0-9]{64}$/);
+const mappedReference = z.object({
+	id: identifier, property: z.enum(['data-page', 'data-collection', 'data-create']), source: label
+}).strict();
+const shared = z.object({
+	id: identifier, name: label,
+	release: z.object({
+		history: z.array(digest).min(1), base: digest, mappings: z.array(mappedReference).optional()
+	}).strict().optional()
+}).strict();
+
 /** Nested material instances. Only Container may own child nodes. */
 export interface DesignerNode extends z.infer<typeof editable> {
 	id: string;
 	componentName: string;
 	isContainer?: boolean;
 	children?: DesignerNode[];
-	shared?: { id: string; name: string };
+	shared?: z.infer<typeof shared>;
 	instanceOf?: string;
 	slot?: string;
 	customSlot?: true;
 	breakpoints?: { tablet?: z.infer<typeof overrides>; mobile?: z.infer<typeof overrides> };
 }
 
-const nodeSchema: z.ZodType<DesignerNode> = editable.extend({
+export const nodeSchema: z.ZodType<DesignerNode> = editable.extend({
 	id: identifier,
 	componentName: z.enum(['Button', 'Text', 'Container', 'Image', 'TextInput', 'Switch']),
 	isContainer: z.boolean().optional(),
-	shared: z.object({ id: identifier, name: label }).strict().optional(),
+	shared: shared.optional(),
 	instanceOf: identifier.optional(),
 	slot: label.optional(),
 	customSlot: z.literal(true).optional(),

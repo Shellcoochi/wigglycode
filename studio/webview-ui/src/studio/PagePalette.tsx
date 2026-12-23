@@ -12,6 +12,7 @@ import { cardDetail, cardField, collectionBlock, collectionViews, recordFormButt
 import { Input } from '../components/ui/input';
 import { copyNode } from '../components/web-designer/hooks/use-clipboard';
 import { ActionButton, Dialog, Icon, TablePicker, type Editor } from './controls';
+import { ImportComponent } from './ComponentLibrary';
 import { CardDialog, cardFields } from './DataCards';
 import { ModelDialog } from './Model';
 import { tableFor } from './RecordFields';
@@ -145,12 +146,15 @@ export function PagePalette({ editing, drag, search }: {
 	const hint = node && node !== container ? '插到「' + node.title + '」之后'
 		: container === root ? '插入到页面' : container === card ? '插入到每张卡片' : '插入到「' + container.title + '」';
 	return <div className="page-palette">
-		<label className="palette-search"><Icon name="search" />
-			<Input ref={search} type="search" aria-label="搜索组件和字段" placeholder={card ? '搜索组件和字段' : '搜索组件'} value={query}
-				onChange={event => setQuery(event.target.value)} onKeyDown={event => {
-					if (event.key === 'Escape' && query) { event.stopPropagation(); setQuery(''); }
-				}} />
-		</label>
+		<div className="palette-tools">
+			<label className="palette-search"><Icon name="search" />
+				<Input ref={search} type="search" aria-label="搜索组件和字段" placeholder={card ? '搜索组件和字段' : '搜索组件'} value={query}
+					onChange={event => setQuery(event.target.value)} onKeyDown={event => {
+						if (event.key === 'Escape' && query) { event.stopPropagation(); setQuery(''); }
+					}} />
+			</label>
+			{!card && !scope.owner && <ImportComponent editing={editing} />}
+		</div>
 		<small>{hint}，或拖到指定位置</small>
 		<div className="palette-results">
 			{results.map(group => <section key={group.name}>

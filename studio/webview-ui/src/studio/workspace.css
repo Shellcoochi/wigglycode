@@ -55,7 +55,11 @@
 .page-palette { display: flex; flex-direction: column; gap: 8px; padding: 12px 10px 0; border-top: 1px solid var(--line); max-height: 48%; }
 .page-palette small { display: block; color: var(--quiet); font-size: 11px; overflow-wrap: anywhere; }
 .page-palette > small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex-shrink: 0; }
-.studio .palette-search { display: flex; align-items: center; position: relative; }
+.palette-tools { display: flex; gap: 6px; align-items: center; }
+.component-review { display: grid; gap: 8px; border-radius: 8px; background: var(--tint); padding: 12px; overflow-wrap: anywhere; }
+.component-review details > div { margin-top: 4px; }
+.component-review p { margin: 0; }
+.studio .palette-search { display: flex; align-items: center; position: relative; min-width: 0; flex: 1; }
 .palette-search .search { position: absolute; left: 9px; color: var(--quiet); pointer-events: none; }
 .studio .palette-search input[type=search] { padding-inline: 30px 8px; font-size: 12px; height: 33px; }
 .palette-results { overflow: auto; padding-bottom: 12px; }
