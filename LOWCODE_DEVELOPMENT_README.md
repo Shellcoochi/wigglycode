@@ -17,9 +17,12 @@
 | 配置分组统计和下钻 | [图表模型](studio/src/dashboard.ts)、[图表与明细](studio/webview-ui/src/DashboardChart.tsx)、[权限回归](studio/test/dashboard.test.mjs) |
 | 修改收款和订单履约 | [订单操作](studio/webview-ui/src/Shop.tsx)、[订单事务](studio/runtime/database.mjs)、[回调与退款回归](studio/test/fulfillment.test.mjs) |
 | 配置文件同步和批次重跑 | [列映射](studio/webview-ui/src/studio/SyncSources.tsx)、[文件解析](studio/src/syncFiles.ts)、[批次事务](studio/runtime/sync.mjs) |
+| 跨工程组件更新 | [组件包](studio/src/componentLibrary.ts)、[主组件与实例](studio/src/sharedComponents.ts)、[导入预审](studio/webview-ui/src/studio/ComponentLibrary.tsx) |
+| 限制 AI 编辑和审查草稿 | [编辑范围](studio/src/designScope.ts)、[设计操作](studio/src/designEdits.ts)、[放置约束](studio/src/placement.ts)、[差异视图](studio/webview-ui/src/studio/AI.tsx) |
 | 增加校验与设计操作 | [模型](studio/src/application.ts)、[表单](studio/src/forms.ts)、[组织角色](studio/src/access.ts)、[流程](studio/src/workflow.ts) |
 | 配置和调用模型 | [密钥存储](studio/src/modelSettings.ts)、[传输](studio/src/modelRequest.ts)、[方案](studio/src/applicationAI.ts)、[离线校验](studio/src/checkApplication.ts) |
-| 扩展代码模式 | [代码面板](studio/webview-ui/src/studio/CodePanel.tsx)、[文件与 Git 读取](studio/src/sourceEditor.ts) |
+| 扩展代码模式 | [代码面板](studio/webview-ui/src/studio/CodePanel.tsx)、[文件与 Git 读取](studio/src/sourceEditor.ts)、[业务函数](studio/runtime/business.mts)、[校验样例](studio/src/validationRunner.ts) |
+| 核对版本切换和恢复 | [状态与记录](studio/src/deploymentStatus.ts)、[本机](studio/src/delivery.ts)、[远端](studio/runtime/remote.py)、[恢复回归](studio/test/releaseUpgrade.test.mjs) |
 | 修改构建、部署和独立服务 | [generation.ts](studio/src/generation.ts)、[publish.ts](studio/src/publish.ts)、[运行模板](studio/runtime/) |
 
 ## 变更验收
