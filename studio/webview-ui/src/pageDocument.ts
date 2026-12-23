@@ -3,6 +3,7 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import { appendRevision } from './studio/editHistory';
 import { applyPageOperations, type PageOperation, type PageSchema } from '../../src/pageModel';
 
 export interface PageProposal {
@@ -12,11 +13,11 @@ export interface PageProposal {
 }
 
 /**
- * Every gesture creates one immutable revision. The saved form can be recovered by undo,
- * even after several local edits. The filesystem sees only explicit saves.
+ * Form gestures and application edits use the same bounded undo window.
+ * The filesystem sees only explicit saves.
  */
 export class PageDocument {
-	private readonly history: PageSchema[];
+	private history: PageSchema[];
 	private index = 0;
 
 	constructor(initial: PageSchema, private readonly display: (page: PageSchema) => void) {
@@ -36,9 +37,8 @@ export class PageDocument {
 	}
 
 	private commit(next: PageSchema): void {
-		this.index++;
-		this.history.splice(this.index);
-		this.history.push(next);
+		this.history = appendRevision(this.history, this.index, next);
+		this.index = this.history.length - 1;
 		this.display(next);
 	}
 

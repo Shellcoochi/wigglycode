@@ -26,10 +26,15 @@ export function currentDraft(state: Workspace): Application | null {
 }
 
 /** Discard the redo branch first, keeping at most 50 predecessors plus the new revision. */
+export function appendRevision<T>(history: readonly T[], index: number, next: T): T[] {
+	const end = index + 1;
+	const revisions = history.slice(Math.max(0, end - undoLimit), end);
+	revisions.push(next);
+	return revisions;
+}
+
 export function recordEdit(state: Workspace, next: Application): Workspace {
-	const end = state.index + 1;
-	const history = state.history.slice(Math.max(0, end - undoLimit), end);
-	history.push(next);
+	const history = appendRevision(state.history, state.index, next);
 	return { ...state, history, index: history.length - 1 };
 }
 

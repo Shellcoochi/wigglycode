@@ -56,6 +56,19 @@ function updateTitle(title) {
 	return { type: 'update', id: 'title', patch: { title } };
 }
 
+test('表单只保留最近五十步，撤销到窗口起点后再编辑会清除重做分支', () => {
+	const page = new PageDocument(createPage(), () => {});
+	for (let i = 1; i <= 57; i++) { page.edit([updateTitle(String(i))]); }
+	for (let i = 0; i < 50; i++) { page.undo(); }
+	assert.equal(page.canUndo, false);
+	assert.equal(page.current.components[0].children[0].children[0].title, '7');
+	page.redo();
+	page.edit([updateTitle('分支')]);
+	assert.equal(page.canRedo, false);
+	page.undo();
+	assert.equal(page.current.components[0].children[0].children[0].title, '8');
+});
+
 test('同一批操作不能删除原组件再复用它的 ID，即使新组件嵌套在容器内', () => {
 	const page = createPage();
 	assert.throws(() => applyPageOperations(page, [
