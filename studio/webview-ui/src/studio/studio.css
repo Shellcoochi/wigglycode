@@ -3,6 +3,7 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
+.material-icon.refresh { mask-image: url("lucide-static/icons/refresh-cw.svg"); }
 .material-icon.database { mask-image: url("lucide-static/icons/database.svg"); }
 .material-icon.server { mask-image: url("lucide-static/icons/server.svg"); }
 .material-icon.layout { mask-image: url("lucide-static/icons/panels-left-bottom.svg"); }

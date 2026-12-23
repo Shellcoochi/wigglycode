@@ -177,7 +177,7 @@ export function previewSummary(rows: Row[], { group, op, field, filters }: Aggre
  * Designer interaction stays in memory, including foreign-key lookups and mutations.
  * A new design or preview session discards these records. Server hooks never run in the designer.
  */
-export function previewRecords(app: Application): Records & { initialRows: Choices } {
+export function previewRecords(app: Application, startEmpty = false): Records & { initialRows: Choices } {
 	const repeated = new Set<string>();
 	for (const page of app.site?.pages ?? []) {
 		visitPage(page.components[0], node => {
@@ -186,7 +186,7 @@ export function previewRecords(app: Application): Records & { initialRows: Choic
 	}
 	// Match the runtime's descending record order before the canvas and paged cards share the samples.
 	const tables = new Map(app.tables.map(table => {
-		const rows = sampleRows(table, repeated.has(table.id));
+		const rows = startEmpty ? [] : sampleRows(table, repeated.has(table.id));
 		if (repeated.has(table.id) && !table.catalog) { rows.reverse(); }
 		return [table.id, rows];
 	}));

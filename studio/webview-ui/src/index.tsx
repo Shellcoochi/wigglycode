@@ -33,7 +33,7 @@ function FormPreview({ design, page, close }: Pick<FormEditorProps, 'design' | '
 	const binding = design.app.pages.find(item => formId(item.tableId) === page.meta.id)!;
 	return <div className="artboard form-preview">
 		<Canvas app={design.app} forms={{ ...design.forms, [binding.tableId]: page }}
-			viewport={768} pageId={tablePageId(binding.tableId)} preview form
+			viewport={768} pageId={tablePageId(binding.tableId)} preview emptyPreview={false} form
 			selectPage={close} selectNode={() => {}} closeForm={close} exitPreview={close} />
 	</div>;
 }

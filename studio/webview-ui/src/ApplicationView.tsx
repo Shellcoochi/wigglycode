@@ -38,7 +38,7 @@ type Viewer = Account | { grants: Account['grants']; member: true };
 interface Preview extends Navigation {
 	identity?: { source: Application; id: string; account: Viewer };
 	viewport?: number;
-	mode: 'design' | 'preview';
+	mode: 'design' | 'preview' | 'empty';
 	form?: boolean;
 	closeForm?: () => void;
 }
@@ -472,7 +472,7 @@ export function ApplicationView({ app, forms, preview, navigation, records: supp
 	const mode = preview?.mode;
 	const { records, samples } = useMemo(() => {
 		if (supplied) { return { records: supplied }; }
-		const records = previewRecords(source);
+		const records = previewRecords(source, mode === 'empty');
 		return { records, samples: mode === 'design' ? records.initialRows : undefined };
 	}, [source, mode, supplied]);
 	const site = app.site;
@@ -509,7 +509,7 @@ export function ApplicationView({ app, forms, preview, navigation, records: supp
 		return <div className="entry" ref={frame}><section><h2>{account ? '当前角色没有可访问的页面' : '还没有页面'}</h2>{controls}</section></div>;
 	}
 	const body = <AccountContext.Provider value={account}>
-		<ShoppingSession designing={mode === 'design'} key={preview?.identity ? 'role:' + preview.identity.id : mode} records={records} login={guest ? login : undefined}
+		<ShoppingSession designing={mode === 'design'} key={mode + '/' + (preview?.identity?.id ?? '')} records={records} login={guest ? login : undefined}
 			allowed={(table, action) => preview && !account ? action === 'order' || mode !== 'design' && !!app.access?.roles.some(role =>
 				role.grants.some(grant => grant.pageId === tablePageId(table.id) && grant.actions.includes(action)))
 				: !!account && 'member' in account && can(account, table, action)}>

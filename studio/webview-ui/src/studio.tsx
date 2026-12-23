@@ -104,7 +104,8 @@ function Studio() {
 	const [tab, setTab] = useState<Tab>('pages');
 	const [template, showTemplate] = useState<Application>();
 	const [layouts, setLayouts] = useState<Layouts>();
-	const [preview, setPreview] = useState(false);
+	const [preview, setPreview] = useState<false | 'samples' | 'empty'>(false);
+	const [resetPreview, confirmReset] = useState(false);
 	const [route, navigate] = useState('');
 	const [selected, select] = useState('');
 	const [name, rename] = useState<string>();
@@ -336,7 +337,7 @@ function Studio() {
 		setProposal(undefined);
 	};
 
-	const isPreview = currentTab === 'pages' && preview;
+	const isPreview = currentTab === 'pages' && !!preview;
 	const go = (index: Tab) => { setTab(index); setPreview(false); };
 	return <div className="studio workbench">
 		{!template && !host.home && <header className="top" inert={busy}>
@@ -350,7 +351,12 @@ function Studio() {
 				</button>
 			)}</nav> : <strong>交互预览</strong>}
 			<div className="work-actions">
-				{isPreview ? <ActionButton icon="close" onClick={() => setPreview(false)}>退出预览</ActionButton> : <>
+				{isPreview ? <>
+					{table && <ActionButton icon="refresh" variant="ghost" onClick={() => confirmReset(true)}>
+						{preview === 'samples' ? '从空数据开始' : '恢复示例数据'}
+					</ActionButton>}
+					<ActionButton icon="close" onClick={() => setPreview(false)}>退出预览</ActionButton>
+				</> : <>
 					{dirty && <ActionButton variant="ghost" title="查看未保存的变更" icon="history" onClick={() => showReview(true)} />}
 					<ActionButton variant="ghost" title="撤销" icon="undo" onClick={() => send('undo')} />
 					<ActionButton variant="ghost" title="重做" icon="redo" onClick={() => send('redo')} />
@@ -363,7 +369,7 @@ function Studio() {
 						<ActionButton variant="ghost" icon="folder-opened" onClick={() => send('importDesign')}>打开</ActionButton>
 						<ActionButton icon="export" onClick={() => send('save')}>导出设计包</ActionButton>
 					</>}
-					<ActionButton icon="play" variant={host.desktop ? 'outline' : 'default'} disabled={!pageCount(app)} onClick={() => { setTab('pages'); setPreview(true); }}>预览</ActionButton>
+					<ActionButton icon="play" variant={host.desktop ? 'outline' : 'default'} disabled={!pageCount(app)} onClick={() => { setTab('pages'); setPreview('samples'); }}>预览</ActionButton>
 					{host.desktop && <ActionButton icon="cloud-upload" variant="default" onClick={() => go('publish')}>发布</ActionButton>}
 				</>}
 			</div>
@@ -376,7 +382,7 @@ function Studio() {
 			{currentTab === 'flow' && <Workflows {...editor} scopeRef={scopeRef} onAccess={() => go('access')} />}
 			{currentTab === 'rules' && <Services {...editor} />}
 			{currentTab === 'pages' && <PageWorkspace {...editor} scopeRef={scopeRef} shortcut={shortcut} base={state.app} layouts={layouts?.version === state.version ? layouts : undefined}
-				template={template} showTemplate={showTemplate} route={route} navigate={navigate} preview={isPreview} exitPreview={() => setPreview(false)} />}
+				template={template} showTemplate={showTemplate} route={route} navigate={navigate} preview={isPreview} emptyPreview={preview === 'empty'} exitPreview={() => setPreview(false)} />}
 			{currentTab === 'publish' && <Delivery app={app} send={send} history={history} deployment={deployment} report={report} />}
 			{currentTab === 'access' && <AccessPanel {...editor} />}
 		</main>
@@ -390,6 +396,13 @@ function Studio() {
 			<span className="grow" />
 			<small>{host.desktop ? (dirty ? '未保存' : '已保存') : (dirty ? '修改未导出' : '本地设计 · 导出设计包后可在桌面端生成程序')}</small>
 		</footer>}
+		{resetPreview && <Dialog title={preview === 'samples' ? '从空数据开始预览？' : '恢复示例数据？'} confirm="重新预览"
+			close={() => confirmReset(false)} onConfirm={() => {
+				setPreview(preview === 'samples' ? 'empty' : 'samples');
+				confirmReset(false);
+			}}>
+			<p>将清除本次预览中填写的记录和操作进度。工程设计和运行中的业务数据不受影响。</p>
+		</Dialog>}
 		{name !== undefined && <Dialog title="修改应用名称" confirm="确定" close={() => rename(undefined)} onConfirm={() => {
 			update({ ...app, name });
 			rename(undefined);

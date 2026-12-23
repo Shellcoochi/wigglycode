@@ -32,6 +32,7 @@ export type CanvasProps = Design & {
 	form: boolean;
 	closeForm: () => void;
 	preview: boolean;
+	emptyPreview: boolean;
 	exitPreview: () => void;
 };
 
@@ -52,7 +53,7 @@ function revealSelection(element: HTMLElement) {
  * Mount the exported client inside an empty document. Its CSS, viewport units and media
  * queries use the artboard dimensions. No application script or server is loaded here.
  */
-export function Canvas({ app, forms, role, viewport, pageId, selectPage, selectedId, selectNode, moveNode, resize, occurrence, setOccurrence, drag, shortcut, preview, form, closeForm, exitPreview }: CanvasProps) {
+export function Canvas({ app, forms, role, viewport, pageId, selectPage, selectedId, selectNode, moveNode, resize, occurrence, setOccurrence, drag, shortcut, preview, emptyPreview, form, closeForm, exitPreview }: CanvasProps) {
 	const frame = useRef<HTMLIFrameElement>(null);
 	const [body, setBody] = useState<HTMLElement>();
 	const page = app.site?.pages.find(item => item.meta.id === pageId);
@@ -237,6 +238,6 @@ export function Canvas({ app, forms, role, viewport, pageId, selectPage, selecte
 	return <>
 		<iframe title="应用画布" ref={frame} />
 		{body && createPortal(<ApplicationView app={projection.app} forms={projection.forms}
-			preview={{ identity: projection.identity, viewport, pageId, selectPage, mode: preview ? 'preview' : 'design', form, closeForm }} />, body)}
+			preview={{ identity: projection.identity, viewport, pageId, selectPage, mode: !preview ? 'design' : emptyPreview ? 'empty' : 'preview', form, closeForm }} />, body)}
 	</>;
 }

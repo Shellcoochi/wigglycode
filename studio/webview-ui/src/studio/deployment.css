@@ -3,7 +3,6 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-.studio .deployment .refresh { mask-image: url("lucide-static/icons/refresh-cw.svg"); }
 
 .studio .stack.local-development, .studio .stack.deployment { gap: 12px; }
 .studio .local-development small { overflow-wrap: anywhere; }

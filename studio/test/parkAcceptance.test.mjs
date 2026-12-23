@@ -13,6 +13,9 @@ import { buildPark } from './parkWorkspace.mjs';
 import { openApp } from './emittedApp.mjs';
 import { endpoint } from './http.mjs';
 
+const activity = {
+	title: '共享花园开放日', startsAt: '2027-04-02T10:00', venue: '草坪', intro: '沿湖步道集合', contact: '仅内部可见的值班员'
+};
 const booking = { subject: '春季路演', room: '东园报告厅', startsAt: '2027-03-10T09:00', people: 36 };
 
 /** Exercise a single canvas across roles. A change of viewer must dismiss the old dialog and retain the submission. */
@@ -29,6 +32,26 @@ async function preview(editor) {
 	await hit('[data-record-id="2"] [data-detail]');
 	assert.match(inside('dialog').textContent, /活动介绍示例 2/);
 	assert.doesNotMatch(inside('dialog').textContent, /内部联络人/);
+	await click('从空数据开始');
+	await click('取消');
+	assert.match(inside('dialog').textContent, /活动介绍示例 2/);
+	await click('从空数据开始');
+	await click('重新预览');
+	assert.equal(inside('dialog'), null);
+	assert.match(canvas().body.textContent, /暂无活动/);
+	assert.deepEqual(nav(), ['园区活动']);
+	await role('运营');
+	await press('活动管理');
+	await press('新增活动');
+	for (const [id, value] of Object.entries(activity)) {
+		await edit(inside('dialog [name="' + id + '"]'), value);
+	}
+	await hit('dialog button[type="submit"]');
+	await role('访客');
+	assert.equal(canvas().querySelectorAll('.site-card-item').length, 1);
+	await hit('[data-record-id="1"] [data-detail]');
+	assert.match(inside('dialog').textContent, /沿湖步道集合/);
+	assert.doesNotMatch(inside('dialog').textContent, /值班员/);
 	await role('员工');
 	assert.equal(inside('dialog'), null);
 	assert.deepEqual(nav(), ['园区活动', '场地预约']);
@@ -57,6 +80,10 @@ async function preview(editor) {
 	await role('访客');
 	assert.deepEqual(nav(), ['园区活动']);
 	assert.doesNotMatch(canvas().body.textContent, /春季路演/);
+	await click('恢复示例数据');
+	await click('重新预览');
+	assert.equal(canvas().querySelectorAll('.site-card-item').length, 3);
+	assert.doesNotMatch(canvas().body.textContent, /共享花园开放日/);
 	await click('退出预览');
 	assert.equal(inside('nav [aria-current]').textContent, '园区活动');
 	await click('场地统计');
@@ -84,6 +111,7 @@ async function exercise(t, design) {
 	const one = path + '/1';
 	const action = name => one + '/transitions/' + table.workflow.transitions.find(item => item.name === name).id;
 	const document = openApp(t, api);
+
 	const find = selector => document.querySelector(selector);
 	const button = title => [...document.querySelectorAll('button,nav a')].find(item => item.textContent === title);
 	const wait = check => t.waitFor(() => assert.ok(check(), document.body.textContent));
@@ -121,9 +149,7 @@ async function exercise(t, design) {
 	await wait(() => button('新增活动'));
 	button('新增活动').click();
 	await wait(() => input('contact'));
-	for (const [key, value] of Object.entries({
-		title: '共享花园开放日', startsAt: '2027-04-02T10:00', venue: '草坪', intro: '沿湖步道集合', contact: '仅内部可见的值班员'
-	})) { input(key).value = value; }
+	for (const [key, value] of Object.entries(activity)) { input(key).value = value; }
 	submit();
 	await wait(() => find('tbody')?.textContent.includes('共享花园开放日'));
 	button('退出登录').click();

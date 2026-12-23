@@ -86,6 +86,7 @@ interface Props extends Editor {
 	route: string;
 	navigate: (id: string) => void;
 	preview: boolean;
+	emptyPreview: boolean;
 	exitPreview: () => void;
 	shortcut: (event: KeyboardEvent) => void;
 }
@@ -124,7 +125,7 @@ function SelectionPath({ editing }: { editing: PageEditing }) {
 }
 
 /** Page selection and viewport size are editor state. Neither is written to the published site. */
-export function PageWorkspace({ app, update, send, scopeRef, base, layouts, template, showTemplate, route, navigate, preview, exitPreview, shortcut }: Props) {
+export function PageWorkspace({ app, update, send, scopeRef, base, layouts, template, showTemplate, route, navigate, preview, emptyPreview, exitPreview, shortcut }: Props) {
 	const [viewport, setViewport] = useState(sizes.desktop);
 	const device = deviceAt(viewport);
 	const [selection, setSelection] = useState<Bookmark['selection']>();
@@ -320,8 +321,8 @@ export function PageWorkspace({ app, update, send, scopeRef, base, layouts, temp
 							{item.name}{item.id === app.access!.publicRoleId ? ' · 未登录' : ''}
 						</option>)}
 					</select></label>
-					<small>示例数据 · 不区分记录归属</small>
-				</div> : <small>{preview ? '交互预览 · 示例数据' : table ? '示例数据' : editing?.card ? '编辑全部卡片' : '点击编辑 · 拖动排版'}</small>}
+					<small>{emptyPreview ? '临时数据' : '示例数据'} · 不区分记录归属</small>
+				</div> : <small>{preview ? emptyPreview ? '交互预览 · 临时数据' : '交互预览 · 示例数据' : table ? '示例数据' : editing?.card ? '编辑全部卡片' : '点击编辑 · 拖动排版'}</small>}
 			</div>
 			<div className="canvas-stage" data-device={device}>
 				<div className="artboard" style={{ width: viewport, maxWidth: '100%' }}>
@@ -331,7 +332,7 @@ export function PageWorkspace({ app, update, send, scopeRef, base, layouts, temp
 								selectPage={template ? setTemplatePage : role ? pageId => setIdentity({ roleId: role.id, pageId }) : navigate} selectedId={selected}
 								resize={editing?.node ? style => editing.commit(changeLayout(editing.page, editing.node!.id, device, style)) : undefined}
 								selectNode={pick} occurrence={occurrence} setOccurrence={setOccurrence} moveNode={page && !expanded ? moveNode : undefined}
-								preview={expanded} form={!template && !role && mode === 'fields'} closeForm={() => setMode('columns')} exitPreview={leave} />}
+								preview={expanded} emptyPreview={emptyPreview} form={!template && !role && mode === 'fields'} closeForm={() => setMode('columns')} exitPreview={leave} />}
 				</div>
 			</div>
 			{editing && <SelectionPath editing={editing} />}
