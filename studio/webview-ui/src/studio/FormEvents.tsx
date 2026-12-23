@@ -153,6 +153,7 @@ export function FormEvents({ app, table, update }: Pick<Editor, 'app' | 'update'
 		<div className="row"><small className="grow">保存成功后</small>
 			<ActionButton icon="edit" onClick={() => setEditing('success')}>{outcomes[success?.action ?? 'close']}</ActionButton>
 		</div>
+		{table.workflow && <small>保存后记录处于「{table.workflow.initial}」。选择「打开记录详情」，办理人可以接着执行流程操作。</small>}
 		<small>校验失败时保留输入并显示原因。</small>
 		{editing === 'success' && <AfterSave success={success} close={close} save={value => apply({ lookups, success: value })} />}
 		{typeof editing === 'number' && <LookupEditor app={app} inputs={inputs} sources={sources} existing={lookups[editing]} close={close}

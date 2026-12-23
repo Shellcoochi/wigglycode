@@ -71,6 +71,11 @@ export async function buildPark(t) {
 		['日期时间', '使用时间', 'startsAt', true], ['数字', '参加人数', 'people', true],
 		['多行文本', '退回原因', 'reason']
 	]);
+	// Opening the draft in place lets the applicant submit it without hunting for a management page.
+	await click('关闭表单');
+	await choose(find('dialog select[aria-label="保存成功后"]'), 'detail');
+	await edit(find('dialog input[placeholder]'), '已保存草稿，核对后请点击「提交预约」');
+	await confirm();
 	await click('园区活动');
 	await click('新增表单');
 	await choose(labeled('选择数据表'), 'bookings');

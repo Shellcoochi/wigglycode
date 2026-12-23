@@ -38,13 +38,14 @@ async function preview(editor) {
 		await edit(inside('dialog [name="' + id + '"]'), String(value));
 	}
 	await hit('dialog button[type="submit"]');
-	await press('场地预约');
-	assert.match(inside('tbody tr').textContent, /春季路演/);
-	await press('详情');
+	assert.match(inside('dialog dl').textContent, /春季路演/);
+	assert.equal(inside('nav [aria-current]').textContent, '园区活动');
 	await press('提交预约');
 	await press('确认提交预约');
 	assert.equal(inside('.timeline strong').textContent, '提交预约');
 	assert.equal(inside('.flow-actions'), null);
+	await hit('dialog button[title="关闭"]');
+	await press('场地预约');
 	await role('主管');
 	assert.deepEqual(nav(), ['园区活动', '场地统计', '场地预约']);
 	assert.match(inside('tbody tr').textContent, /春季路演.*待审批/);
@@ -145,11 +146,16 @@ async function exercise(t, design) {
 	assert.equal(input('reason'), null);
 	for (const [key, value] of Object.entries(booking)) { input(key).value = String(value); }
 	submit();
-	await wait(() => !find('dialog'));
+	await wait(() => button('提交预约'));
+	assert.match(find('dialog dl').textContent, /春季路演/);
 	await api(one, 404, peer);
 	await api(one, 404, west);
 	await api(one, 403, employee, 'PATCH', { reason: '自行退回' });
-	await processBooking(employee, '提交预约');
+	button('提交预约').click();
+	await wait(() => button('确认提交预约'));
+	button('确认提交预约').click();
+	await wait(() => find('.timeline strong')?.textContent === '提交预约');
+	find('dialog button[title="关闭"]').click();
 	await api(action('批准预约'), 403, employee, 'POST');
 	await api(action('批准预约'), 404, west, 'POST');
 	await api(action('退回调整'), 400, supervisor, 'POST', { fields: { reason: ' ' } });
