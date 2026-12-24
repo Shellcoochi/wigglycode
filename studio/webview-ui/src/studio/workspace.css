@@ -95,7 +95,7 @@
 .palette-grid button:only-child { grid-column: 1/-1; }
 .palette-grid .material-icon { color: var(--link); flex-shrink: 0; }
 .page-inspector { border-left: 1px solid var(--line); }
-.studio .rail-heading { min-height: 44px; padding-left: 7px; flex-shrink: 0; }
+.studio .rail-heading { min-height: 44px; gap: 2px; padding-left: 2px; flex-shrink: 0; }
 .studio :is(.rail-heading, .record-inspector) h2 { font-size: 13px; }
 .studio .page-rail :is(.page-links button, .layer-list button) {
 	display: flex;
@@ -335,9 +335,20 @@
 .studio .page-rail .page-links button { padding-block: 5px; border-radius: 7px; }
 .studio .page-links .page-caption { line-height: 17px; gap: 0; }
 .studio .page-links small { line-height: 15px; }
-.studio .rail-heading small { margin-left: 4px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.studio .rail-heading [role=combobox] { flex: 1; gap: 3px; background: transparent; padding: 0 3px; box-shadow: none; border-color: transparent; font-weight: 550; }
+.studio .rail-heading [role=combobox]:hover { background: var(--surface); }
+.studio .page-result-count { display: block; margin: 0 6px 6px; font-size: 11px; }
 .studio .page-rail .page-links button[aria-current] { box-shadow: inset 3px 0 var(--primary); }
 @media (max-width: 760px) {
 	.studio.workbench .page-workspace[data-inspector-hidden=true]:not([data-expanded=true]) { grid-template-columns: minmax(0,1fr); }
 	.studio.workbench .page-workspace[data-inspector-hidden=true][data-collapsed=true]:not([data-expanded=true]) { grid-template-rows: 1fr; }
 }
+
+.studio .page-sources { max-height: 100px; overflow: auto; border-top: 1px solid var(--line); padding-block: 4px; flex-shrink: 0; }
+.studio .page-sources button { width: 100%; justify-content: flex-start; color: var(--link); }
+.studio .page-sources button .chevron-right { margin-left: auto; }
+.studio .model-usage { background: var(--surface); padding: 10px; border-radius: 8px; }
+.studio .model-usage summary { color: var(--link); cursor: pointer; font-weight: 550; }
+.studio .model-usage > div { display: grid; margin-top: 6px; max-height: 240px; overflow: auto; }
+.studio .model-usage button { height: auto; padding: 7px; gap: 2px; white-space: normal; text-align: left; justify-content: flex-start; overflow-wrap: anywhere; }
+.studio .model-usage button:has(small) { display: grid; justify-items: start; }

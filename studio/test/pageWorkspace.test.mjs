@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { customerApp, emptyApp } from '../out/application.js';
-import { blankSitePage, sitePage } from '../out/site.js';
+import { blankSitePage, cardPage, sitePage } from '../out/site.js';
 import { contentStudio, storefront } from '../out/starters.js';
 import { drag, setupEditor } from './editorFixture.mjs';
 import { bundle, stylesheet, workspace } from './workspaceFixture.mjs';
@@ -582,7 +582,7 @@ test('插入组件直接打开组件栏，切换图层后保留组件搜索条�
 
 test('按管理页类型检索并回车定位，收起属性栏不丢失正在编辑的面板', async t => {
 	const { click, edit, find, window } = await workspace(t, storefront());
-	const search = find('[aria-label="搜索页面或分组"]');
+	const search = find('[aria-label="搜索页面、分组或数据表"]');
 	await edit(search, '管理页 商品列表');
 	await window.simulate(() => search.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true })));
 	assert.equal(find('.page-links [aria-current]').title, '管理页 / 商品列表');
@@ -595,4 +595,38 @@ test('按管理页类型检索并回车定位，收起属性栏不丢失正在�
 	assert.equal(find('.binding-tabs [aria-pressed=true]').textContent, '表单');
 	await window.simulate(() => search.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
 	assert.equal(search.value, '');
+});
+
+test('按表标识找到不同名的业务页，从表反查回到原页面', async t => {
+	const app = customerApp();
+	const table = app.tables[0];
+	app.site = { pages: [blankSitePage('首页', 'home'), cardPage('通讯录', table, ['name'], 'contacts')], accent: '#136e65', footer: '' };
+	const { click, edit, find } = await workspace(t, app);
+	await edit(find('[aria-label="搜索页面、分组或数据表"]'), table.id);
+	assert.equal(find('.page-links').querySelectorAll('button').length, 2);
+	await click('通讯录');
+	await click('定位数据表 · 客户');
+	assert.equal(find('.inspector code').textContent, '/api/customers');
+	assert.equal(find('.model-usage summary').textContent, '使用此表的页面 · 2');
+	await click('打开管理页');
+	assert.ok(find('.binding-tabs'));
+	await click('数据模型');
+	await click('通讯录数据卡片');
+	assert.equal(find('.page-links [aria-current]').title, '通讯录');
+});
+
+test('网站页按直接绑定筛选，文字搜索与类型筛选可组合清除', async t => {
+	const app = customerApp();
+	app.site = { pages: [blankSitePage('简介', 'about'), cardPage('通讯录', app.tables[0], ['name'], 'contacts')], accent: '#136e65', footer: '' };
+	const { click, edit, find, choose } = await workspace(t, app);
+	const category = find('[aria-label="筛选页面类型"]');
+	await choose(category, 'bound');
+	assert.equal(find('.page-links').textContent, '通讯录');
+	await choose(category, 'unbound');
+	assert.equal(find('.page-links').textContent, '简介');
+	await edit(find('[aria-label="搜索页面、分组或数据表"]'), 'customers');
+	await click('清除筛选');
+	assert.equal(find('.page-links').querySelectorAll('button').length, 4);
+	await choose(category, 'management');
+	assert.equal(find('.page-links').querySelectorAll('button').length, 2);
 });

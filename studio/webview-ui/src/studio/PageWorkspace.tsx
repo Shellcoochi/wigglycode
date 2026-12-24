@@ -11,13 +11,15 @@ import type { DesignScope } from '../../../src/designScope';
 import { materialize, type Forms } from '../../../src/forms';
 import { applyPageOperations, findNode, findParentNodeId, type PageSchema } from '../../../src/pageModel';
 import { recordLayout } from '../../../src/recordLayout';
-import { pageFor } from './RecordFields';
+import { pageFor, tableFor } from './RecordFields';
 import { validateShared } from '../../../src/sharedComponents';
 import { changeLayout, deviceAt, type Device } from '../../../src/pageLayout';
 import { blankSitePage, cardPage, collectionBlock, portalTemplate } from '../../../src/site';
 import { contentStudio, dataHub, expenseApproval, salesBoard, storefront, venueBooking } from '../../../src/starters';
 import { host } from './host';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../components/ui/tabs';
+import { SelectSetter } from '../components/web-designer/setter/select-setter';
+import { pageUsage } from './pageUsage';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
 import { Canvas, type CardOccurrence } from './Canvas';
@@ -90,6 +92,7 @@ function NewPage({ close, add, app, start, batch }: {
 }
 
 interface Props extends Editor {
+	openModel: (id: string) => void;
 	scopeRef: { current?: DesignScope };
 	template?: Application;
 	showTemplate: (value?: Application) => void;
@@ -137,7 +140,7 @@ function SelectionPath({ editing }: { editing: PageEditing }) {
 }
 
 /** Page selection and viewport size are editor state. Neither is written to the published site. */
-export function PageWorkspace({ app, update, send, scopeRef, base, layouts, template, showTemplate, route, navigate, preview, emptyPreview, exitPreview, shortcut }: Props) {
+export function PageWorkspace({ app, update, openModel, send, scopeRef, base, layouts, template, showTemplate, route, navigate, preview, emptyPreview, exitPreview, shortcut }: Props) {
 	const [viewport, setViewport] = useState(sizes.desktop);
 	const device = deviceAt(viewport);
 	const [selection, setSelection] = useState<Bookmark['selection']>();
@@ -161,11 +164,27 @@ export function PageWorkspace({ app, update, send, scopeRef, base, layouts, temp
 	const site = visible.site;
 	const [tool, setTool] = useState('pages');
 	const [pageFilter, filterPages] = useState('');
-	const items = [
-		...(site?.pages.map((page, index) => ({ id: page.meta.id, title: page.meta.name, group: page.meta.menuGroup, icon: index === 0 ? 'home' : 'browser' })) ?? []),
-		...visible.pages.map(page => ({ id: tablePageId(page.tableId), title: page.title, group: '管理页', icon: 'table' }))
-	];
-	const matches = items.filter(item => items.length === 1 || [item.group, item.title].join(' ').toLowerCase().includes(pageFilter.trim().toLowerCase()));
+	const [category, setCategory] = useState('all');
+	function clearPageFilters() {
+		filterPages('');
+		setCategory('all');
+	}
+	const items = useMemo(() => [
+		...pageUsage(visible).map(({ meta, tables }, index) => ({ id: meta.id, title: meta.name, group: meta.menuGroup, category: tables.length ? 'bound' : 'unbound', tables, icon: index === 0 ? 'home' : 'browser' })),
+		...visible.pages.map(page => ({ id: tablePageId(page.tableId), title: page.title, group: '管理页', category: 'management', tables: [tableFor(visible, page.tableId)], icon: 'table' }))
+	], [visible]);
+	const categories = [
+		{ value: 'all', label: '全部页面' },
+		{ value: 'bound', label: '已接表' },
+		{ value: 'unbound', label: '未接表' },
+		{ value: 'management', label: '管理页' }
+	].map(option => {
+		const count = option.value === 'all' ? items.length : items.filter(item => item.category === option.value).length;
+		return { ...option, label: option.label + ' ' + count };
+	});
+	const query = pageFilter.trim().toLowerCase();
+	const matches = items.filter(item => items.length === 1 || (category === 'all' || item.category === category) &&
+		(!query || [item.group, item.title, ...item.tables.flatMap(source => [source.name, source.id])].join(' ').toLowerCase().includes(query)));
 	const current = items.find(item => item.id === (template ? templatePage : route)) ?? items[0];
 	const [actor, setActor] = useState('');
 	const actors = useMemo(() => role && role.id !== app.access?.publicRoleId ? app.access!.organizations
@@ -208,6 +227,17 @@ export function PageWorkspace({ app, update, send, scopeRef, base, layouts, temp
 		setSelection(id ? { pageId: current.id, id, column: field ? { id: field } : undefined } : undefined);
 	}
 	const expanded = preview || !!template;
+	const pageList = useRef<HTMLDivElement>(null);
+	// Cross-workspace navigation can land far below the fold. Keep scrolling local to the page list.
+	useLayoutEffect(() => {
+		const list = pageList.current;
+		const item = list?.querySelector<HTMLElement>('[aria-current="page"]');
+		if (!list || !item) { return; }
+		const bounds = list.getBoundingClientRect();
+		const row = item.getBoundingClientRect();
+		if (row.top < bounds.top) { list.scrollTop += row.top - bounds.top; }
+		else if (row.bottom > bounds.bottom) { list.scrollTop += row.bottom - bounds.bottom; }
+	}, [current?.id, collapsed, expanded, tool, pageFilter, category]);
 	// The toolbar reads this only when opening the dialog. Selection changes never re-render the workbench.
 	useLayoutEffect(() => {
 		if (expanded) { return; }
@@ -266,7 +296,7 @@ export function PageWorkspace({ app, update, send, scopeRef, base, layouts, temp
 		else { pick(undefined); }
 	}
 	function add(next: PageSchema) {
-		filterPages('');
+		clearPageFilters();
 		const website = app.site ?? { pages: [], accent: '#136e65', footer: '' };
 		update({ ...app, site: { ...website, pages: [...website.pages, next] } });
 		navigate(next.meta.id);
@@ -314,22 +344,28 @@ export function PageWorkspace({ app, update, send, scopeRef, base, layouts, temp
 				<TabsTrigger value="components"><Icon name="package" />组件</TabsTrigger>
 			</TabsList>}
 			<TabsContent forceMount value="pages" className="page-rail">
-				<div className="row rail-heading"><h2 className="grow">全部页面 <small>{pageFilter ? matches.length + ' / ' : ''}{items.length}</small></h2>
+				<div className="row rail-heading">
+					{items.length > 1 ? <SelectSetter label="筛选页面类型" value={category} options={categories} onChange={setCategory} />
+						: <h2 className="grow">全部页面</h2>}
 					{site && <ActionButton variant="ghost" icon="table" title="逐页编辑" onClick={() => show('contents')} />}
 					<ActionButton icon="add" variant="ghost" title="添加页面" onClick={() => show('add')} />
 				</div>
 				{items.length > 1 && <label className="palette-search"><Icon name="search" />
-					<Input type="search" placeholder="搜索页面或分组" aria-label="搜索页面或分组" value={pageFilter}
+					<Input type="search" placeholder="页面、分组或数据表" aria-label="搜索页面、分组或数据表" value={pageFilter}
 						onKeyDown={event => {
 							if (event.key === 'Escape') { filterPages(''); }
 							if (event.key === 'Enter' && matches.length === 1 && !event.nativeEvent.isComposing) { navigate(matches[0].id); }
 						}} onChange={event => filterPages(event.target.value)} />
 				</label>}
-				<div className="page-links">{matches.map(item => <Button variant="ghost" key={item.id} title={[item.group, item.title].filter(Boolean).join(' / ')}
+				{query && items.length > 1 && <small className="page-result-count" role="status">匹配 {matches.length} 个页面</small>}
+				<div className="page-links" ref={pageList}>{matches.map(item => <Button variant="ghost" key={item.id} title={[item.group, item.title].filter(Boolean).join(' / ')}
 					aria-current={item === current ? 'page' : undefined} onClick={() => navigate(item.id)}>
 					<Icon name={item.icon} /><span className="page-caption"><span>{item.title}</span>{item.group && <small>{item.group}</small>}</span>
 				</Button>)}
-				{!matches.length && <small role="status">没有匹配的页面</small>}</div>
+				{!matches.length && <ActionButton variant="ghost" icon="close" onClick={clearPageFilters}>清除筛选</ActionButton>}</div>
+				{!matches.includes(current) && <ActionButton icon="locate" variant="ghost" title="返回当前页面" onClick={clearPageFilters}>
+					<span>当前页 · {current.title}</span>
+				</ActionButton>}
 				<div className="page-options">
 					<ActionButton icon="link" variant="ghost" title="设置页面路径" onClick={() => {
 						const target = page?.meta ?? app.pages.find(item => item.tableId === table!.id)!;
@@ -344,6 +380,10 @@ export function PageWorkspace({ app, update, send, scopeRef, base, layouts, temp
 						<ActionButton icon="trash" variant="ghost" title="删除页面" onClick={() => show('delete')} />
 					</>}
 				</div>
+				{!!current.tables.length && <div className="page-sources" role="group" aria-label="当前页面使用的数据表">
+					{current.tables.map(source => <ActionButton key={source.id} icon="database" variant="ghost"
+						title={'定位数据表 · ' + source.name} onClick={() => openModel(source.id)}><span>数据表 · {source.name}</span><Icon name="chevron-right" /></ActionButton>)}
+				</div>}
 				{site && <div className="rail-data">
 					<ActionButton icon="table" variant="ghost" onClick={() => show('business')}>绑定业务表</ActionButton>
 					{app.tables.length > 0 && <ActionButton icon="layout" variant="ghost" onClick={() => show('businessLayout')}>业务页布局</ActionButton>}
@@ -470,7 +510,7 @@ export function PageWorkspace({ app, update, send, scopeRef, base, layouts, temp
 		{dialog === 'add' && <NewPage app={app} close={() => show(undefined)} add={add} start={start} batch={website => {
 			const next = validateApplication({ ...app, site: website });
 			update(next);
-			filterPages('');
+			clearPageFilters();
 			navigate(website.pages[app.site?.pages.length ?? 0].meta.id);
 			setSelection(undefined);
 			show(undefined);
@@ -481,12 +521,13 @@ export function PageWorkspace({ app, update, send, scopeRef, base, layouts, temp
 				update(next);
 				// Desktop navigates after the native directory picker succeeds. Cancellation keeps the form draft.
 				if (host.home) { return; }
+				clearPageFilters();
 				setBinding({ pageId, mode: 'fields' });
 				navigate(pageId);
 				show(undefined);
 			}} />}
 		{dialog === 'data' && <ModelDialog app={app} action={{ kind: 'create' }} close={() => show(undefined)}
-			commit={(next, id) => { update(next); navigate(tablePageId(id!)); show(undefined); }} />}
+			commit={(next, id) => { update(next); clearPageFilters(); navigate(tablePageId(id!)); show(undefined); }} />}
 		{dialog === 'path' && <Dialog title="设置页面路径" confirm="确定" close={() => show(undefined)} onConfirm={() => {
 			const next = structuredClone(app);
 			const target = page ? next.site!.pages[index].meta : next.pages.find(item => item.tableId === table!.id)!;

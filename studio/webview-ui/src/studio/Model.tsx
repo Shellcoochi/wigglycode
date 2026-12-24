@@ -3,11 +3,12 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import { pageUsage } from './pageUsage';
 import { Button } from '../components/ui/button';
 import { Checkbox } from '../components/ui/checkbox';
 import { NativeSelect } from '../components/ui/native-select';
-import { useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react';
-import { appendField, changeColumnField, defaultPage, referencesFor, renameField, setFieldLabel, tableGrants, type Application, type Field, type Table } from '../../../src/application';
+import { useLayoutEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from 'react';
+import { tablePageId, appendField, changeColumnField, defaultPage, referencesFor, renameField, setFieldLabel, tableGrants, type Application, type Field, type Table } from '../../../src/application';
 import { productTable } from '../../../src/starters';
 import { Input } from '../components/ui/input';
 import { ActionButton, Dialog, Icon, TablePicker, nextId, type Editor } from './controls';
@@ -291,12 +292,14 @@ function Links({ tables }: { tables: Table[] }) {
 	</svg>;
 }
 
-export function Model({ app, table, select, update, welcome }: Pick<Editor, 'app' | 'update'> & {
+export function Model({ app, table, select, update, welcome, openPage }: Pick<Editor, 'app' | 'update'> & {
 	table?: Table;
 	select: (id: string) => void;
 	welcome: ReactNode;
+	openPage: (id: string) => void;
 }) {
 	const [action, setAction] = useState<ModelAction>();
+	const usages = useMemo(() => pageUsage(app).filter(page => page.tables.some(item => item.id === table?.id)), [app, table?.id]);
 	const [moving, setMoving] = useState<Table>();
 	const start = useRef({ x: 0, y: 0 });
 	const canvas = useRef<HTMLDivElement>(null);
@@ -389,6 +392,17 @@ export function Model({ app, table, select, update, welcome }: Pick<Editor, 'app
 					<ActionButton icon="trash" title="删除数据表" variant="ghost" onClick={() => setAction({ kind: 'remove', table })} />
 				</div>
 				<code>/api/{table.id}</code>
+				<details className="model-usage" key={table.id}>
+					<summary>使用此表的页面 · {usages.length + 1}</summary>
+					<div>
+						<ActionButton variant="ghost" icon="table" onClick={() => openPage(tablePageId(table.id))}>打开管理页</ActionButton>
+						{usages.map(({ meta, bindings }) => <Button key={meta.id} type="button" variant="ghost" size="sm"
+							onClick={() => openPage(meta.id)}>
+							<span>{meta.menuGroup && meta.menuGroup + ' / '}{meta.name}</span>
+							<small>{[...new Set(bindings.filter(item => item.tableId === table.id).map(item => item.label))].join('、')}</small>
+						</Button>)}
+					</div>
+				</details>
 				{table.catalog && <aside><h3>商品表</h3>
 					{catalogLabels.map(([key, label]) =>
 						<p key={key}>{label} · {table.fields.find(item => item.id === table.catalog![key])!.label}</p>)}

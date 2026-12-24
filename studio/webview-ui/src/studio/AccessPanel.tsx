@@ -3,11 +3,13 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import { pageUsage } from './pageUsage';
 import { Button } from '../components/ui/button';
 import { Checkbox } from '../components/ui/checkbox';
 import { SelectSetter } from '../components/web-designer/setter/select-setter';
 import { NativeSelect } from '../components/ui/native-select';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
+import { projectSchema } from '../../../runtime/projection.mjs';
 import { actionIssue, organizationPath, publicGrant, readableFields, requiredWorkflowFields, writableFields,
 	type Access, type AccessAction, type Grant, type Organization, type Role } from '../../../src/access';
 import { editableField, tablePageId, validateApplication, visitPage, type Application, type Table } from '../../../src/application';
@@ -75,7 +77,7 @@ function TableGrant({ app, role, table, save }: GrantEditor & { table: Table }) 
 		? [...role.grants, { pageId, actions: ['view'], readFields: allowed.map(field => field.id) }]
 		: role.grants.filter(item => item.pageId !== pageId));
 	const heading = <label className="table-access">
-		<Checkbox aria-label={table.name + ' · 查看数据'} checked={!!grant} onCheckedChange={isChecked => toggleTable(isChecked)} />
+		<Checkbox id={'grant-' + table.id} aria-label={table.name + ' · 查看数据'} checked={!!grant} onCheckedChange={isChecked => toggleTable(isChecked)} />
 		<strong>{table.name}</strong>查看数据
 	</label>;
 	if (!grant) { return <section className="grant-table">{heading}</section>; }
@@ -178,20 +180,40 @@ function Grants({ app, role, save }: GrantEditor) {
 	const [bound, setBound] = useState(false);
 	const [grantedOnly, setGrantedOnly] = useState(false);
 	const granted = new Set(role.grants.map(grant => grant.pageId));
-	// A page can use several tables. Show the dependencies without granting them implicitly.
-	const entries = pages.map(({ meta, components }) => {
-		const tables = new Set<string>();
-		visitPage(components[0], node => {
-			const source = node.props?.['data-collection'] ?? node.props?.['data-create'];
-			if (typeof source === 'string') { tables.add(tableFor(app, source).name); }
+	// Compare the actual preview projection with the design. Intentionally hidden actions are not authorization errors.
+	const usage = useMemo(() => {
+		const guest = role.id === app.access!.publicRoleId;
+		const projected = projectSchema(app, { roleId: role.id, grants: role.grants, guest, member: !guest });
+		const visible = new Map(projected.site?.pages.map(page => {
+			const ids = new Set<string>();
+			for (const root of page.components) { visitPage(root, node => ids.add(node.id)); }
+			return [page.meta.id, ids] as const;
+		}));
+		return pageUsage(app).map(page => {
+			const ids = visible.get(page.meta.id);
+			const hidden = ids ? page.bindings.filter(binding => !ids.has(binding.nodeId)) : [];
+			return { ...page, hidden };
 		});
-		return { meta, tables: [...tables] };
-	}).filter(({ meta, tables }) => (!bound || tables.length) && (!grantedOnly || granted.has(meta.id)) &&
-		[meta.menuGroup, meta.name, ...tables].join(' ').toLowerCase().includes(query.trim().toLowerCase()));
+	}, [app, role]);
+	const entries = usage.filter(({ meta, tables }) => (!bound || tables.length) && (!grantedOnly || granted.has(meta.id)) &&
+		[meta.menuGroup, meta.name, ...tables.flatMap(table => [table.name, table.id])].join(' ').toLowerCase().includes(query.trim().toLowerCase()));
+	const affected = usage.filter(page => page.hidden.length);
 	if (!pages.length && !app.tables.length) { return <p>请先添加网站页面或数据表，再分配权限。</p>; }
 	return <>
 		{pages.length > 0 && <>
 			<div className="row"><h4>网站页面</h4><small>已授权 {pages.filter(page => granted.has(page.meta.id)).length} / {pages.length}</small></div>
+			{affected.length > 0 && <details className="hidden-bindings">
+				<summary>有 {affected.length} 个已授权页面包含不可见的数据区块或新增入口</summary>
+				<p>以下内容在该角色预览中隐藏。若符合预期，无需调整权限。</p>
+				{affected.map(({ meta, hidden }) => <div key={meta.id}>
+					<strong>{meta.name}</strong>
+					{hidden.map(binding => <ActionButton key={binding.nodeId} variant="ghost" icon="database"
+						title={'检查数据权限 · ' + tableFor(app, binding.tableId).name}
+						onClick={() => document.getElementById('grant-' + binding.tableId)!.focus()}>
+						{tableFor(app, binding.tableId).name} · {binding.label}<Icon name="chevron-right" />
+					</ActionButton>)}
+				</div>)}
+			</details>}
 			{pages.length > 1 && <div className="row grant-filters">
 				<Input type="search" aria-label="搜索授权页面" placeholder="页面、分组或数据表" value={query} onChange={event => setQuery(event.target.value)} />
 				<label><Checkbox checked={bound} onCheckedChange={isChecked => setBound(isChecked)} />只看业务页面</label>
@@ -204,7 +226,7 @@ function Grants({ app, role, save }: GrantEditor) {
 						onCheckedChange={isChecked => save(isChecked ? [...role.grants, { pageId: meta.id, actions: ['view'] }]
 							: role.grants.filter(item => item.pageId !== meta.id))} />
 					<span>{meta.menuGroup && <small>{meta.menuGroup} / </small>}{meta.name}
-						{!!tables.length && <small className="grant-source">{tables.join('、')}</small>}</span>
+						{!!tables.length && <small className="grant-source">{tables.map(table => table.name).join('、')}</small>}</span>
 				</label>)}
 			</div>
 		</>}

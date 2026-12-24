@@ -340,6 +340,7 @@ function Studio() {
 
 	const isPreview = currentTab === 'pages' && !!preview;
 	const go = (index: Tab) => { setTab(index); setPreview(false); };
+	const openModel = (id: string) => { select(id); go('data'); };
 	return <div className="studio workbench">
 		{!template && !host.home && <header className="top" inert={busy}>
 			<Button variant="tool" size="tool" type="button" className="project" onClick={() => rename(app.name)} title="修改应用名称">
@@ -376,13 +377,13 @@ function Studio() {
 			</div>
 		</header>}
 		<main inert={busy}>
-			{currentTab === 'data' && <Model app={app} update={update} table={table} select={select} welcome={<>
+			{currentTab === 'data' && <Model app={app} update={update} table={table} select={select} openPage={id => { navigate(id); go('pages'); }} welcome={<>
 				<Button variant="tool" size="tool" type="button" onClick={() => go('pages')}><Icon name="layout" /><h2>设计页面</h2><p>创建自由页面或网站</p></Button>
 				{host.desktop && <Button variant="tool" size="tool" type="button" onClick={() => send('ai')}><Icon name="sparkle" /><h2>用 AI 创建</h2><p>描述业务，确认生成结果</p></Button>}
 			</>} />}
 			{currentTab === 'flow' && <Workflows {...editor} scopeRef={scopeRef} onAccess={() => go('access')} />}
-			{currentTab === 'rules' && <Services {...editor} openModel={id => { select(id); go('data'); }} />}
-			{currentTab === 'pages' && <PageWorkspace {...editor} scopeRef={scopeRef} shortcut={shortcut} base={state.app} layouts={layouts?.version === state.version ? layouts : undefined}
+			{currentTab === 'rules' && <Services {...editor} openModel={openModel} />}
+			{currentTab === 'pages' && <PageWorkspace {...editor} openModel={openModel} scopeRef={scopeRef} shortcut={shortcut} base={state.app} layouts={layouts?.version === state.version ? layouts : undefined}
 				template={template} showTemplate={showTemplate} route={route} navigate={navigate} preview={isPreview} emptyPreview={preview === 'empty'} exitPreview={() => setPreview(false)} />}
 			{currentTab === 'publish' && <Delivery app={app} send={send} history={history} deployment={deployment} report={report} />}
 			{currentTab === 'access' && <AccessPanel {...editor} />}

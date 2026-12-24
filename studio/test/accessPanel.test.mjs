@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { buildSync } from 'esbuild';
 import { customerApp, defaultPage, emptyApp, tablePageId, validateApplication } from '../out/application.js';
-import { blankSitePage, cardPage } from '../out/site.js';
+import { blankSitePage, cardPage, recordFormButton } from '../out/site.js';
 import { expenseApproval, storefront } from '../out/starters.js';
 import { setupEditor } from './editorFixture.mjs';
 
@@ -309,4 +309,24 @@ test('只看已授权与搜索可叠加，筛选不改变角色授权', async t 
 	await edit(field('搜索授权页面'), '公告');
 	assert.match(find('.grant-pages [role=status]').textContent, /没有符合条件/);
 	assert.deepEqual(policy(), before);
+});
+
+test('按角色预览诊断未授权的区块与新增入口，定位不自动授予数据或操作', async t => {
+	const app = design();
+	const table = app.tables[0];
+	const contacts = cardPage('通讯录', table, ['name'], 'contacts');
+	contacts.components[0].children.push(recordFormButton(table));
+	app.site.pages.push(contacts);
+	const { find, click, toggle, policy, window } = await fixture(t, app);
+	assert.equal(find('.hidden-bindings'), null);
+	await toggle('通讯录 · 查看页面');
+	assert.match(find('.hidden-bindings').textContent, /客户 · 数据卡片/);
+	await toggle('客户 · 查看数据');
+	const before = policy();
+	assert.doesNotMatch(find('.hidden-bindings').textContent, /数据卡片/);
+	await click('检查数据权限 · 客户');
+	assert.equal(window.document.activeElement.getAttribute('aria-label'), '客户 · 查看数据');
+	assert.deepEqual(policy(), before);
+	await toggle('客户 · 新增');
+	assert.equal(find('.hidden-bindings'), null);
 });
