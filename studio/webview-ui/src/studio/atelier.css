@@ -294,3 +294,25 @@ html.studio-theme .studio.dialog-host [data-slot=dialog-overlay] { background: #
 .layer-tree [data-page-node] { scroll-margin-top: 68px; }
 .layer-entry[data-match=true] [data-page-node] span:last-child { color: var(--link); }
 .layer-entry [data-page-node][aria-pressed=true] span:last-child { white-space: normal; overflow-wrap: anywhere; text-align: left; }
+
+/* Keep the selection and breakpoint in view while a single property group scrolls. */
+.studio .page-inspector:has(.site-inspector) { display: flex; flex-direction: column; overflow: hidden; }
+.studio .page-inspector[hidden] { display: none; }
+.studio .site-inspector { display: flex; flex-direction: column; min-height: 0; flex: 1; gap: 0; }
+.site-inspector > [role=tabpanel] { min-height: 0; overflow: auto; }
+.site-inspector > [role=tabpanel][data-state=inactive] { display: none; }
+.property-header { flex: none; border-bottom: 1px solid var(--line); }
+.property-header > h3, .property-header > .row { display: flex; align-items: center; min-height: 36px; padding: 4px 10px; gap: 4px; }
+.property-header .row h3 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.studio .property-header [role=tablist] { width: 100%; height: 32px; gap: 4px; padding: 0 8px; background: transparent; }
+.studio .property-header [role=tab] {
+	color: var(--quiet); background: transparent; font-size: 12px; border: 0; border-radius: 0;
+	box-shadow: none; padding: 0 5px; height: 100%; cursor: pointer;
+}
+.studio .property-header [role=tab][aria-selected=true] { color: var(--link); box-shadow: inset 0 -2px var(--link); }
+.studio .property-header [role=tab]:hover { background: var(--accent); }
+.studio .property-header .style-scope { padding: 5px 12px; }
+.studio .site-inspector [role=tabpanel] section { padding: 10px 12px; gap: 9px; grid-template-columns: minmax(0,1fr); }
+.studio .site-inspector [role=tabpanel] .section-tools { padding: 10px 12px 0; }
+.studio .site-inspector [role=tabpanel] .layout-settings { border-top: none; padding-top: 0; margin: 0; }
+.studio .site-inspector [role=tabpanel] .site-order { justify-content: space-between; }

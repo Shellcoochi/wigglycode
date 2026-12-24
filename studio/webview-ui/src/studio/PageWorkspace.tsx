@@ -237,7 +237,10 @@ export function PageWorkspace({ layout, setLayout, app, update, openModel, send,
 	const inspector = useRef<HTMLDivElement>(null);
 	// Don't move the property panel while the author is changing values on the same component.
 	useLayoutEffect(() => {
-		if (inspector.current && !selection?.column) { inspector.current.scrollTop = 0; }
+		if (inspector.current && !selection?.column) {
+			inspector.current.scrollTop = 0;
+			inspector.current.querySelectorAll<HTMLElement>('.site-inspector > [role=tabpanel]').forEach(panel => { panel.scrollTop = 0; });
+		}
 	}, [selected, mode, selection?.column]);
 	const editing = documentPage && !preview && !template ? pageEditing({ app, update }, documentPage, selected, pick, locate, table) : undefined;
 	function openPalette() {

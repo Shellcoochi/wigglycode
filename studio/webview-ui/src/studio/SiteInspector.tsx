@@ -3,6 +3,7 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '../components/ui/tabs';
 import { Button } from '../components/ui/button';
 import { Checkbox } from '../components/ui/checkbox';
 import { NativeSelect } from '../components/ui/native-select';
@@ -546,25 +547,11 @@ export function SiteInspector({ editing, device, openPalette, column, setMode, a
 				onClick={() => patch({ style: { backgroundImage: value } })} />)}
 			<Button variant="tool" size="tool" type="button" title="清除渐变" onClick={() => patch({ style: { backgroundImage: undefined } })}>×</Button>
 		</div>;
-	return <div className="site-inspector">
-		<h3 className="inspector-heading">{node ? '组件属性' : '页面设置'}</h3>
-		<div className="style-scope">
-			{device === 'desktop' ? '基础样式 · 所有宽度' : <>
-				<span>{device === 'tablet' ? '平板及手机 ≤ 880' : '手机 ≤ 640'} px</span>
-				{overrides ? <Button variant="tool" size="tool" type="button" onClick={() => commit(changeLayout(page, target.id, device))}>恢复继承</Button>
-					: <span>{device === 'mobile' && target.breakpoints?.tablet ? '继承平板' : '继承基础'}</span>}
-			</>}
-		</div>
-		<div className="section-tools">
-			{node && duplicate && !scope.owner && !card && !part && <RepeatLayers key={node.id} editing={editing} />}
-			{target.isContainer && !scope.owner && !card && !part && <SectionContent key={'content:' + target.id} node={target} page={page} commit={commit} />}
-			{node && gradientPicker}
-			{!scope.locked && <AdvancedStyle key={target.id + device} page={page} node={target} commit={commit} device={device} />}
-		</div>
-		{card && card !== node && <Button variant="tool" size="tool" type="button" className="card-context" onClick={() => select(card.id)}>
-			<Icon name="arrow-left" /><span>{table!.name} · 全部卡片</span>
-		</Button>}
-		{node && <section key={node.id}>
+	// Keep each editor mounted so uncommitted field values survive changing the inspector tab.
+	const siteSettings = !node && !binding && site;
+	return <Tabs className="site-inspector" defaultValue="content" key={node ? 'node' : 'page'}>
+		<header className="property-header">
+		{node && <>
 			<div className="row">
 				<ActionButton icon="arrow-left" variant="ghost" title="返回上层" onClick={() => select(parent === root ? undefined : parent.id)} />
 				{node.isContainer && !node.shared && !node.instanceOf
@@ -581,13 +568,33 @@ export function SiteInspector({ editing, device, openPalette, column, setMode, a
 						}} /> : <h3 className="grow">{node.title}</h3>}
 				<ActionButton icon="close" variant="ghost" title="取消选择" onClick={() => select(undefined)} />
 			</div>
-			<div className="site-order">
-				<ActionButton icon="arrow-up" title="上移" disabled={fixed || index === 0} onClick={() => move(-1)} />
-				<ActionButton icon="arrow-down" title="下移" disabled={fixed || index === parent.children!.length - 1} onClick={() => move(1)} />
-				<ActionButton icon="copy" title={editing.copyIssue ?? '复制'} disabled={!duplicate} onClick={duplicate} />
-				<ActionButton icon="trash" title="删除" disabled={!remove} onClick={remove} />
-			</div>
-			{removalIssue && !node.shared && <small>{removalIssue}</small>}
+		</>}
+		{!node && <h3>{page.meta.name}</h3>}
+		<TabsList aria-label="属性分区">
+			<TabsTrigger value="content">{node ? '属性' : '页面外观'}</TabsTrigger>
+			<TabsTrigger value="layout">布局</TabsTrigger>
+			{node && <TabsTrigger value="structure">结构</TabsTrigger>}
+			{siteSettings && <TabsTrigger value="site">全站</TabsTrigger>}
+		</TabsList>
+		<div className="style-scope">
+			{device === 'desktop' ? '基础样式 · 所有宽度' : <>
+				<span>{device === 'tablet' ? '平板及手机 ≤ 880' : '手机 ≤ 640'} px</span>
+				{overrides ? <Button variant="tool" size="tool" type="button" onClick={() => commit(changeLayout(page, target.id, device))}>恢复继承</Button>
+					: <span>{device === 'mobile' && target.breakpoints?.tablet ? '继承平板' : '继承基础'}</span>}
+			</>}
+		</div>
+		</header>
+		<TabsContent value="content" forceMount>
+		<div className="section-tools">
+			{node && duplicate && !scope.owner && !card && !part && <RepeatLayers key={node.id} editing={editing} />}
+			{target.isContainer && !scope.owner && !card && !part && <SectionContent key={'content:' + target.id} node={target} page={page} commit={commit} />}
+			{node && gradientPicker}
+			{!scope.locked && <AdvancedStyle key={target.id + device} page={page} node={target} commit={commit} device={device} />}
+		</div>
+		{card && card !== node && <Button variant="tool" size="tool" type="button" className="card-context" onClick={() => select(card.id)}>
+			<Icon name="arrow-left" /><span>{table!.name} · 全部卡片</span>
+		</Button>}
+		{node && <section key={node.id}>
 			{node.componentName === 'DisplayData' || node.componentName === 'Glyph'
 				? <DisplaySettings pages={site?.pages ?? []} node={node} save={props => patch({ props })} />
 				: part === 'filters' ? <ActionButton icon="search" onClick={() => setMode('filters')}>设置筛选字段</ActionButton>
@@ -596,13 +603,9 @@ export function SiteInspector({ editing, device, openPalette, column, setMode, a
 				? <CollectionSettings locked={scope.locked} app={app} page={page} node={styled} device={device} commit={commit} patch={patch} addField={addField} addDetail={addDetail} />
 				: <Properties page={page} shop={card?.props?.['data-view'] === 'shop'} app={app} node={styled} table={table} patch={patch} />}
 			{grid && <TableAppearance app={app} table={grid} node={styled} patch={patch} initialColumn={column} />}
-			{!fixed && <MoveParent editing={editing} move={destination =>
-				apply({ type: 'move', id: node.id, parentId: destination.id, index: destination.children?.length ?? 0 })} />}
-			<LayoutSettings node={styled} change={style => patch({ style })} active={active} />
 			{!scope.locked && node.isContainer && container === node && <ActionButton variant="default" icon="add" onClick={openPalette}>
 				{node === card ? '向卡片插入组件' : '向容器插入组件'}
 			</ActionButton>}
-			{!management && <SharedPanel editing={editing} />}
 		</section>}
 		{!node && <section>
 			<div className="page-quick"><ActionButton icon="add" onClick={openPalette}>插入组件</ActionButton>
@@ -624,8 +627,29 @@ export function SiteInspector({ editing, device, openPalette, column, setMode, a
 			{!binding && site && <label>当前页面页头<SelectSetter label="当前页面页头" value={page.meta.header ?? 'shared'}
 				onChange={header => commit({ ...page, meta: { ...page.meta, header } })}
 				options={[{ value: 'shared', label: '使用共享页头' }, { value: 'hidden', label: '无导航专题页' }]} /></label>}
-			<LayoutSettings node={styled} change={style => patch({ style })} />
-			{!binding && site && <>
+		</section>}
+		</TabsContent>
+		<TabsContent value="layout" forceMount>
+			<section><LayoutSettings node={styled} change={style => patch({ style })} active={node ? active : undefined} /></section>
+		</TabsContent>
+		{node && <TabsContent value="structure" forceMount>
+			<section>
+			<h3>图层顺序</h3>
+			<div className="site-order">
+				<ActionButton icon="arrow-up" title="上移" disabled={fixed || index === 0} onClick={() => move(-1)} />
+				<ActionButton icon="arrow-down" title="下移" disabled={fixed || index === parent.children!.length - 1} onClick={() => move(1)} />
+				<ActionButton icon="copy" title={editing.copyIssue ?? '复制'} disabled={!duplicate} onClick={duplicate} />
+				<ActionButton icon="trash" title="删除" disabled={!remove} onClick={remove} />
+			</div>
+			{removalIssue && !node.shared && <small>{removalIssue}</small>}
+			{!fixed && <MoveParent editing={editing} move={destination =>
+				apply({ type: 'move', id: node.id, parentId: destination.id, index: destination.children?.length ?? 0 })} />}
+			{!management && <SharedPanel editing={editing} />}
+			</section>
+		</TabsContent>}
+		{siteSettings && <TabsContent value="site" forceMount>
+			<section>
+		{!binding && site && <>
 				{page.meta.header !== 'hidden' && <>
 					<h3>共享页头</h3>
 					<label className="inspector-toggle">侧栏与顶部工具栏<Switch checked={!!site.header?.sidebar} onCheckedChange={sidebar => changeHeader({ sidebar })} /></label>
@@ -649,6 +673,7 @@ export function SiteInspector({ editing, device, openPalette, column, setMode, a
 			<Color label="主题色" value={site.accent} change={accent => changeSite({ accent })} />
 			<label>页脚文字<Textarea rows={2} value={site.footer} onChange={event => changeSite({ footer: event.target.value })} /></label>
 			</>}
-		</section>}
-	</div>;
+			</section>
+		</TabsContent>}
+	</Tabs>;
 }

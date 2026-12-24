@@ -342,3 +342,7 @@ node scripts/verify-estate-business.mjs release/EstatePro/业务实搭/EstatePro
 - Dashboard 的 Rent collection · October 2026 原先只能显示一部分。现在选中后完整换行，普通行仍保持紧凑。
 - 在深浅主题输入 rent，回车可依次选中 Rental revenue 和 Rent collection。Shift + Enter 反向定位，Esc 清空查询并保留选中项。输入 Good Afternoon 能从正文定位名为“标题”的节点。
 - 查询时保留树结构与同级顺序，匹配项高亮。用小店示例的自动化测试验证折叠“品牌介绍”后仍能按 yeli 定位内部的品牌标识，设计内容没有变化。
+
+## 属性分区
+
+旧版在 720 px 高窗口中，宽度字段位于底边，站点设置还要继续向下滚动。改成页面外观、布局、全站三组，组件则提供属性、布局、结构。各组单独滚动，切换分区保留控件。网页检查 Dashboard 的页面布局、共享页头、标题文字与图层顺序。
