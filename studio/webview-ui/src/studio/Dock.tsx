@@ -91,3 +91,39 @@ export function Dock({ panel, show, history, hidden }: {
 		{sessions.map(id => <TerminalPane key={id} id={id} active={panel === 'terminal' && active === id && !hidden} />)}
 	</section>;
 }
+
+export type DockPosition = 'left' | 'right' | { x: number; y: number };
+
+/** A drag changes only the workspace. Keep the original panel mounted across dock positions. */
+export function DockBar({ title, position, place }: { title: string; position: DockPosition; place: (next: DockPosition) => void }) {
+	const start = useRef<{ dx: number; dy: number; x: number; y: number } | null>(null);
+	const [edge, preview] = useState<'left' | 'right'>();
+	const side = typeof position === 'string' ? position : 'float';
+	return <div className="dock-bar">
+		<div className="dock-grip" title="拖到画布内浮动，拖到左右边缘停靠"
+			onPointerDown={event => {
+				if (event.button !== 0) { return; }
+				const rect = event.currentTarget.parentElement!.getBoundingClientRect();
+				start.current = { dx: event.clientX - rect.left, dy: event.clientY - rect.top, x: event.clientX, y: event.clientY };
+				event.currentTarget.setPointerCapture(event.pointerId);
+			}}
+			onPointerMove={event => {
+				const origin = start.current;
+				if (!origin || !event.currentTarget.hasPointerCapture(event.pointerId)) { return; }
+				if (Math.hypot(event.clientX - origin.x, event.clientY - origin.y) < 4 && side !== 'float') { return; }
+				const rect = event.currentTarget.closest('.page-workspace')!.getBoundingClientRect();
+				preview(event.clientX < rect.left + 42 ? 'left' : event.clientX > rect.right - 42 ? 'right' : undefined);
+				place({ x: event.clientX - rect.left - origin.dx, y: event.clientY - rect.top - origin.dy });
+			}}
+			onPointerUp={() => { if (edge) { place(edge); } }}
+			onLostPointerCapture={() => { start.current = null; preview(undefined); }}>
+			{edge ? (edge === 'left' ? '停靠到左侧' : '停靠到右侧') : title}
+		</div>
+		<ActionButton variant="ghost" icon="layout-sidebar-left" title={title + '停靠左侧'} aria-pressed={side === 'left'} onClick={() => place('left')} />
+		<ActionButton variant="ghost" icon="float-panel" title={'浮动' + title} aria-pressed={side === 'float'} onClick={event => {
+			const rect = event.currentTarget.closest('.page-workspace')!.getBoundingClientRect();
+			place({ x: side === 'right' ? rect.width - event.currentTarget.parentElement!.offsetWidth - 32 : 32, y: 52 });
+		}} />
+		<ActionButton variant="ghost" icon="layout-sidebar-right" title={title + '停靠右侧'} aria-pressed={side === 'right'} onClick={() => place('right')} />
+	</div>;
+}

@@ -19,7 +19,7 @@ import { contentStudio, dataHub, expenseApproval, salesBoard, storefront, venueB
 import { host } from './host';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../components/ui/tabs';
 import { SelectSetter } from '../components/web-designer/setter/select-setter';
-import { Divider } from './Dock';
+import { Divider, DockBar, type DockPosition } from './Dock';
 import { pageUsage } from './pageUsage';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
@@ -100,6 +100,8 @@ export interface CanvasLayout {
 	collapsed?: boolean;
 	inspectorHidden?: boolean;
 	focused?: boolean;
+	railDock?: DockPosition;
+	propsDock?: DockPosition;
 	rail?: number;
 	propsWidth?: number;
 	viewports: Record<string, number>;
@@ -366,10 +368,25 @@ export function PageWorkspace({ layout, setLayout, app, update, openModel, send,
 		else { show(type); }
 	}
 	const hidden = expanded || collapsed;
+	const { railDock = 'left', propsDock = 'right' } = layout;
+	// The two edge slots are exclusive. Dropping on the other panel exchanges sides.
+	function dock(panel: 'railDock' | 'propsDock', position: DockPosition) {
+		const other = panel === 'railDock' ? 'propsDock' : 'railDock';
+		const occupied = panel === 'railDock' ? propsDock : railDock;
+		const next = { ...layout, [panel]: position };
+		if (position === occupied) { next[other] = position === 'left' ? 'right' : 'left'; }
+		setLayout(next);
+	}
+	function placement(position: DockPosition) {
+		return typeof position === 'string' ? { 'data-dock': position } : {
+			'data-dock': 'float', style: { '--dock-x': position.x + 'px', '--dock-y': position.y + 'px' } as React.CSSProperties
+		};
+	}
 	return <div className="page-workspace" data-expanded={expanded} data-collapsed={hidden} data-inspector-hidden={inspectorHidden}
 		style={{ '--rail': rail && 'min(' + rail + 'px, 32vw)', '--props': propsWidth && 'min(' + propsWidth + 'px, 38vw)' } as React.CSSProperties}>
-		{!expanded && current && <Tabs hidden={collapsed} className="page-sidebar" value={editing ? tool : 'pages'} onValueChange={tool => setLayout({ ...layout, tool })}>
-			<Divider name="调整资源栏宽度" side="left" reset={() => setLayout({ ...layout, rail: undefined })} change={delta => {
+		{!expanded && current && <Tabs hidden={collapsed} {...placement(railDock)} className="page-sidebar" value={editing ? tool : 'pages'} onValueChange={tool => setLayout({ ...layout, tool })}>
+			<DockBar title="资源栏" position={railDock} place={position => dock('railDock', position)} />
+			<Divider name="调整资源栏宽度" side={railDock === 'right' ? 'right' : 'left'} reset={() => setLayout({ ...layout, rail: undefined })} change={delta => {
 				const width = pageList.current!.closest<HTMLElement>('.page-sidebar')!.offsetWidth;
 				setLayout({ ...layout, rail: Math.max(184, Math.min(window.innerWidth * .32, width + delta)) });
 			}} />
@@ -550,8 +567,9 @@ export function PageWorkspace({ layout, setLayout, app, update, openModel, send,
 				</div>
 			</details>
 		</div>}
-		{!expanded && current && <div className="page-inspector" hidden={inspectorHidden} ref={inspector} key={current.id}>
-			<Divider name="调整属性栏宽度" side="right" reset={() => setLayout({ ...layout, propsWidth: undefined })} change={delta =>
+		{!expanded && current && <div className="page-inspector" {...placement(propsDock)} hidden={inspectorHidden} ref={inspector} key={current.id}>
+			<DockBar title="属性栏" position={propsDock} place={position => dock('propsDock', position)} />
+			<Divider name="调整属性栏宽度" side={propsDock === 'left' || typeof propsDock === 'object' ? 'left' : 'right'} reset={() => setLayout({ ...layout, propsWidth: undefined })} change={delta =>
 				setLayout({ ...layout, propsWidth: Math.max(240, Math.min(window.innerWidth * .38, inspector.current!.offsetWidth + delta)) })} />
 			{table && <div className="binding-tabs">
 				<div className="choice-list" role="group" aria-label="编辑内容">

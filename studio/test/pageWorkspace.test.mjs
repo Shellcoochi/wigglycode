@@ -788,3 +788,18 @@ test('图层检索命中折叠容器里的文字，清空查询保留定位且�
 	assert.equal(active(), '品牌标识');
 	assert.deepEqual(draft(), before);
 });
+
+test('面板换边与浮动保留布局分区，不写入设计历史', async t => {
+	const { window, click, find, draft } = await workspace(t, storefront());
+	const before = draft();
+	const layout = find('.property-header [id$="-trigger-layout"]');
+	await window.simulate(() => layout.dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true })));
+	await click('属性栏停靠左侧');
+	assert.equal(find('.page-sidebar').dataset.dock, 'right');
+	await click('浮动属性栏');
+	assert.equal(find('.page-inspector').dataset.dock, 'float');
+	await click('属性栏停靠右侧');
+	assert.equal(find('.page-sidebar').dataset.dock, 'left');
+	assert.equal(layout.getAttribute('aria-selected'), 'true');
+	assert.deepEqual(draft(), before);
+});
