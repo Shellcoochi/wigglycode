@@ -473,7 +473,7 @@ function Studio() {
 					send('cancel');
 				}
 			}} />}
-		{review && <Dialog title="未保存的变更" confirm="返回设计" close={() => showReview(false)} onConfirm={() => showReview(false)}>
+		{review && <Dialog expandable title="未保存的变更" confirm="返回设计" close={() => showReview(false)} onConfirm={() => showReview(false)}>
 			<section className="ai-preview"><DesignChanges current={state.app} next={app} /></section>
 		</Dialog>}
 		{proposal && <ProposalPreview current={app} dirty={dirty} proposal={proposal} cancel={() => respond()} apply={respond} />}

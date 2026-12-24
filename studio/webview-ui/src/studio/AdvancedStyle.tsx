@@ -92,7 +92,7 @@ function WidthEditor({ page, node, commit, close, device }: StyleProps & { close
 		{}, desktop, layoutStyle({ ...node, style: desktop, breakpoints: { tablet } }, 'mobile')
 	] as Style[];
 	const term = filter.trim().toLowerCase();
-	return <Dialog title="精细样式" confirm="应用样式" close={close} onConfirm={apply}>
+	return <Dialog expandable title="精细样式" confirm="应用样式" close={close} onConfirm={apply}>
 		<div className="width-editor" ref={cells}>
 			<div className="width-head">
 				<div className="row">

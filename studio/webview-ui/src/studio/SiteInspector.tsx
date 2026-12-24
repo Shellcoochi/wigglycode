@@ -79,7 +79,7 @@ function RepeatLayers({ editing }: { editing: PageEditing }) {
 	const invalid = rows.findIndex(row => row.length > columns || row.slice(labels.length).some(value => !iconName(value)));
 	return <>
 		<ActionButton icon="copy" onClick={() => { setText(''); show(true); }}>批量复制</ActionButton>
-		{open && <Dialog title="批量复制" confirm={'新增 ' + rows.length + ' 份'} disabled={!rows.length || invalid >= 0}
+		{open && <Dialog expandable title="批量复制" confirm={'新增 ' + rows.length + ' 份'} disabled={!rows.length || invalid >= 0}
 			onConfirm={() => editing.repeat(rows)} close={() => show(false)}>
 			<p>每行新增一份，保留原件。可直接粘贴表格，缺少的末尾列沿用原文。</p>
 			<ol className="repeat-columns">
@@ -147,7 +147,7 @@ function SectionContent({ node, page, commit }: { node: DesignerNode; page: Page
 	}
 	return <>
 		<ActionButton icon="edit" onClick={() => { setImages({}); select([]); search(''); setError(''); show(true); }}>{node.id === 'root' ? '整页改图文' : '批量改图文'}</ActionButton>
-		{open && <Dialog title={'编辑图文 · ' + node.title} confirm="应用修改" disabled={busy || !!error} onConfirm={save} close={() => show(false)}>
+		{open && <Dialog expandable title={'编辑图文 · ' + node.title} confirm="应用修改" disabled={busy || !!error} onConfirm={save} close={() => show(false)}>
 			{pictures.length > 0 && <>
 				<label>{selected.length ? '按点选顺序替换 ' + selected.length + ' 张图片' : '按图层顺序换图，也可先点选下方图片'}
 					<Input type="file" multiple disabled={busy} accept={imageTypes.join(',')} onChange={event => {

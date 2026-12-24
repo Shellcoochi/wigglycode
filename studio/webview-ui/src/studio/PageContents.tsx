@@ -27,7 +27,7 @@ export function PageContents({ app, save, close }: { app: Application; save: (ne
 	const [, refresh] = useState(0);
 	const quick = draft.site!.pages.filter(page => page.meta.menuSlot === 'quick' && !page.meta.hideNavigation);
 	const matches = entries.filter(({ page }) => [page.meta.menuGroup, page.meta.name].join(' ').toLowerCase().includes(query.trim().toLowerCase()));
-	return <Dialog title="逐页编辑" close={close} confirm="应用全部修改" onConfirm={() => {
+	return <Dialog expandable title="逐页编辑" close={close} confirm="应用全部修改" onConfirm={() => {
 		for (const { page, node } of entries) {
 			const { kind, text, metrics } = node.props!;
 			try {
@@ -62,7 +62,7 @@ export function PageContents({ app, save, close }: { app: Application; save: (ne
 			let issue = '';
 			try { readMetrics(metrics); readDisplay(kind, text); } catch (error) { issue = error.message; }
 			return <section className="contents-row" key={page.meta.id + '/' + node.id}>
-				<strong>{page.meta.menuGroup} / {name} · {displays[kind]}</strong>
+				<strong>{[page.meta.menuGroup, name].filter(Boolean).join(' / ')} · {displays[kind]}</strong>
 				{draft.site!.header?.sidebar && quick.length > 0 && <>
 					<label className="row"><Checkbox aria-label={'快捷区 · ' + name} checked={props.shortcuts === true} onCheckedChange={isChecked => change('shortcuts', isChecked)} />显示全站快捷新增区</label>
 					{props.shortcuts && quick.map(({ meta }) => <div key={meta.id} className="shortcut-settings">

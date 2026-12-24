@@ -54,7 +54,7 @@ function DisplayForm({ node, save, close, pages }: {
 	const [destination, setDestination] = useState(String(node.props!.destination ?? ''));
 	const [text, edit] = useState(String(node.props!.text));
 	const [hint, setHint] = useState(String(node.props!.hint));
-	return <Dialog title="编辑展示数据" confirm="应用数据" close={close} onConfirm={() => {
+	return <Dialog expandable title="编辑展示数据" confirm="应用数据" close={close} onConfirm={() => {
 		readDisplay(kind, text);
 		save({ kind, text, hint, caption, subtitle, dataset, destination });
 		close();

@@ -54,7 +54,7 @@ export function CardDialog({ app, current, close, save }: {
 }) {
 	const [source, change] = useState(() => initialCards(app, current ?? app.tables[0]));
 	const { table, fields } = source;
-	return <Dialog title={current ? '重新生成卡片' : '插入数据卡片'} close={close}
+	return <Dialog expandable title={current ? '重新生成卡片' : '插入数据卡片'} close={close}
 		confirm={current ? '替换卡片内容' : '插入卡片'} disabled={!fields.length} danger={!!current}
 		onConfirm={() => save(source)}>
 		<label>数据来源<NativeSelect value={table.id} onChange={event => change(initialCards(app, app.tables[event.target.selectedIndex]))}>

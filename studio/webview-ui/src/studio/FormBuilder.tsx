@@ -164,13 +164,13 @@ export function FormBuilder({ app, table, close, commit }: {
 	}
 
 	if (review) {
-		return <Dialog key="review" title="确认表单与数据表" confirm={target ? '应用变更' : '创建表单'} close={close}
+		return <Dialog expandable key="review" title="确认表单与数据表" confirm={target ? '应用变更' : '创建表单'} close={close}
 			extraAction={<ActionButton icon="edit" onClick={() => setReview(undefined)}>返回编辑</ActionButton>}
 			onConfirm={() => commit(review, tableId)}>
 			<FormReview target={target} table={review.tables.find(item => item.id === tableId)!} fields={fields} protectedApp={!!app.access} />
 		</Dialog>;
 	}
-	return <Dialog key="fields" title={table ? '设计表单字段' : '从表单开始'} confirm="核对数据表" close={close}
+	return <Dialog expandable key="fields" title={table ? '设计表单字段' : '从表单开始'} confirm="核对数据表" close={close}
 		disabled={!fields.length} onConfirm={() => setReview(planForm(app, target, name, id, fields))}>
 		<div className="form-builder stack" onDragEnd={end}>
 			<div className="row form-destination">

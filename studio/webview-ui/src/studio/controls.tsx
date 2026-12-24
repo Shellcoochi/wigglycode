@@ -51,7 +51,7 @@ export function TablePicker({ app, table, select }: Pick<Editor, 'app'> & Select
 }
 
 /** Keep form submission and validation in the designer. Radix handles focus, Escape and background isolation. */
-export function Dialog({ title, children, confirm, onConfirm, close, cancel = '取消', disabled, danger, extraAction }: {
+export function Dialog({ title, children, confirm, onConfirm, close, cancel = '取消', disabled, danger, expandable, extraAction }: {
 	title: string;
 	children: ReactNode;
 	confirm: string;
@@ -60,22 +60,51 @@ export function Dialog({ title, children, confirm, onConfirm, close, cancel = '�
 	cancel?: string;
 	disabled?: boolean;
 	danger?: boolean;
+	/** Reserve window expansion for editors with dense or scrollable content. */
+	expandable?: boolean;
 	extraAction?: ReactNode;
 }) {
 	const [error, setError] = useState('');
+	const [maximized, maximize] = useState(false);
+	const [invalid, setInvalid] = useState<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>();
 	return <DialogRoot open onOpenChange={open => { if (!open) { close(); } }}>
-		<DialogContent aria-label={title} aria-describedby={undefined} onInteractOutside={event => event.preventDefault()}>
-			<form onSubmit={event => {
+		<DialogContent aria-label={title} className={maximized ? 'dialog-maximized' : undefined} aria-describedby={undefined} onInteractOutside={event => event.preventDefault()}
+			onOpenAutoFocus={event => {
+				const dialog = event.currentTarget as HTMLElement;
+				// Preserve explicit autofocus and keep keyboard entry in the editor, ahead of window actions.
+				if (dialog.contains(document.activeElement)) { return; }
+				const field = dialog.querySelector<HTMLElement>('.modal-content :is(input:not([type=hidden]),textarea,select):enabled');
+				if (field) { event.preventDefault(); field.focus(); }
+			}}>
+			<form noValidate onInput={() => {
+				if (error) { setError(''); }
+				if (invalid) { setInvalid(undefined); }
+			}} onSubmit={event => {
 				event.preventDefault();
+				// Use native constraints but keep the first error inside the dialog, clear of the next control.
+				const field = event.currentTarget.querySelector<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>('input:invalid,select:invalid,textarea:invalid');
+				setInvalid(field ?? undefined);
+				if (field) {
+					field.focus();
+					field.scrollIntoView({ block: 'nearest' });
+					return;
+				}
 				try {
 					onConfirm();
 				} catch (err) {
 					setError(err.message);
 				}
 			}}>
-				<header className="row"><DialogTitle>{title}</DialogTitle><span className="grow" /><ActionButton icon="close" title="关闭" variant="ghost" onClick={close} /></header>
+				<header className="row"><DialogTitle>{title}</DialogTitle><span className="grow" />
+					{expandable && <ActionButton icon={maximized ? 'restore-dialog' : 'expand-dialog'} variant="ghost"
+						title={maximized ? '还原窗口' : '最大化窗口'} onClick={() => maximize(!maximized)} />}
+					<ActionButton icon="close" title="关闭" variant="ghost" onClick={close} />
+				</header>
 				<div className="stack modal-content">{children}</div>
-				{error && <p role="alert" className="issue">{error}</p>}
+				{(invalid || error) && <p role="alert" className="issue dialog-error">
+					<Icon name="issue-mark" />
+					{invalid ? [invalid.getAttribute('aria-label') || invalid.labels?.[0]?.firstChild?.textContent, invalid.validity.valueMissing ? '请填写必填项' : invalid.validationMessage].filter(Boolean).join(' · ') : error}
+				</p>}
 				<footer className="row">
 					<Button type="button" size="sm" variant="secondary" onClick={close}>{cancel}</Button>
 					{extraAction}

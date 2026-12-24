@@ -349,7 +349,7 @@
 }
 .studio dialog:has(.batch-pages) { width: min(1000px,95vw); }
 .batch-pages { max-height: 44vh; overflow: auto; }
-.batch-pages > div { display: grid; grid-template-columns: 1.25fr 1fr 90px 1.6fr 1.1fr 100px 28px; gap: 6px; min-width: 740px; align-items: center; padding: 4px 0; }
+.batch-pages > div { display: grid; grid-template-columns: 1.25fr 1fr 100px 1.6fr 1.1fr 100px 28px; gap: 6px; min-width: 740px; align-items: center; padding: 4px 0; }
 .batch-pages > div:first-child { position: sticky; top: 0; background: var(--background); }
 .studio .batch-pages :is(input,select) { width: 100%; min-width: 0; border: 1px solid var(--line); border-radius: 6px; padding: 6px; }
 

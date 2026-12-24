@@ -72,13 +72,24 @@
 	font-size: inherit;
 	max-width: 100%;
 }
-.studio select[data-slot=native-select] {
+/* Single-selects reserve the same icon gutter in both themes, including dense grid cells.
+ * Lucide chevron-down (ISC). SVG backgrounds cannot inherit the control's currentColor. */
+html.studio-theme .studio select[data-slot=native-select]:not([multiple]) {
 	appearance: none;
-	padding-right: 26px;
-	background-image: url("lucide-static/icons/chevron-down.svg");
-	background-size: 13px;
+	min-width: 0;
+	padding-right: 30px;
+	text-overflow: ellipsis;
+	background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238891a5' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+	background-size: 16px 16px;
 	background-repeat: no-repeat;
-	background-position: right 8px center;
+	background-position: right 7px center;
+}
+@media (forced-colors: active) {
+	html.studio-theme .studio select[data-slot=native-select]:not([multiple]) {
+		appearance: auto;
+		background-image: none;
+		padding-right: 8px;
+	}
 }
 .studio.dialog-host { display: contents; }
 .studio.dialog-host [data-slot=dialog-content] { position: fixed; inset: 0; padding: 0; overflow: hidden; }

@@ -83,7 +83,7 @@ export function PageBatch({ app, close, save }: { app: Application; close: () =>
 		set(rows.map((row, i) => i === index ? { ...row, ...values } : row));
 	}
 	const count = rows.length + rows.filter(row => ['records', 'cards'].includes(row.layout) && row.entry.trim()).length;
-	return <Dialog title="成组建页" confirm={'创建 ' + count + ' 页'} disabled={!rows.length || !!error} close={close} onConfirm={() => save(buildPages(rows, app))}>
+	return <Dialog expandable title="成组建页" confirm={'创建 ' + count + ' 页'} disabled={!rows.length || !!error} close={close} onConfirm={() => save(buildPages(rows, app))}>
 		<p>逐行填写，或粘贴表格的多行内容。列表和卡片可同时创建关联的录入页，自动加入快捷新增。</p>
 		<Textarea rows={2} placeholder="按下方列顺序粘贴，不含表头。也可以只粘贴一列页面名称。" aria-label="粘贴页面清单"
 			onChange={event => {

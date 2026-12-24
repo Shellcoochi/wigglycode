@@ -49,7 +49,6 @@ html.studio-theme:has(.workbench[data-graphite=true]) .studio [data-slot=button]
 html.studio-theme:has(.workbench[data-graphite=true]) .studio [data-slot=button].bg-primary:hover { background: #b5c4ff; }
 html.studio-theme:has(.workbench[data-graphite=true]) .studio :is(input,select,textarea):focus { background-color: var(--studio-input-background); }
 html.studio-theme:has(.workbench[data-graphite=true]) .studio .hidden-bindings { background: #382e21; border-color: #674f31; color: #f8c67c; }
-html.studio-theme:has(.workbench[data-graphite=true]) .studio select[data-slot=native-select] { appearance: auto; background-image: none; padding-right: 4px; }
 html.studio-theme:has(.workbench[data-graphite=true]) .studio .page-workspace:has(.work-start) { background: var(--workspace); }
 html.studio-theme:has(.workbench[data-graphite=true]) .studio .work-start { padding: 28px; border-radius: 14px; border: 1px solid var(--line); box-shadow: 0 20px 70px #0003; }
 .studio .material-icon.actual-size { mask-image: url("lucide-static/icons/zoom-in.svg"); }
@@ -65,22 +64,46 @@ html.studio-theme:has(.workbench[data-graphite=true]) .studio .work-start { padd
 .studio.workbench :is(.desk,.edit-area) { display: flex; flex: 1; min-width: 0; min-height: 0; }
 .studio.workbench .edit-area { flex-direction: column; }
 .studio.workbench nav.activity-rail { flex-direction: column; order: 0; justify-content: start; width: 66px; flex: none; gap: 4px; padding: 8px 4px; border-right: 1px solid var(--line); background: var(--surface); overflow-y: auto; }
-html.studio-theme .studio.workbench nav.activity-rail [data-slot=button] { display: flex; flex-direction: column; font-size: 11px; gap: 5px; width: 100%; height: 52px; border: none; border-radius: 8px; padding: 4px 0; }
+html.studio-theme .studio.workbench nav.activity-rail [data-slot=button] { display: flex; flex-direction: column; font-size: 11px; gap: 5px; width: 100%; height: 52px; border: none; border-radius: 5px; padding: 4px 0; }
 .studio.workbench nav.activity-rail button .material-icon { display: block; width: 19px; height: 19px; }
-.studio.workbench nav.activity-rail button[aria-current] { background: var(--tint); box-shadow: inset 2px 0 var(--link); }
+.studio.workbench nav.activity-rail button[aria-current] { background: var(--tint); }
 .studio.workbench .editor-row { order: -1; background: var(--surface); border-bottom: 1px solid var(--line); }
 .editor-strip { display: flex; gap: 3px; overflow-x: auto; scrollbar-width: thin; padding: 0 6px; }
 .editor-item { display: flex; align-items: center; flex: none; border-inline: 1px solid transparent; padding-right: 3px; color: var(--quiet); }
-.editor-item:hover { background: var(--accent); }
-.editor-item[data-active=true] { background: var(--background); color: var(--foreground); border-inline-color: var(--line); box-shadow: inset 0 2px var(--link); }
+.editor-item:not([data-active=true]):hover { background: var(--accent); }
+.editor-item[data-active=true] { background: var(--background); color: var(--foreground); border-inline-color: var(--line); position: relative; }
 .editor-item[data-active=true] .material-icon:not(.close) { color: var(--link); }
-.studio .editor-item button[data-variant=tool] { height: 34px; gap: 7px; padding: 0 10px; font-size: 12px; }
+/* Paint the active rule above both hit targets, never behind a rounded hover layer. */
+.editor-item[data-active=true]::after {
+	content: "";
+	position: absolute;
+	inset: 0 0 auto;
+	height: 2px;
+	background: var(--link);
+	pointer-events: none;
+}
+.studio .editor-item .editor-switch[data-variant=tool] {
+	height: 35px;
+	gap: 7px;
+	padding: 0 10px;
+	font-size: 12px;
+	border-radius: 0;
+	background: transparent;
+	color: inherit;
+	outline-offset: -3px;
+}
+.editor-switch small { font-size: 10px; color: var(--quiet); }
+.studio .editor-item [data-slot=button][data-size=icon-sm] { width: 21px; height: 21px; min-height: 21px; }
+.editor-item:not(:hover,:focus-within,[data-active=true]) button:has(.close) { opacity: 0; }
+@media (hover: none) {
+	.editor-item:not(:hover,:focus-within,[data-active=true]) button:has(.close) { opacity: 1; }
+}
 .editor-item button span:not(.material-icon) { max-width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .studio .editor-item .material-icon { width: 14px; height: 14px; }
 .studio .editor-item .close { width: 12px; height: 12px; color: var(--quiet); }
-.studio.dialog-host dialog.resource-finder { width: min(540px, 90vw); padding: 16px; bottom: auto; top: 13vh; }
-.studio .resource-finder input { width: 100%; margin: 12px 0; }
-.resource-list { display: grid; grid-template-columns: minmax(0, 1fr); max-height: 48vh; overflow: auto; }
+.studio.dialog-host dialog.resource-finder { width: min(540px, 90vw); padding: 0; bottom: auto; top: 10vh; max-height: 80vh; display: flex; flex-direction: column; }
+.studio .resource-finder input { width: calc(100% - 28px); margin: 12px 14px; flex: none; }
+.resource-list { padding: 0 8px 10px; display: grid; grid-template-columns: minmax(0, 1fr); max-height: 48vh; overflow: auto; }
 .studio .resource-list button { width: 100%; justify-content: start; gap: 10px; min-height: 34px; }
 .resource-list button span:not(.material-icon) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .resource-list button small { margin-left: auto; }
@@ -175,3 +198,51 @@ html.studio-theme .studio.workbench footer.status { background: var(--surface); 
 @container (max-width: 250px) {
 	.studio .viewport-controls output { display: none; }
 }
+
+/* Shared dialog chrome. Only the content scrolls, including on short laptop displays. */
+.studio .material-icon.expand-dialog { mask-image: url("lucide-static/icons/maximize-2.svg"); }
+.studio .material-icon.restore-dialog { mask-image: url("lucide-static/icons/minimize-2.svg"); }
+html.studio-theme .studio.dialog-host dialog {
+	border-radius: 9px;
+	border-color: var(--studio-widget-border);
+	box-shadow: 0 18px 64px #0004, 0 3px 10px #0002;
+}
+html.studio-theme .studio.dialog-host [data-slot=dialog-overlay] { background: #080c1670; }
+.studio.dialog-host dialog > form > :is(header,footer), .studio.dialog-host .resource-finder > :is(header,footer) {
+	flex: none;
+	padding: 9px 14px;
+	flex-wrap: nowrap;
+	gap: 6px;
+}
+.studio.dialog-host dialog > form > header > h2, .studio.dialog-host .resource-finder h2 {
+	font-size: 14px;
+	font-weight: 600;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+	overflow: hidden;
+}
+.studio.dialog-host dialog > form > footer { flex-wrap: wrap; }
+.studio.dialog-host dialog > form > footer button { min-width: 66px; }
+.studio.dialog-host dialog.dialog-maximized {
+	width: calc(100vw - 32px);
+	height: calc(100dvh - 32px);
+	max-height: none;
+}
+.studio.dialog-host dialog.dialog-maximized > form { height: 100%; max-height: none; }
+.dialog-maximized .modal-content { flex: 1; align-content: start; }
+.studio .modal-content { overscroll-behavior: contain; }
+.studio .dialog-error {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	margin: 0 14px 12px;
+	padding: 8px 10px;
+	background: color-mix(in srgb, var(--destructive) 9%, transparent);
+	border-radius: 5px;
+	overflow: auto;
+	max-height: 20vh;
+}
+.studio.dialog-host form:has(.dialog-error) :is(input,textarea,select):invalid { border-color: var(--destructive); }
+.studio.dialog-host .finder-keys { display: flex; align-items: center; justify-content: start; color: var(--quiet); font-size: 11px; }
+.finder-keys kbd { padding: 1px 5px; border: 1px solid var(--line); border-radius: 4px; font-family: inherit; }
+.finder-keys kbd + kbd { margin-left: 8px; }

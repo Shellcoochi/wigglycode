@@ -203,7 +203,7 @@ function WorkflowDialog({ app, table, update, edit, close }: Props & { edit: Edi
 		update(withWorkflow(app, table, { fieldId, initial, transitions: steps, ...(reservation && { reservation }), ...(nodeOnly.length && { nodeOnly }) }, label));
 		close();
 	}
-	return <Dialog title={flow ? '编辑流程' : '创建流程'} confirm={flow ? '保存流程' : '创建流程'} close={close} onConfirm={save}>
+	return <Dialog expandable title={flow ? '编辑流程' : '创建流程'} confirm={flow ? '保存流程' : '创建流程'} close={close} onConfirm={save}>
 		<div className="workflow-setup">
 			<label>初始状态<Input required value={initial} onChange={event => {
 				const value = event.target.value;

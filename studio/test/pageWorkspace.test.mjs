@@ -670,3 +670,32 @@ test('页面树只在连续分组开头标注组名，搜索后保留分组上�
 	assert.equal(row.getAttribute('aria-label'), '店铺 / ' + title);
 	assert.notEqual(row.dataset.size, 'icon-sm');
 });
+
+test('工作台标签不显示重复原生提示，普通对话框和大型编辑器分别提供窗口操作', async t => {
+	const { find, click, window } = await workspace(t, storefront());
+	assert.equal(find('.editor-switch').hasAttribute('title'), false);
+	await click('重命名页面');
+	assert.equal(window.document.querySelector('dialog [title="最大化窗口"]'), null);
+	await click('取消');
+	await click('精细样式');
+	await click('最大化窗口');
+	assert.ok(find('dialog').classList.contains('dialog-maximized'));
+	await click('还原窗口');
+	assert.ok(!find('dialog').classList.contains('dialog-maximized'));
+	await click('取消');
+});
+
+test('表单校验将第一处错误带入视野，修正后可返回核对', async t => {
+	const { click, edit, find, window } = await workspace(t, emptyApp());
+	await click('从表单开始');
+	await edit(find('input[placeholder="例如 场地申请"]'), '验收');
+	await click('单行文本');
+	await click('核对数据表');
+	const field = find('[aria-label="字段名 1"]');
+	assert.equal(window.document.activeElement, field);
+	assert.match(find('dialog [role=alert]').textContent, /字段名 1/);
+	await edit(field, '名称');
+	assert.equal(window.document.querySelector('dialog [role=alert]'), null);
+	await click('核对数据表');
+	assert.ok(find('dialog[aria-label="确认表单与数据表"]'));
+});

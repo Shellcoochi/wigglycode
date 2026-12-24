@@ -55,7 +55,7 @@ export function Editors({ app, tab, route, table, open, finding, dismiss }: Edit
 	if (active && !opened.includes(active.key)) { opened.push(active.key); }
 	useLayoutEffect(() => {
 		if (opened.length !== keys.length || keys.some((key, index) => key !== opened[index])) { setKeys(opened); }
-		const selected = bar.current?.querySelector<HTMLElement>('[aria-current=page]');
+		const selected = bar.current?.querySelector<HTMLElement>('.editor-item[data-active=true]');
 		if (selected) { selected.scrollIntoView({ inline: 'nearest', block: 'nearest' }); }
 	}, [active?.key, all]);
 	function close(key: string) {
@@ -64,13 +64,20 @@ export function Editors({ app, tab, route, table, open, finding, dismiss }: Edit
 		setKeys(next);
 	}
 	return <>
-		<div className="editor-strip" aria-label="已打开的编辑器" ref={bar}>
+		<div className="editor-strip" aria-label="已打开的编辑器" ref={bar}
+			onWheel={event => {
+				// A plain vertical wheel navigates overflowing tabs. Trackpad horizontal gestures remain native.
+				if (!event.deltaX && !event.ctrlKey && !event.shiftKey) { event.currentTarget.scrollLeft += event.deltaY; }
+			}}>
 			{opened.map(key => {
 				const resource = available.get(key)!;
-				return <div key={key} className="editor-item" data-active={key === active?.key}>
-					<Button type="button" size="tool" variant="tool" title={resource.group + ' · ' + resource.label}
+				return <div key={key} className="editor-item" data-active={key === active?.key}
+					onAuxClick={event => { if (event.button === 1 && opened.length > 1) { close(key); } }}>
+					<Button type="button" size="tool" variant="tool" className="editor-switch"
 						aria-label={'切换到' + resource.group + ' · ' + resource.label} aria-current={key === active?.key ? 'page' : undefined}
-						onClick={() => open(resource)}><Icon name={resource.icon} /><span>{resource.label}</span></Button>
+						onClick={() => open(resource)}><Icon name={resource.icon} /><span>{resource.label}</span>
+						{opened.some(other => other !== key && available.get(other)!.label === resource.label) && <small>{resource.group}</small>}
+					</Button>
 					{opened.length > 1 && <ActionButton variant="ghost" title={'关闭' + resource.group + ' · ' + resource.label} icon="close" onClick={() => close(key)} />}
 				</div>;
 			})}
@@ -88,7 +95,9 @@ function ResourceFinder({ items, open, dismiss }: { items: Resource[]; open: (it
 	useLayoutEffect(() => { current.current?.scrollIntoView({ block: 'nearest' }); }, [index, query]);
 	return <Dialog open onOpenChange={value => { if (!value) { dismiss(); } }}>
 		<DialogContent className="resource-finder" aria-describedby={undefined}>
-			<DialogTitle>快速打开</DialogTitle>
+			<header className="row"><DialogTitle>快速打开</DialogTitle><span className="grow" />
+				<small>{matches.length} 项</small><ActionButton title="关闭" icon="close" variant="ghost" onClick={dismiss} />
+			</header>
 			<Input aria-label="查找工程资源" placeholder="搜索页面、数据表或工作区" value={query} onChange={event => { filter(event.target.value); select(0); }}
 				onKeyDown={event => {
 					if (event.nativeEvent.isComposing || !matches.length) { return; }
@@ -105,6 +114,7 @@ function ResourceFinder({ items, open, dismiss }: { items: Resource[]; open: (it
 				</Button>)}
 				{!matches.length && <p>没有匹配的工程资源</p>}
 			</div>
+			<footer className="finder-keys"><kbd>↑ ↓</kbd> 选择 <kbd>Enter</kbd> 打开 <kbd>Esc</kbd> 取消</footer>
 		</DialogContent>
 	</Dialog>;
 }

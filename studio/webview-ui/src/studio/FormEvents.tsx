@@ -47,7 +47,7 @@ function LookupEditor({ sources, inputs, existing, save, close, app }: {
 	const modify = (index: number, changes: Partial<RuleCheck>) => setDraft({
 		...draft, checks: draft.checks.map((check, i) => i === index ? { ...check, ...changes } : check)
 	});
-	return <Dialog title="回填与跨表校验" confirm="应用规则" close={close} onConfirm={() => save(draft)}
+	return <Dialog expandable title="回填与跨表校验" confirm="应用规则" close={close} onConfirm={() => save(draft)}
 		disabled={!draft.assign.length && !draft.checks.length}>
 		<label>输入值匹配<NativeSelect value={selected} aria-label="输入值匹配" onChange={event => {
 			const { tableId, field, match } = sources[event.target.selectedIndex];

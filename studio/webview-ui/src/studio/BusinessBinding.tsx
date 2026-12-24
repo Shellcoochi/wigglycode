@@ -75,7 +75,7 @@ function BindingForm({ app, save, close, choices, index, select }: Props & { cho
 	function patch(field: Field, update: Partial<Field>) {
 		change(fields.map(item => item === field ? { ...item, ...update } : item));
 	}
-	return <Dialog title="绑定业务表" confirm="确认绑定" close={close} onConfirm={() => {
+	return <Dialog expandable title="绑定业务表" confirm="确认绑定" close={close} onConfirm={() => {
 		const next = structuredClone(app);
 		const table = existing ?? { id, name, fields, ...nextTablePosition(app.tables) };
 		if (!existing) {
@@ -159,7 +159,7 @@ export function BusinessLayout({ app, close, save }: Props) {
 		return table.workflow ? [{ page: page.meta, id: node.id, initial: table.workflow.initial, enabled: !!node.props['data-start-filter'] }] : [];
 	})));
 	const collections = pages.filter(page => page.components[0].children?.some(node => !node.shared && node.props?.['data-collection']));
-	return <Dialog title="业务页布局" confirm="应用布局" close={close} onConfirm={() => {
+	return <Dialog expandable title="业务页布局" confirm="应用布局" close={close} onConfirm={() => {
 		const next = structuredClone(app);
 		for (const page of next.site!.pages) {
 			const button = buttons.find(item => item.page.id === page.meta.id);
