@@ -215,3 +215,25 @@ test('校验卡片作用域、绑定目标、详情动作与布局参数，允�
 		assert.throws(() => inside({ ...cardDetail(), bindings: { [key]: { type: 'static' } } }), /固定的目标/);
 	}
 });
+
+test('侧栏分组、头像入口和快捷录入可往返，拒绝不存在的保存目标和错列的共享数据', () => {
+	const panel = (kind, destination) => ({
+		id: kind, componentName: 'DisplayData',
+		props: { kind, dataset: 'inventory', text: '商品\t库存\n咖啡\t12', destination }
+	});
+	const list = sitePage('inventory', '库存', [panel('records', '')]);
+	list.meta.menuGroup = '仓库';
+	const entry = sitePage('add', '入库', [panel('entry', 'inventory')]);
+	entry.meta.menuSlot = 'quick';
+	const profile = blankSitePage('个人中心', 'profile');
+	profile.meta.menuSlot = 'account';
+	const app = { ...emptyApp(), site: { header: { sidebar: true }, pages: [list, entry, profile], accent: '#2563eb', footer: '' } };
+	const design = materialize(validateApplication(app));
+	assert.deepEqual(parseDesignArchive(exportDesign(design, [])).design, design);
+	const props = entry.components[0].children[0].props;
+	props.destination = 'removed';
+	assert.throws(() => validateApplication(app), /目标页面不存在/);
+	props.destination = 'inventory';
+	props.text = '库存\t商品\n12\t咖啡';
+	assert.throws(() => validateApplication(app), /列名和顺序不一致/);
+});

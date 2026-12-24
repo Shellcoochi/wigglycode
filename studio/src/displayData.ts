@@ -64,7 +64,8 @@ export function iconName(value: string) {
 	return Object.hasOwn(icons, key) ? key : Object.keys(icons).find(name => icons[name] === key);
 }
 
-export const displays = { area: '面积图', ring: '环形图', horizontal: '条形图', columns: '分组柱图', table: '搜索表格', feed: '分类动态' };
+export const workspaces = { conversation: '本地会话', records: '本地列表', cards: '本地卡片', calendar: '日历', pipeline: '分栏看板', preferences: '本地设置', entry: '本地录入' };
+export const displays = { ...workspaces, area: '面积图', ring: '环形图', horizontal: '条形图', columns: '分组柱图', table: '搜索表格', feed: '分类动态' };
 export type Display = keyof typeof displays;
 
 /** Spreadsheet clipboard text uses tabs for cells and newlines for records. Keep trailing empty cells. */
@@ -75,21 +76,25 @@ export function pastedRows(text: string) {
 /** Blank rows separate selectable datasets. The first header cell names each dataset. */
 export function readDisplay(kind: Display, text: string) {
 	const sheets = text.replace(/(?:\r?\n)+$/, '').split(/\r?\n[ \t]*\r?\n/);
-	if (kind === 'feed' || kind === 'table') {
+	if (Object.hasOwn(workspaces, kind) || kind === 'feed' || kind === 'table') {
 		if (sheets.length > 1) { throw new Error('表格和动态一次只接受一组数据，请去掉中间的空行'); }
 	}
 	return sheets.map((sheet, index) => {
 		const [header, ...rows] = pastedRows(sheet);
 		const where = '第 ' + (index + 1) + ' 组';
 		if (!rows.length || header.length < 2) { throw new Error(where + ' 需要表头和至少一行两列数据'); }
+		if (kind === 'conversation' && header.length !== 3) { throw new Error('会话需要联系人、消息、回复三列'); }
 		if (kind === 'feed' && header.length !== 4) { throw new Error('分类动态按分类、标题、内容、时间四列粘贴'); }
 		if ((kind === 'ring' || kind === 'horizontal') && header.length !== 2) { throw new Error('请粘贴分类和数值两列'); }
 		if (sheets.length > 1 && !header[0].trim()) { throw new Error(where + ' 请在左上角填写切换名称'); }
+		if (kind === 'calendar' && rows.some(row => !/^\d{4}-\d{2}-\d{2}$/.test(row[0]) || !Number.isFinite(Date.parse(row[0])))) {
+			throw new Error('日历第一列需要 YYYY-MM-DD 日期');
+		}
 		let total = 0;
 		rows.forEach((row, rowIndex) => {
 			const line = where + '第 ' + (rowIndex + 2) + ' 行';
 			if (row.length !== header.length) { throw new Error(line + ' 应有 ' + header.length + ' 列，实际 ' + row.length + ' 列'); }
-			if (kind === 'feed' || kind === 'table') { return; }
+			if (Object.hasOwn(workspaces, kind) || kind === 'feed' || kind === 'table') { return; }
 			row.slice(1).forEach((value, column) => {
 				if (!value.trim() || !Number.isFinite(Number(value)) || Number(value) < 0) {
 					throw new Error(line + '第 ' + (column + 2) + ' 列应为非负数字');

@@ -12,6 +12,7 @@ import type { PageSchema } from '../../src/pageModel';
 import { recordLayout } from '../../src/recordLayout';
 import type { Account } from './applicationClient';
 import { availableTransitions, editableRecord, previewRecords, requiresOwnership, useQuery, type HistoryEntry, type Records, type RecordTask as Task } from './applicationRecords';
+import { SiteShell } from './SiteShell';
 import { CollectionContext, collectionComponents, collectionQueries, type CollectionSource } from './Collections';
 import { Issue, ListScope } from './RecordParts';
 import { Button } from './components/ui/button';
@@ -459,6 +460,14 @@ export function ApplicationView({ app, forms, preview, navigation, records: supp
 		return <div className="record-full" ref={frame} style={theme}>
 			{body}
 			{controls && <div className="site-section site-account">{controls}</div>}
+		</div>;
+	}
+	if (site?.header?.sidebar && content && content.meta.header !== 'hidden') {
+		return <div ref={frame} className="site" style={theme}>
+			<SiteShell site={site} active={content.meta} navigate={selectPage} controls={controls}
+				identity={session && 'member' in session ? session.member.name : undefined} designing={mode === 'design'}>
+				{body}
+			</SiteShell>
 		</div>;
 	}
 	if (site) {

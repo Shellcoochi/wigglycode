@@ -1,0 +1,72 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+.site-shell { display: flex; min-height: 100vh; width: 100%; background: #f6f7fb; color: #1f2937; font: 14px/1.5 system-ui,sans-serif; }
+.site-shell[data-dark=true] { filter: invert(.9) hue-rotate(180deg); }
+.site-shell[data-focus=true] { position: fixed; inset: 0; z-index: 100; overflow: auto; }
+.shell-side { position: sticky; top: 0; z-index: 30; flex: none; width: 270px; height: 100vh; overflow: auto; padding: 0 12px 28px; background: #111827; color: #e2e8f0; }
+.site-shell[data-toggle=true] .shell-side, .site-shell[data-focus=true] .shell-side { display: none; }
+.shell-side button, .shell-tools button, .sheet-work button, .shell-screen button { cursor: pointer; font: inherit; border: 0; border-radius: 8px; }
+.shell-side button { display: flex; align-items: center; gap: 14px; text-align: left; padding: 12px; width: 100%; font-size: 15px; font-weight: 550; }
+.shell-side .shell-brand { height: 68px; font-size: 19px; font-weight: 750; }
+.shell-brand .page-glyph { background: var(--shell-color); color: white; border-radius: 10px; padding: 8px; }
+.shell-side small { display: block; padding: 24px 12px 8px; opacity: .7; }
+.shell-side button[aria-expanded] span:last-child { margin-left: auto; }
+.shell-side button:hover, .shell-side button[aria-current], .shell-side button[aria-expanded=true] { background: #ffffff19; color: white; }
+.shell-sub button { padding: 8px 8px 8px 44px; color: #cbd5e1; font-size: 14px; }
+.shell-sub button[aria-current] { background: var(--shell-color); }
+.site-shell[data-compact=true] .shell-side button { padding-block: 6px; }
+.shell-main { flex: 1; min-width: 0; }
+.shell-tools { position: sticky; top: 0; background: white; display: flex; align-items: center; gap: 7px; min-height: 68px; padding: 8px 24px; z-index: 20; }
+.shell-tools button { display: flex; align-items: center; justify-content: center; min-height: 36px; padding: 8px; gap: 6px; }
+.shell-tools button:hover, .shell-tools button[aria-pressed=true] { background: #edf2fa; color: #174ba4; }
+.shell-tools .page-glyph, .shell-side .page-glyph { font-size: 18px; }
+.shell-tools > input { width: min(30%,360px); margin-right: auto; min-width: 0; }
+.shell-tools input, .sheet-work input { padding: 9px 12px; border: 1px solid #dde2ed; border-radius: 8px; font: inherit; color: #1f2937; background: white; }
+.shell-tools .shell-quick, .shell-user b, .sheet-work button, .shell-screen button { color: white; background: var(--shell-color); padding: 8px 13px; }
+.shell-user { text-align: left; }
+.shell-user b { padding: 8px; border-radius: 50%; }
+.shell-user small { display: block; color: #657389; }
+.shell-pop { position: absolute; top: 95%; right: 20px; width: min(310px,92vw); max-height: 65vh; overflow: auto; background: white; border: 1px solid #e6ebf2; box-shadow: 0 12px 32px #14244221; padding: 10px; border-radius: 12px; }
+.shell-pop[data-panel=search] { left: 4%; }
+.shell-pop button { justify-content: flex-start; width: 100%; padding: 10px 14px; }
+.shell-pop input[type=color] { padding: 2px; }
+.shell-screen { position: fixed; inset: 0; display: grid; justify-items: center; align-content: center; gap: 20px; background: #111827; color: white; z-index: 100; }
+.shell-screen h2 { font-size: 28px; }
+.sheet-work { background: white; color: #1f2937; font-size: 14px; padding: 20px; border: 1px solid #e5e7eb; border-radius: 14px; }
+.sheet-line { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 20px; }
+.sheet-line strong { margin-right: auto; font-size: 17px; }
+.sheet-edit,.sheet-cards { display: grid; gap: 18px; grid-template-columns: repeat(auto-fit,minmax(min(100%,285px),1fr)); }
+.sheet-edit label,.sheet-cards > div { display: grid; gap: 6px; align-content: start; }
+.sheet-cards > div { padding: 20px; border: 1px solid #e1e7f0; border-radius: 12px; gap: 14px; }
+.sheet-edit > div { grid-column: 1/-1; }
+.sheet-work input { width: 100%; min-width: 0; }
+.sheet-line input { width: min(215px,100%); }
+.sheet-work button:hover { filter: brightness(.88); }
+.sheet-month { display: grid; grid-template-columns: repeat(7,minmax(0,1fr)); }
+.sheet-month > * { padding: 8px; border: 1px solid #edf1f6; }
+.sheet-month > div { min-height: 90px; }
+.sheet-month button { display: block; font-size: 12px; padding: 4px; width: 100%; }
+@media (max-width: 960px) {
+	.shell-side { display: none; position: fixed; left: 0; width: min(270px,75vw); box-shadow: 0 0 0 100vw #14244255; }
+	.site-shell[data-toggle=true] .shell-side { display: block; }
+	.shell-tools { gap: 2px; padding: 8px; justify-content: space-between; }
+	.shell-user span, .shell-quick span, .shell-tools > input { display: none; }
+	.shell-tools button { padding: 5px; }
+	.sheet-work { padding: 12px; }
+	.sheet-month > * { padding: 2px; font-size: 11px; }
+}
+.shell-pop .shell-summary { display: grid; gap: 2px; text-align: left; border-bottom: 1px solid #e6ebf2; }
+.shell-summary small { color: #64748b; }
+.sheet-conversation { display: grid; grid-template-columns: 28% minmax(0,1fr); gap: 18px; }
+.sheet-conversation > div { display: grid; gap: 12px; align-content: start; }
+.sheet-conversation button[aria-pressed=false] { color: #334155; background: #f1f5f9; }
+.sheet-conversation p { padding: 12px; border-radius: 12px; background: #f1f5f9; }
+.sheet-conversation .sheet-reply { background: #e3eeff; text-align: right; }
+.sheet-conversation form { display: flex; gap: 10px; }
+@media(max-width:640px) { .sheet-conversation { grid-template-columns: 1fr; } }
+.sheet-work th button { color: #566175; background: transparent; padding: 0; }
+.sheet-work th button:hover { color: var(--shell-color); }
+.shell-tools button:disabled { opacity: .55; cursor: default; }

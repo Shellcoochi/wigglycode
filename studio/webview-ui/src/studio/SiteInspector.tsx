@@ -582,7 +582,7 @@ export function SiteInspector({ editing, device, openPalette, column, setMode, a
 			</div>
 			{removalIssue && !node.shared && <small>{removalIssue}</small>}
 			{node.componentName === 'DisplayData' || node.componentName === 'Glyph'
-				? <DisplaySettings node={node} save={props => patch({ props })} />
+				? <DisplaySettings pages={site?.pages ?? []} node={node} save={props => patch({ props })} />
 				: part === 'filters' ? <ActionButton icon="search" onClick={() => setMode('filters')}>设置筛选字段</ActionButton>
 				: part === 'table' ? <ActionButton icon="table" onClick={() => setMode('columns')}>选择和排列字段</ActionButton>
 				: node.props?.['data-collection']
@@ -620,6 +620,20 @@ export function SiteInspector({ editing, device, openPalette, column, setMode, a
 			{!binding && site && <>
 				{page.meta.header !== 'hidden' && <>
 					<h3>共享页头</h3>
+					<label><input type="checkbox" checked={!!site.header?.sidebar} onChange={event => changeHeader({ sidebar: event.target.checked })} />侧栏与顶部工具栏</label>
+					{site.header?.sidebar && <>
+						<label>菜单分组<Input value={page.meta.menuGroup ?? ''} placeholder="留空为一级入口" onChange={event => commit({ ...page, meta: { ...page.meta, menuGroup: event.target.value } })} /></label>
+						<label>菜单图标<select value={page.meta.menuIcon ?? ''} onChange={event => commit({ ...page, meta: { ...page.meta, menuIcon: event.target.value || undefined } })}>
+							<option value="">默认</option>{Object.entries(icons).map(([name, label]) => <option value={name} key={name}>{label}</option>)}
+						</select></label>
+						<label>菜单文字<Input value={page.meta.menuLabel ?? ''} placeholder={page.meta.name} onChange={event => commit({ ...page, meta: { ...page.meta, menuLabel: event.target.value } })} /></label>
+						<label>入口位置<select value={page.meta.menuSlot ?? 'main'} onChange={event => commit({ ...page, meta: { ...page.meta, menuSlot: event.target.value as PageSchema['meta']['menuSlot'] } })}>
+							<option value="main">侧栏</option><option value="quick">快捷新增</option><option value="account">头像菜单</option>
+							<option value="alerts">侧栏和通知</option><option value="inbox">侧栏和消息</option><option value="appearance">侧栏和外观</option>
+						</select></label>
+						<label>头像名称<Input value={site.header.userLabel ?? ''} onChange={event => changeHeader({ userLabel: event.target.value })} /></label>
+						<label>身份说明<Input value={site.header.userRole ?? ''} onChange={event => changeHeader({ userRole: event.target.value })} /></label>
+					</>}
 					<label>品牌名称<Input value={site.header?.brand ?? ''} placeholder={app.name} onChange={event => changeHeader({ brand: event.target.value })} /></label>
 					<Color label="页头背景" value={site.header?.background ?? '#ffffff'} change={background => changeHeader({ background })} />
 					<Color label="导航文字" value={site.header?.foreground ?? '#1b2b34'} change={foreground => changeHeader({ foreground })} />

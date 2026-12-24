@@ -11,6 +11,7 @@ import { designEdits, editDesign } from './designEdits';
 import { checkPropagation, checkTarget, resolveScope, type DesignScope } from './designScope';
 import { validateWorkflow, workflowSchema } from './workflow';
 import { publicationSchema, validatePublication } from './publication';
+import { pastedRows, workspaces } from './displayData';
 import { findNode, identifier as pageId, pageSchema, routePath, parseValue, validatePage, type DesignerNode, type PageSchema } from './pageModel';
 import { validateRecordPart, type RecordPart } from './recordLayout';
 import { syncShared, validateShared } from './sharedComponents';
@@ -48,6 +49,7 @@ const page = binding.extend({ layout: pageSchema.optional(), hideNavigation: z.b
 const color = z.string().regex(/^#[0-9a-fA-F]{6}$/);
 const site = z.object({
 	header: z.object({
+		sidebar: z.boolean().optional(), userLabel: z.string().optional(), userRole: z.string().optional(),
 		brand: z.string().optional(), background: color.optional(), foreground: color.optional(), sticky: z.boolean().optional()
 	}).strict().optional(),
 	pages: z.array(pageSchema).min(1), accent: color, footer: z.string()
@@ -141,11 +143,27 @@ function validateLayouts(app: Application): void {
 	const ids = app.site?.pages.map(item => item.meta.id) ?? [];
 	distinct(ids, '网站页面');
 	const routes = new Set([...ids, ...app.pages.map(item => tablePageId(item.tableId))]);
+	const localColumns = new Map<string, string>();
 	const chartProps = ['data-drill', 'data-measure', 'data-operation', 'data-chart'];
 	const fixedProps = [...buttonActions, ...chartProps, 'data-collection', 'data-view', 'data-group', 'data-field', 'data-label', 'data-columns', 'data-favorites', 'data-record-part'];
 	function inspect(node: DesignerNode, card?: DesignerNode) {
 		if (fixedProps.some(prop => node.bindings?.[prop])) {
 			throw new Error('页面链接与数据区块须使用固定的目标 · ' + node.title);
+		}
+		// A local entry form writes positional cells. Reject mismatched columns before a save can mislabel data.
+		if (node.componentName === 'DisplayData' && Object.hasOwn(workspaces, String(node.props?.kind))) {
+			const { dataset, destination, kind, text } = node.props!;
+			if (node.bindings?.dataset || node.bindings?.destination) { throw new Error('本地数据集和目标页必须固定'); }
+			if (kind === 'entry' && destination && !ids.includes(String(destination))) {
+				throw new Error('保存后的目标页面不存在');
+			}
+			if (typeof dataset === 'string' && dataset) {
+				const columns = pastedRows(String(text))[0].join('\t');
+				if (localColumns.has(dataset) && localColumns.get(dataset) !== columns) {
+					throw new Error('本地数据集「' + dataset + '」列名和顺序不一致');
+				}
+				localColumns.set(dataset, columns);
+			}
 		}
 		validateCardItem(node, card && app.tables.find(table => table.id === card.props!['data-collection']));
 		const link = node.props?.['data-page'];

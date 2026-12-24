@@ -5,7 +5,8 @@
 
 import './glyph.css';
 import { useState, type CSSProperties, type ReactNode } from 'react';
-import { readDisplay, type Display } from '../../src/displayData';
+import { DataWorkspace } from './WorkspaceData';
+import { workspaces, readDisplay, type Display } from '../../src/displayData';
 
 type Material = { 'data-renderer-id': string; style?: CSSProperties };
 type Sheet = ReturnType<typeof readDisplay>[number];
@@ -114,12 +115,13 @@ function Controls({ title, children }: { title: string; children: ReactNode }) {
 }
 
 /** Each instance owns its search, filter and series selection. Editing the source resets stale selections. */
-export function DisplayData({ kind, text, hint, caption, subtitle, style, 'data-renderer-id': id }: Material & { kind: Display; text: string; hint: string; caption: string; subtitle: boolean }) {
+export function DisplayData({ kind, dataset, destination, text, hint, caption, subtitle, style, 'data-renderer-id': id }: Material & { dataset?: string; destination?: string; kind: Display; text: string; hint: string; caption: string; subtitle: boolean }) {
 	const sheets = readDisplay(kind, text);
 	const [index, select] = useState(0);
 	const current = Math.min(index, sheets.length - 1);
 	return <div data-renderer-id={id} className={'page-display display-' + kind} style={style}>
-		{kind === 'table' ? <SearchTable key={text} {...sheets[0]} hint={hint} title={caption} subtitle={subtitle} /> : kind === 'feed' ? <Feed title={caption} key={text} {...sheets[0]} /> : <>
+		{Object.hasOwn(workspaces, kind) ? <DataWorkspace sheet={sheets[0]} kind={kind} caption={caption} source={dataset || id} target={destination || ''} />
+			: kind === 'table' ? <SearchTable key={text} {...sheets[0]} hint={hint} title={caption} subtitle={subtitle} /> : kind === 'feed' ? <Feed title={caption} key={text} {...sheets[0]} /> : <>
 			<Controls title={caption}>{sheets.length > 1 && <select aria-label="切换数据组" value={current} onChange={event => select(Number(event.target.value))}>
 				{sheets.map(({ header }, i) => <option key={i} value={i}>{header[0]}</option>)}
 			</select>}</Controls>
