@@ -6,7 +6,7 @@
 import { useLayoutEffect, useState } from 'react';
 import type { DesignScope } from '../../../src/designScope';
 import { readableFields, requiredWorkflowFields, writableFields, type Grant } from '../../../src/access';
-import { appendField, editableField, tablePageId, validateApplication, type Application, type Table } from '../../../src/application';
+import { appendField, editableField, tablePageId, validateApplication, visitPage, type Application, type Table } from '../../../src/application';
 import { autofillFields, formDependencies } from '../../../src/formEvents';
 import { participants, transitionFields, type Workflow } from '../../../src/workflow';
 import { Input } from '../components/ui/input';
@@ -124,11 +124,21 @@ function ParticipantAccess({ app, table, steps }: Pick<Props, 'app' | 'table'> &
 	const selected = new Set(steps.map(step => step.roleId));
 	const roles = participants(app, pageId).filter(role => selected.has(role.id));
 	const unassigned = roles.filter(role => !app.access!.organizations.some(item => item.roleIds.includes(role.id)));
-	const noManagement = roles.filter(role => !role.grants.some(item => item.pageId === pageId && item.actions.includes('open')));
+	// Embedded tables open the same detail dialog as management pages. A metric alone cannot handle a task.
+	const embedded = new Set<string>();
+	for (const page of app.site?.pages ?? []) {
+		visitPage(page.components[0], node => {
+			if (node.props?.['data-collection'] === table.id && node.props['data-view'] === 'table') {
+				embedded.add(page.meta.id);
+			}
+		});
+	}
+	const noManagement = roles.filter(role => !role.grants.some(item => item.pageId === pageId
+		? item.actions.includes('open') : embedded.has(item.pageId) && item.actions.includes('view')));
 	if (!unassigned.length && !noManagement.length) { return null; }
 	return <div className="workflow-settings" role="status" aria-label="执行角色检查">
 		{unassigned.length > 0 && <p>{unassigned.map(role => role.name).join('、')}未分配组织。请在「角色权限」中勾选组织，才能签发成员令牌。</p>}
-		{noManagement.length > 0 && <p>{noManagement.map(role => role.name).join('、')}未开放「{table.name}」管理页。请在「角色权限」中勾选「打开管理页」，或在可访问的页面上通过数据卡片打开记录详情办理。</p>}
+		{noManagement.length > 0 && <p>{noManagement.map(role => role.name).join('、')}未开放「{table.name}」管理页。请在「角色权限」中勾选「打开管理页」，或在可访问的页面上通过数据表格或数据卡片打开记录详情办理。</p>}
 	</div>;
 }
 
@@ -162,6 +172,11 @@ function WorkflowDialog({ app, table, update, edit, close }: Props & { edit: Edi
 		</Dialog>;
 	}
 	const focus = edit.kind === 'add' ? steps.at(-1)?.id : edit.focus;
+	const lastTarget = steps.at(-1)?.to.trim();
+	// Branches need a free source. A linear chain can reuse the preceding destination explicitly.
+	function appendStep(from: string) {
+		setSteps([...steps, operation(from, [...steps, ...flow?.transitions ?? []])]);
+	}
 	const states = new Set([initial, ...steps.flatMap(step => [step.from, step.to])].map(value => value.trim()).filter(Boolean));
 	const eligible = table.fields.filter(field => field.type === 'text' && !field.required && !field.unique);
 	const dependencies = formDependencies(table);
@@ -256,7 +271,11 @@ function WorkflowDialog({ app, table, update, edit, close }: Props & { edit: Edi
 				<StepSettings table={table} step={step} fieldId={fieldId} grant={roles.find(role => role.id === step.roleId)?.grant}
 					patch={change => patch(index, change)} focused={edit.kind === 'edit' && focus === step.id} />
 			</fieldset>)}
-			<ActionButton icon="add" onClick={() => setSteps([...steps, operation('', [...steps, ...flow?.transitions ?? []])])}>添加流转</ActionButton>
+			<ActionButton icon="add" onClick={() => appendStep('')}>添加流转</ActionButton>
+			{lastTarget && <ActionButton icon="arrow-right"
+				onClick={() => appendStep(lastTarget)}>
+				从「{lastTarget}」继续
+			</ActionButton>}
 		</div>
 		<ParticipantAccess app={app} table={table} steps={steps} />
 		<small>只有可查看此表的成员角色才能执行操作。新状态可直接输入，也可以选择已有状态。</small>

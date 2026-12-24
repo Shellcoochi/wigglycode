@@ -252,9 +252,13 @@ function RecordDialog({ app, forms, records, task, open, close, refresh, revisio
 }
 
 /** Refresh all blocks in a composition together. Only a standalone list can opt out of auto-refresh. */
-function useRecordDialogs({ app, forms, records, preview }: Design & DataView, table?: Table) {
+function useRecordDialogs({ app, forms, records, preview }: Design & DataView, table?: Table, entry?: Table) {
 	const [revision, setRevision] = useState(0);
-	const [stack, setStack] = useState<Task[]>(() => preview?.form && table ? [{ table, action: 'create' }] : []);
+	// Initialize only when the page mounts. Refreshing a list or closing the form must not reopen it.
+	const [stack, setStack] = useState<Task[]>(() => {
+		const initial = preview?.form ? table : entry;
+		return initial ? [{ table: initial, action: 'create' }] : [];
+	});
 	const current = stack.at(-1);
 	const open = (task: Task) => setStack(items => [...items, task]);
 	const refresh = () => setRevision(value => value + 1);
@@ -355,7 +359,11 @@ function PageContent({ target, selectPage, app, forms, records, preview, samples
 	const components = useMemo(() => layoutTree(page.components, active), [page, active]);
 	const bindings = useMemo(() => getBindingContext(page), [page]);
 	const tables = useMemo(() => collectionQueries(app, page, binding), [app, page, binding]);
-	const { dialogs, open, refresh, revision } = useRecordDialogs({ app, forms, records, preview }, table);
+	const entryId = page.components[0].children?.find(node => !node.shared && node.props?.['data-open-on-entry'] &&
+		node.props['data-create'])?.props!['data-create'];
+	const entry = typeof entryId === 'string' && preview?.mode !== 'design' && !samples ? tableFor(app, entryId) : undefined;
+	const { dialogs, open, refresh, revision } = useRecordDialogs({ app, forms, records, preview }, table,
+		entry && can(account, entry, 'create') ? entry : undefined);
 	const snapshot = useMemo(() => samples && ({
 		rows: samples, totals: Object.fromEntries([...tables.counts].map(id => [id, samples[id].length]))
 	}), [samples, tables]);

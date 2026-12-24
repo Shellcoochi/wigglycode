@@ -123,6 +123,7 @@ export const CollectionContext = createContext<CollectionSource | undefined>(und
 
 interface Binding {
 	'data-collection': string;
+	'data-start-filter'?: boolean;
 	'data-view': 'metric' | 'cards' | 'board' | 'shop' | 'chart' | 'table';
 	style?: CSSProperties;
 	'data-chart'?: 'bars' | 'table';
@@ -239,7 +240,7 @@ function Collection(props: Binding) {
 	const table = tableFor(app, props['data-collection']);
 	const view = props['data-view'];
 	if (view === 'table') {
-		return <EmbeddedTable key={table.id} source={source} table={table} style={props.style} />;
+		return <EmbeddedTable key={table.id} startFilter={props['data-start-filter']} source={source} table={table} style={props.style} />;
 	}
 	if (view === 'chart') {
 		return <DashboardChart key={JSON.stringify([table.id, props['data-group'], props['data-drill'], props['data-measure'], props['data-operation']])}
@@ -252,7 +253,7 @@ function Collection(props: Binding) {
 	}
 	if (!data) { return <p className="muted">正在加载{table.name}…</p>; }
 	if (view === 'metric') {
-		return <div className="site-metric"><span>{table.name}</span><strong>{totals![table.id]}</strong></div>;
+		return <div className="site-metric"><span>{table.name} · 总记录数</span><strong>{totals![table.id]}</strong></div>;
 	}
 	const rows = data[table.id];
 	if (view === 'cards' || view === 'shop') {

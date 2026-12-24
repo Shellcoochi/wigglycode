@@ -38,7 +38,7 @@ function Plot({ kind, header, rows }: Sheet & { kind: Display }) {
 				start += length;
 				return <circle key={i} cx="50" cy="50" r="42" pathLength="100" fill="none" strokeWidth="14"
 					transform="rotate(-90 50 50)" stroke={color(i)} strokeDasharray={Math.max(0, length - .45) + ' 100'} strokeDashoffset={-offset}>
-					<title>{rows[i][0]} · {value}</title></circle>;
+					<title>{rows[i][0] + ' · ' + value}</title></circle>;
 			})}
 		</svg>{legend(rows.map(row => row[0]))}</>;
 	}
@@ -65,7 +65,7 @@ function Plot({ kind, header, rows }: Sheet & { kind: Display }) {
 						{values.map((row, i) => <rect key={i} x={kind === 'area' ? x(i) - 2 : (i * 100 + 10) / count + j * width}
 							y={kind === 'area' ? y(row[j]) - 2 : y(row[j])} width={kind === 'area' ? 4 : width * .92}
 							height={kind === 'area' ? 4 : 100 - y(row[j])} rx=".7" opacity={kind === 'area' ? 0 : 1}>
-							<title>{rows[i][0]} · {name} · {row[j]}</title></rect>)}
+							<title>{rows[i][0] + ' · ' + name + ' · ' + row[j]}</title></rect>)}
 					</g>;
 				})}
 			</svg>

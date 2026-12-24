@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { customerApp, emptyApp } from '../out/application.js';
-import { blankSitePage } from '../out/site.js';
+import { blankSitePage, sitePage } from '../out/site.js';
 import { contentStudio, storefront } from '../out/starters.js';
 import { drag, setupEditor } from './editorFixture.mjs';
 import { bundle, stylesheet, workspace } from './workspaceFixture.mjs';
@@ -533,4 +533,35 @@ test('选择部分可见的长橱窗时画布不跳动，定位屏幕外图层�
 	await window.simulate(() => find('[data-page-node="heading"]').click());
 	assert.equal(scrolls.length, 1);
 	assert.equal(scrolls[0].top, 912);
+});
+
+test('本地列表与录入页同步转为关联业务表，撤销不丢原样例，布局选项独立保存', async t => {
+	const app = customerApp();
+	const list = { id: 'sheet', title: '登记', componentName: 'DisplayData',
+		props: { kind: 'records', dataset: 'visits', linkedSheet: true, hideAdd: true, caption: '登记', text: '单号\t客户\t备注\nDEMO\t样例\t内容' } };
+	const entry = { ...list, props: { ...list.props, kind: 'entry', caption: '填写', destination: 'visits' } };
+	app.site = { pages: [sitePage('visits', '登记', [list]), sitePage('newVisit', '填写', [entry])], accent: '#136e65', footer: '' };
+	const { click, find, edit, choose, window, draft, canvas } = await workspace(t, app);
+	await click('绑定业务表');
+	await edit(find('[aria-label="业务表标识"]'), 'visitsTable');
+	await choose(find('[aria-label="类型 · 客户"]'), ':customers');
+	await click('移除 · 备注');
+	await click('恢复到末尾 · 备注');
+	await click('确认绑定');
+	const children = index => draft().site.pages[index].components[0].children;
+	assert.equal(draft().tables.at(-1).fields[1].reference, 'customers');
+	assert.equal(draft().tables.at(-1).fields[2].label, '备注');
+	assert.equal(children(0).at(-1).props['data-collection'], 'visitsTable');
+	assert.ok(!JSON.stringify(draft()).includes('DEMO'));
+	await click('撤销');
+	assert.equal(draft(), null); // Undo returned to the saved document, so the host discards its draft.
+	assert.match(canvas().body.textContent, /DEMO/);
+	await click('重做');
+	await click('业务页布局');
+	for (const input of window.document.querySelectorAll('dialog input[type=checkbox]')) {
+		await window.simulate(() => input.click());
+	}
+	await click('应用布局');
+	assert.equal(children(0).at(-1).style.paddingBlock, '8px');
+	assert.equal(children(1).find(node => node.props['data-create']).props['data-open-on-entry'], true);
 });

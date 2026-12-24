@@ -19,6 +19,7 @@ import { Input } from '../components/ui/input';
 import { Canvas, type CardOccurrence } from './Canvas';
 import { PageBatch } from './PageBatch';
 import { PageContents } from './PageContents';
+import { BusinessBinding, BusinessLayout } from './BusinessBinding';
 import { Pages, type BindingMode } from './Bindings';
 import { FormBuilder } from './FormBuilder';
 import { ModelDialog } from './Model';
@@ -138,7 +139,7 @@ export function PageWorkspace({ app, update, send, scopeRef, base, layouts, temp
 	const [selection, setSelection] = useState<Bookmark['selection']>();
 	const [occurrence, setOccurrence] = useState<CardOccurrence>();
 	const bookmarks = useRef(new WeakMap<Application, Bookmark>());
-	const [dialog, show] = useState<'add' | 'data' | 'form' | 'fields' | 'rename' | 'delete' | 'path' | 'contents'>();
+	const [dialog, show] = useState<'add' | 'data' | 'form' | 'fields' | 'rename' | 'delete' | 'path' | 'contents' | 'business' | 'businessLayout'>();
 	const [path, setPath] = useState('');
 	const [inMenu, setInMenu] = useState(true);
 	const [name, rename] = useState('');
@@ -303,6 +304,8 @@ export function PageWorkspace({ app, update, send, scopeRef, base, layouts, temp
 					{site && <ActionButton icon="table" title="逐页编辑" onClick={() => show('contents')} />}
 					<ActionButton icon="add" variant="ghost" onClick={() => show('add')}>添加页面</ActionButton>
 				</div>
+				{site && <ActionButton icon="table" onClick={() => show('business')}>绑定业务表</ActionButton>}
+				{site && app.tables.length > 0 && <ActionButton icon="layout" onClick={() => show('businessLayout')}>业务页布局</ActionButton>}
 				{items.length > 1 && <Input type="search" placeholder="搜索页面或分组" aria-label="搜索页面或分组" value={pageFilter} onChange={event => filterPages(event.target.value)} />}
 				<div className="page-links">{items.filter(item => items.length === 1 || [item.group, item.title].join(' ').toLowerCase().includes(pageFilter.trim().toLowerCase())).map(item => <button key={item.id} aria-current={item === current ? 'page' : undefined} onClick={() => navigate(item.id)}>
 					<Icon name={item.icon} /><span>{item.group && <small>{item.group} / </small>}{item.title}</span>
@@ -429,6 +432,8 @@ export function PageWorkspace({ app, update, send, scopeRef, base, layouts, temp
 				editFields={() => show('fields')} /> : editing && <SiteInspector device={device} key={current.id}
 				editing={editing} active={active} openPalette={openPalette} column={selected ? selection?.column : undefined} setMode={setMode} />}
 		</div>}
+		{dialog === 'businessLayout' && <BusinessLayout app={app} save={update} close={() => show(undefined)} />}
+		{dialog === 'business' && <BusinessBinding app={app} current={page?.meta.id} save={update} close={() => show(undefined)} />}
 		{dialog === 'contents' && <PageContents app={app} close={() => show(undefined)} save={update} />}
 		{dialog === 'add' && <NewPage app={app} close={() => show(undefined)} add={add} start={start} batch={website => {
 			const next = validateApplication({ ...app, site: website });

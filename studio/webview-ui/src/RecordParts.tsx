@@ -52,12 +52,16 @@ interface ListOptions {
 	table: Table;
 	hasFilters: boolean;
 	embedded?: boolean;
+	startFilter?: boolean;
 }
 
 /** A new filter invalidates the previous query's cursor history. */
 function useListControls(options: ListOptions) {
 	const formId = useId();
-	const [query, setQuery] = useState('');
+	// The initial filter is a view preference. It never changes the server's access policy.
+	const workflow = options.table.workflow;
+	const [query, setQuery] = useState(() => options.startFilter && workflow
+		? new URLSearchParams({ [workflow.fieldId]: workflow.initial }).toString() : '');
 	const [cursors, setCursors] = useState<number[]>([]);
 	/** A cursor identifies a position only within the filter that produced it. */
 	function applyFilters(filters: string) {
@@ -82,6 +86,9 @@ export function RecordFilters({ style, ...identity }: PartProps) {
 	const { app, records, data, refresh, preview, allowed } = source;
 	const [syncing, showSync] = useState(false);
 	const submitted = new URLSearchParams(query);
+	// Embedded pages can lack a management route. Use only the role-visible workflow field.
+	const filters = embedded && table.workflow && !page.filters.includes(table.workflow.fieldId)
+		? [...page.filters, table.workflow.fieldId] : page.filters;
 
 	/** Keep the submitted filter separate from any unsubmitted toolbar edits. */
 	function search(event: FormEvent<HTMLFormElement>) {
@@ -102,7 +109,7 @@ export function RecordFilters({ style, ...identity }: PartProps) {
 				<option value="">全部发布状态</option>
 				{Object.entries(publicationStates).map(([key, label]) => <option value={key} key={key}>{label}</option>)}
 			</select>}
-			{data && page.filters.map(id => {
+			{data && filters.map(id => {
 				// Lookup refreshes remount the fields. A reset must also clear a previously applied default.
 				const initial = submitted.get(id) ?? '';
 				return <FieldInput key={id + '/' + initial} app={app} table={table} field={fieldFor(table, id)} filter choices={data} initial={initial} />;
@@ -234,8 +241,8 @@ export function RecordButton(props: ComponentProps<typeof Button> & { 'data-reco
 }
 
 /** A collection owns only its query and rows. Rendering another route's layout here would recurse. */
-export function EmbeddedTable({ table, source, style }: Pick<ListOptions, 'table' | 'source'> & { style?: CSSProperties }) {
-	return <ListScope table={table} source={source} hasFilters embedded>
+export function EmbeddedTable({ table, source, style, startFilter }: Pick<ListOptions, 'table' | 'source' | 'startFilter'> & { style?: CSSProperties }) {
+	return <ListScope table={table} source={source} hasFilters embedded startFilter={startFilter}>
 		<div className="records">
 			<div className="toolbar">
 				<RecordFilters />

@@ -6,7 +6,7 @@
 import { useState } from 'react';
 import { actionIssue, organizationPath, publicGrant, readableFields, requiredWorkflowFields, writableFields,
 	type Access, type AccessAction, type Grant, type Organization, type Role } from '../../../src/access';
-import { editableField, tablePageId, validateApplication, type Application, type Table } from '../../../src/application';
+import { editableField, tablePageId, validateApplication, visitPage, type Application, type Table } from '../../../src/application';
 import { autofillFields } from '../../../src/formEvents';
 import { tableFor } from './RecordFields';
 import { Input } from '../components/ui/input';
@@ -172,16 +172,33 @@ function TableGrant({ app, role, table, save }: GrantEditor & { table: Table }) 
 /** Access to a site page conveys no data rights, even if a block on the page uses a table. */
 function Grants({ app, role, save }: GrantEditor) {
 	const pages = app.site?.pages ?? [];
+	const [query, setQuery] = useState('');
+	const [bound, setBound] = useState(false);
+	// A page can use several tables. Show the dependencies without granting them implicitly.
+	const entries = pages.map(({ meta, components }) => {
+		const tables = new Set<string>();
+		visitPage(components[0], node => {
+			const source = node.props?.['data-collection'] ?? node.props?.['data-create'];
+			if (typeof source === 'string') { tables.add(tableFor(app, source).name); }
+		});
+		return { meta, tables: [...tables] };
+	}).filter(({ meta, tables }) => (!bound || tables.length) &&
+		[meta.menuGroup, meta.name, ...tables].join(' ').toLowerCase().includes(query.trim().toLowerCase()));
 	if (!pages.length && !app.tables.length) { return <p>请先添加网站页面或数据表，再分配权限。</p>; }
 	return <>
 		{pages.length > 0 && <>
 			<h4>网站页面</h4>
+			{pages.length > 1 && <div className="row">
+				<Input type="search" aria-label="搜索授权页面" placeholder="页面、分组或数据表" value={query} onChange={event => setQuery(event.target.value)} />
+				<label><input type="checkbox" checked={bound} onChange={event => setBound(event.target.checked)} />只看业务页面</label>
+			</div>}
 			<div className="grant-options">
-				{pages.map(({ meta }) => <label key={meta.id}>
+				{entries.map(({ meta, tables }) => <label key={meta.id}>
 					<input type="checkbox" aria-label={meta.name + ' · 查看页面'} checked={role.grants.some(item => item.pageId === meta.id)}
 						onChange={event => save(event.target.checked ? [...role.grants, { pageId: meta.id, actions: ['view'] }]
 							: role.grants.filter(item => item.pageId !== meta.id))} />
-					{meta.name}
+					{meta.menuGroup && meta.menuGroup + ' / '}{meta.name}
+					{!!tables.length && <small> · {tables.join('、')}</small>}
 				</label>)}
 			</div>
 		</>}

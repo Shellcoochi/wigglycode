@@ -392,7 +392,7 @@ function Studio() {
 				{status.version && <code>{status.version}</code>}
 				{status.url && <ActionButton icon="open-preview" variant="ghost" onClick={() => send('openUrl', { url: status.url! })}>{status.url}</ActionButton>}
 				{status.details && <ActionButton icon="list-ordered" variant="ghost" onClick={() => showDetails(true)}>查看详情</ActionButton>}
-			</> : <small>{pageCount(app)} 个页面 · {app.tables.length} 张表</small>}
+			</> : <small>{app.site?.pages.length ?? 0} 个网站页面 · {app.pages.length} 个管理页 · {app.tables.length} 张表</small>}
 			<span className="grow" />
 			<small>{host.desktop ? (dirty ? '未保存' : '已保存') : (dirty ? '修改未导出' : '本地设计 · 导出设计包后可在桌面端生成程序')}</small>
 		</footer>}

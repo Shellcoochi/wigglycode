@@ -308,3 +308,10 @@
 .studio .contents-row .row input { width: auto; }
 .studio .contents-row > label.row { display: flex; align-items: center; }
 .studio .shortcut-settings { display: grid; grid-template-columns: 2fr 1fr 3fr; gap: 10px; align-items: center; }
+
+.studio dialog:has(.business-binding) { width: min(850px,96vw); }
+.studio .business-binding { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; }
+.studio .business-binding :is(table,small) { grid-column: 1/-1; }
+.studio .business-binding :is(th,td) { text-align: left; padding: 4px; }
+.studio .business-binding :is(th,td):nth-child(n+4) { white-space: nowrap; }
+.studio .business-binding :is(input:not([type=checkbox]),select) { width: 100%; min-width: 0; }

@@ -190,6 +190,10 @@ button[data-record-part="refresh"] { color: #54646c; }
 	text-overflow: ellipsis;
 	border-top: var(--table-rule, 1px) solid var(--table-border, #eaf0f2);
 }
+/* Keep short identifiers and amounts intact on wide embedded grids. Narrow containers use stacked cells below. */
+@container (min-width: 561px) {
+	.site-content .record-table td[data-column] { min-width: var(--column-width, 8em); }
+}
 .record-table td { overflow-wrap: anywhere; height: var(--table-row-height, auto); }
 .record-table tbody tr { background: var(--table-row-bg, #fff); }
 .record-table tbody tr:nth-child(even) { background: var(--table-stripe, var(--table-row-bg, #fff)); }

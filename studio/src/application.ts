@@ -145,7 +145,7 @@ function validateLayouts(app: Application): void {
 	const routes = new Set([...ids, ...app.pages.map(item => tablePageId(item.tableId))]);
 	const localColumns = new Map<string, string>();
 	const chartProps = ['data-drill', 'data-measure', 'data-operation', 'data-chart'];
-	const fixedProps = [...buttonActions, ...chartProps, 'data-collection', 'data-view', 'data-group', 'data-field', 'data-label', 'data-columns', 'data-favorites', 'data-record-part'];
+	const fixedProps = [...buttonActions, ...chartProps, 'data-start-filter', 'data-open-on-entry', 'data-collection', 'data-view', 'data-group', 'data-field', 'data-label', 'data-columns', 'data-favorites', 'data-record-part'];
 	function inspect(node: DesignerNode, card?: DesignerNode) {
 		if (fixedProps.some(prop => node.bindings?.[prop])) {
 			throw new Error('页面链接与数据区块须使用固定的目标 · ' + node.title);
