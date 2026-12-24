@@ -286,3 +286,11 @@ html.studio-theme .studio.dialog-host [data-slot=dialog-overlay] { background: #
 .artboard:has(.canvas-hand) { position: relative; }
 .canvas-hand { position: absolute; inset: 0; cursor: grab; touch-action: none; user-select: none; }
 .canvas-hand:active { cursor: grabbing; }
+
+/* Keep the query visible while jumping to children in a long layer tree. */
+.layer-find { position: sticky; top: 0; z-index: 1; background: var(--background); }
+.layer-find .row { min-height: 34px; gap: 2px; }
+.studio .page-rail .layer-tree .layer-find h3 { margin: 0 auto 0 0; padding: 0 6px; font-size: 11px; }
+.layer-tree [data-page-node] { scroll-margin-top: 68px; }
+.layer-entry[data-match=true] [data-page-node] span:last-child { color: var(--link); }
+.layer-entry [data-page-node][aria-pressed=true] span:last-child { white-space: normal; overflow-wrap: anywhere; text-align: left; }

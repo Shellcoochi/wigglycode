@@ -3,12 +3,13 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import { Input } from '../components/ui/input';
 import { Button } from '../components/ui/button';
-import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from 'react';
 import { repeatsRecords } from '../../../src/application';
 import { findNode, type DesignerNode, type PageSchema } from '../../../src/pageModel';
 import type { DropResult } from '../components/web-designer/types';
-import { Icon } from './controls';
+import { ActionButton, Icon } from './controls';
 import { projectDrop, type PageDrag, type PageSource } from './pageMove';
 
 interface LayerProps {
@@ -28,6 +29,27 @@ function targetAt(event: DragEvent<HTMLButtonElement>, node: DesignerNode): Drop
 	return { id: node.id, position: inside ? 'inside' : y < 0.5 ? 'top' : 'bottom' };
 }
 
+function layerTitle(node: DesignerNode) {
+	// Multiple data blocks share a component title. Show the authored caption to disambiguate them.
+	const caption = node.componentName === 'DisplayData' && node.props?.caption;
+	return node.slot ?? node.shared?.name ?? (typeof caption === 'string' && caption || node.title || node.componentName);
+}
+
+/** Search in document order, including folded children. Keep the original sibling indexes for reordering. */
+function matchingLayers(root: DesignerNode, query: string) {
+	const ids: string[] = [];
+	const term = query.trim().toLowerCase();
+	function visit(node: DesignerNode) {
+		const text = node.props?.children;
+		if (layerTitle(node).toLowerCase().includes(term) || (typeof text === 'string' && text.toLowerCase().includes(term))) {
+			ids.push(node.id);
+		}
+		node.children?.forEach(visit);
+	}
+	if (term) { root.children?.forEach(visit); }
+	return { ids, hits: new Set(ids) };
+}
+
 /** Keep one tree of design nodes even when the canvas shows several records for each child. */
 export function PageLayers({ page, drag, selected, pick, move }: LayerProps) {
 	const [target, mark] = useState<DropResult>();
@@ -35,6 +57,14 @@ export function PageLayers({ page, drag, selected, pick, move }: LayerProps) {
 	const [issue, explain] = useState('');
 	const list = useRef<HTMLDivElement>(null);
 	const root = page.components[0];
+	const [query, search] = useState('');
+	const { ids: matches, hits } = useMemo(() => matchingLayers(root, query), [root, query]);
+	const position = selected ? matches.indexOf(selected) : -1;
+	function jump(direction: 1 | -1) {
+		if (!matches.length) { return; }
+		const start = position < 0 && direction < 0 ? 0 : position;
+		pick(matches[(start + direction + matches.length) % matches.length]);
+	}
 	useEffect(() => { explain(''); }, [selected]);
 	useEffect(() => {
 		const clear = () => { mark(undefined); explain(''); };
@@ -93,15 +123,13 @@ export function PageLayers({ page, drag, selected, pick, move }: LayerProps) {
 	function children(parent: DesignerNode) {
 		return <ul className="layer-list">{parent.children?.map((node, index) => {
 			const collapsed = folded.has(node.id);
-			// Multiple data blocks share a component title. Show the authored caption to disambiguate them.
-			const caption = node.componentName === 'DisplayData' && node.props?.caption;
-			const title = node.slot ?? node.shared?.name ?? (typeof caption === 'string' && caption || node.title || node.componentName);
+			const title = layerTitle(node);
 			const icon = node.shared || node.instanceOf ? 'symbol-class' : repeatsRecords(node) ? 'layout' : node.props?.['data-field'] ? 'database'
 				: node.props?.['data-record-part'] === 'table' || node.props?.['data-view'] === 'table' ? 'table'
 					: node.props?.['data-record-part'] === 'filters' ? 'search'
 						: node.isContainer ? 'layers' : node.componentName === 'Button' ? 'link' : 'symbol-file';
 			return <li key={node.id}>
-				<div className="layer-entry" data-drop={target?.id === node.id ? target.position : undefined}>
+				<div className="layer-entry" data-match={hits.has(node.id)} data-drop={target?.id === node.id ? target.position : undefined}>
 					{!!node.children?.length && <Button variant="tool" size="tool" type="button" className="layer-caret" aria-label={(collapsed ? '展开' : '收起') + node.title}
 						aria-expanded={!collapsed} onClick={() => toggle(node)}><Icon name="chevron-down" /></Button>}
 					<Button variant="tool" size="tool" type="button" draggable data-page-node={node.id} title={title + ' · 拖动或按 Alt + 方向键移动'}
@@ -138,8 +166,25 @@ export function PageLayers({ page, drag, selected, pick, move }: LayerProps) {
 	}
 
 	return <div className="layer-tree" ref={list}>
-		<h3>页面结构</h3>
-		{root.children?.length ? children(root) : <small>从下方选择组件，或拖入画布</small>}
+		<div className="layer-find">
+			<div className="palette-search"><Icon name="search" />
+				<Input type="search" aria-label="查找图层" placeholder="查找图层或文字" value={query} onChange={event => search(event.target.value)}
+					onKeyDown={event => {
+						if (event.nativeEvent.isComposing) { return; }
+						if (event.key === 'Escape') { event.preventDefault(); search(''); }
+						if (event.key === 'Enter') { event.preventDefault(); jump(event.shiftKey ? -1 : 1); }
+					}} />
+			</div>
+			<div className="row">
+				<h3 aria-live="polite">{!query.trim() ? '页面结构' : !matches.length ? '未找到图层'
+					: position < 0 ? matches.length + ' 个匹配' : (position + 1) + ' / ' + matches.length}</h3>
+				{query.trim() && <>
+					<ActionButton variant="ghost" icon="chevron-up" title="上一处 · Shift + Enter" disabled={!matches.length} onClick={() => jump(-1)} />
+					<ActionButton variant="ghost" icon="chevron-down" title="下一处 · Enter" disabled={!matches.length} onClick={() => jump(1)} />
+				</>}
+			</div>
+		</div>
+		{root.children?.length ? children(root) : <small>从组件栏选择组件，或拖入画布</small>}
 		{issue && <small role="status">{issue}</small>}
 	</div>;
 }

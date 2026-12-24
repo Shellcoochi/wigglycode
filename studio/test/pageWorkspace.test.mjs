@@ -767,3 +767,24 @@ test('画布放大和平移不改变设备宽度，预览适应窗口，退出�
 	assert.equal(find('.artboard').style.maxWidth, '100%');
 	assert.deepEqual(draft(), before);
 });
+
+test('图层检索命中折叠容器里的文字，清空查询保留定位且不修改页面', async t => {
+	const { find, click, edit, window, draft } = await workspace(t, storefront());
+	const before = draft();
+	await window.simulate(() => find('[role=tab][id$="-trigger-layers"]').dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true })));
+	await window.simulate(() => find('[aria-label="收起品牌介绍"]').click());
+	const input = find('[aria-label="查找图层"]');
+	const press = key => window.simulate(() => input.dispatchEvent(new window.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })));
+	await edit(input, 'yeli');
+	await press('Enter');
+	const active = () => find('.layer-tree [aria-pressed=true]').textContent;
+	assert.equal(active(), '品牌标识');
+	await press('Escape');
+	assert.equal(input.value, '');
+	assert.equal(active(), '品牌标识');
+	await edit(input, '品牌');
+	await click('下一处 · Enter');
+	await click('上一处 · Shift + Enter');
+	assert.equal(active(), '品牌标识');
+	assert.deepEqual(draft(), before);
+});
