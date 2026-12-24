@@ -3,7 +3,7 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { icons, displays, readDisplay, type Display } from './displayData';
+import { icons, displays, readMetrics, readDisplay, type Display } from './displayData';
 import { z } from 'zod';
 
 /** An ID is local to its document, independent of the label shown in the designer. */
@@ -214,6 +214,10 @@ export function validatePage(input: unknown): PageSchema {
 				throw new Error('展示组件需要有效的展示形式和表格文本');
 			}
 			readDisplay(kind as Display, text);
+			if (node.props?.metrics !== undefined) {
+				if (typeof node.props.metrics !== 'string' || node.bindings?.metrics) { throw new Error('指标需为静态表格文本'); }
+				readMetrics(node.props.metrics);
+			}
 		}
 		if (node.bindings?.as || node.props?.as !== undefined && !/^(p|span|div|h[1-6]|label)$/.test(String(node.props.as))) {
 			throw new Error(`组件 ${node.id} 的标签无效`);

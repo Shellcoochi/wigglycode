@@ -4,6 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { createContext, useContext, useState, type ReactNode } from 'react';
+import { downloadCsv } from './download';
 
 type Sheet = { header: string[]; rows: string[][] };
 type Session = { navigate: (id: string) => void; changes: Record<string, string[][]>; write: (id: string, rows: string[][]) => void };
@@ -21,21 +22,23 @@ export function WorkspaceData({ value, children }: { value: Session; children: R
 }
 
 /** A clipboard dataset is edited in memory. External sends and account changes never run in this view. */
-export function DataWorkspace({ sheet, kind, caption, source, target }: {
-	sheet: Sheet; kind: string; caption: string; source: string; target: string;
+export function DataWorkspace({ hideAdd, facets, addLabel, sheet, kind, caption, source, target }: {
+	hideAdd?: boolean; facets?: string; addLabel?: string; sheet: Sheet; kind: string; caption: string; source: string; target: string;
 }) {
 	const context = useContext(SessionContext);
 	const [local, setLocal] = useState(sheet.rows);
 	const [filter, search] = useState('');
+	const [filters, setFilters] = useState<Record<number, string>>({});
 	const [selected, select] = useState<number>();
 	const [saved, confirm] = useState(false);
+	const [view, changeView] = useState<'Month' | 'Week' | 'List'>('Month');
 	const [month, changeMonth] = useState(() => kind === 'calendar' && sheet.rows.length ? new Date(sheet.rows[0][0] + 'T12:00:00') : new Date());
 	const { header } = sheet;
 	const rows = context && Object.hasOwn(context.changes, source) ? context.changes[source] : local;
 	const [sort, order] = useState({ column: -1, direction: 1 });
 	const [thread, selectThread] = useState(0);
 	const write = (next: string[][]) => context ? context.write(source, next) : setLocal(next);
-	const visible = rows.map((row, index) => ({ row, index })).filter(({ row }) => row.join(' ').toLowerCase().includes(filter.trim().toLowerCase()));
+	const visible = rows.map((row, index) => ({ row, index })).filter(({ row }) => header.every((_, i) => !filters[i] || row[i] === filters[i]) && row.join(' ').toLowerCase().includes(filter.trim().toLowerCase()));
 	if (sort.column >= 0) {
 		visible.sort((a, b) => sort.direction * a.row[sort.column].localeCompare(b.row[sort.column], undefined, { numeric: true }));
 	}
@@ -48,6 +51,10 @@ export function DataWorkspace({ sheet, kind, caption, source, target }: {
 			const next = rows.slice();
 			next[index] = row;
 			write(next);
+			// Editing the last match must not leave an invisible active filter behind.
+			setFilters({});
+			search('');
+			if (kind === 'calendar') { changeMonth(new Date(row[0] + 'T12:00:00')); }
 			select(undefined);
 			confirm(true);
 			if (target && context) { context.navigate(target); }
@@ -60,11 +67,21 @@ export function DataWorkspace({ sheet, kind, caption, source, target }: {
 	}
 	const year = month.getFullYear();
 	const number = month.getMonth();
+	const week = view === 'Week';
+	const start = week ? month.getDate() - month.getDay() : 1;
+	const move = (delta: number) => changeMonth(week ? new Date(year, number, start + delta * 7, 12) : new Date(year, number + delta, 1, 12));
+	const days = Array.from({ length: week ? 7 : new Date(year, number + 1, 0).getDate() }, (_, i) => new Date(year, number, start + i, 12));
 	return <section className="sheet-work">
 		<div className="sheet-line"><strong>{caption}</strong>
 			{kind !== 'preferences' && kind !== 'entry' && <>
 				<input type="search" aria-label="Search records" placeholder="Search…" value={filter} onChange={event => search(event.target.value)} />
-				<button onClick={() => edit(rows.length)}>＋ Add</button>
+				{header.map((label, i) => facets?.split('\t').includes(label) && <select key={i} aria-label={label} value={filters[i] || ''}
+					onChange={event => setFilters({ ...filters, [i]: event.target.value })}>
+					<option value="">All · {label}</option>
+					{[...new Set(rows.map(row => row[i]))].filter(Boolean).map(value => <option key={value}>{value}</option>)}
+				</select>)}
+				{kind === 'records' && <button type="button" className="sheet-export" onClick={() => downloadCsv(caption, [header, ...visible.map(item => item.row)])}>Export</button>}
+				{!hideAdd && <button type="button" onClick={() => edit(rows.length)}>＋ {addLabel || 'Add'}</button>}
 			</>}
 		</div>
 		{saved && <p role="status">Saved in this preview</p>}
@@ -81,17 +98,23 @@ export function DataWorkspace({ sheet, kind, caption, source, target }: {
 						event.currentTarget.reset();
 					}}><input name="reply" aria-label="Reply" placeholder="Write a reply…" required /><button>Reply</button></form>
 				</div></div> : kind === 'calendar' ? <>
-				<div className="sheet-line"><button onClick={() => changeMonth(new Date(year, number - 1, 1))}>‹</button>
-					<strong>{month.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}</strong>
-					<button onClick={() => changeMonth(new Date(year, number + 1, 1))}>›</button>
-					<button onClick={() => changeMonth(new Date())}>Today</button></div>
-				<div className="sheet-month">{['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].map(day => <b key={day}>{day}</b>)}
-					{Array.from({ length: new Date(year, number + 1, 0).getDate() }, (_, i) => {
-						const date = new Date(year, number, i + 1, 12);
-						return <div key={i} style={{ gridColumnStart: date.getDay() + 1 }}>{i + 1}
-							{visible.filter(({ row }) => row[0] === date.toLocaleDateString('sv-SE')).map(({ row, index }) =>
-								<button key={index} onClick={() => edit(index)}>{row[1]}</button>)}</div>;
-					})}</div>
+				<div className="sheet-line">
+					<button onClick={() => move(-1)}>‹</button>
+					<strong>{week ? days[0].toLocaleDateString('en-US') + ' – ' + days[6].toLocaleDateString('en-US') : month.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}</strong>
+					<button onClick={() => move(1)}>›</button>
+					<button onClick={() => changeMonth(new Date())}>Today</button>
+					{(['Month', 'Week', 'List'] as const).map(mode => <button key={mode} aria-pressed={mode === view} onClick={() => changeView(mode)}>{mode}</button>)}
+				</div>
+				<div className={view === 'List' ? 'sheet-agenda' : 'sheet-month'}>
+					{view !== 'List' && ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].map(day => <b key={day}>{day}</b>)}
+					{days.map(date => {
+						const key = date.toLocaleDateString('sv-SE');
+						const events = visible.filter(({ row }) => row[0] === key);
+						if (view === 'List' && !events.length) { return null; }
+						return <div key={key} style={{ gridColumnStart: date.getDay() + 1 }}>{view === 'List' ? key : date.getDate()}
+							{events.map(({ row, index }) => <button key={index} onClick={() => edit(index)}>{row.slice(1).join(' · ')}</button>)}</div>;
+					})}
+				</div>
 			</> : kind === 'pipeline' ? <div className="sheet-cards">
 				{[...new Set(rows.map(row => row[0]))].map(stage => <div key={stage}><strong>{stage}</strong>
 					{visible.filter(item => item.row[0] === stage).map(({ row, index }) => <button key={index} onClick={() => edit(index)}>{row.slice(1).join(' · ')}</button>)}</div>)}
@@ -103,6 +126,6 @@ export function DataWorkspace({ sheet, kind, caption, source, target }: {
 				</button></th>)}<th /></tr></thead>
 				<tbody>{visible.map(({ row, index }) => <tr key={index}>{row.map((cell, i) => <td key={i}>{cell}</td>)}
 					<td><button onClick={() => edit(index)}>Edit</button></td></tr>)}</tbody></table></div>}
-		{!visible.length && filter && <p>No matches</p>}
+		{!visible.length && (filter || Object.values(filters).some(Boolean)) && <p>No matches</p>}
 	</section>;
 }

@@ -297,3 +297,12 @@
 .batch-pages > div:first-child { position: sticky; top: 0; background: var(--background); }
 .studio .batch-pages :is(input,select), .page-rail > input[type=search] { width: 100%; min-width: 0; border: 1px solid var(--line); border-radius: 6px; padding: 6px; }
 .page-links small { color: var(--quiet); }
+
+.studio dialog:has(.contents-search) { width: min(1040px,96vw); }
+.studio .contents-search { position: sticky; top: 0; background: var(--background); padding-block: 8px; z-index: 1; }
+.studio .contents-row { display: grid; gap: 10px; padding: 14px; border: 1px solid var(--border); border-radius: 10px; min-width: 0; }
+.studio .contents-row > label { display: grid; gap: 5px; min-width: 0; }
+.studio .contents-row textarea { width: 100%; font: 13px/1.6 monospace; tab-size: 14; }
+.studio .contents-row .row { flex-wrap: wrap; }
+.studio .contents-row .row label { display: flex; gap: 5px; align-items: center; }
+.studio .contents-row .row input { width: auto; }

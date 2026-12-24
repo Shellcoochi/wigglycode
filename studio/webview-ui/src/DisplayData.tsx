@@ -6,7 +6,7 @@
 import './glyph.css';
 import { useState, type CSSProperties, type ReactNode } from 'react';
 import { DataWorkspace } from './WorkspaceData';
-import { workspaces, readDisplay, type Display } from '../../src/displayData';
+import { workspaces, readMetrics, readDisplay, type Display } from '../../src/displayData';
 
 type Material = { 'data-renderer-id': string; style?: CSSProperties };
 type Sheet = ReturnType<typeof readDisplay>[number];
@@ -115,12 +115,14 @@ function Controls({ title, children }: { title: string; children: ReactNode }) {
 }
 
 /** Each instance owns its search, filter and series selection. Editing the source resets stale selections. */
-export function DisplayData({ kind, dataset, destination, text, hint, caption, subtitle, style, 'data-renderer-id': id }: Material & { dataset?: string; destination?: string; kind: Display; text: string; hint: string; caption: string; subtitle: boolean }) {
+export function DisplayData({ hideAdd, metrics = '', description, facets, addLabel, kind, dataset, destination, text, hint, caption, subtitle, style, 'data-renderer-id': id }: Material & { hideAdd?: boolean; metrics?: string; description?: string; facets?: string; addLabel?: string; dataset?: string; destination?: string; kind: Display; text: string; hint: string; caption: string; subtitle: boolean }) {
 	const sheets = readDisplay(kind, text);
 	const [index, select] = useState(0);
 	const current = Math.min(index, sheets.length - 1);
 	return <div data-renderer-id={id} className={'page-display display-' + kind} style={style}>
-		{Object.hasOwn(workspaces, kind) ? <DataWorkspace key={text} sheet={sheets[0]} kind={kind} caption={caption} source={dataset || id} target={destination || ''} />
+		{description && <div className="sheet-description">{description}</div>}
+		{metrics && <MetricTiles text={metrics} />}
+		{Object.hasOwn(workspaces, kind) ? <DataWorkspace hideAdd={hideAdd} facets={facets} addLabel={addLabel} key={text} sheet={sheets[0]} kind={kind} caption={caption} source={dataset || id} target={destination || ''} />
 			: kind === 'table' ? <SearchTable key={text} {...sheets[0]} hint={hint} title={caption} subtitle={subtitle} /> : kind === 'feed' ? <Feed title={caption} key={text} {...sheets[0]} /> : <>
 			<Controls title={caption}>{sheets.length > 1 && <select aria-label="切换数据组" value={current} onChange={event => select(Number(event.target.value))}>
 				{sheets.map(({ header }, i) => <option key={i} value={i}>{header[0]}</option>)}
@@ -128,4 +130,10 @@ export function DisplayData({ kind, dataset, destination, text, hint, caption, s
 			<Plot {...sheets[current]} kind={kind} />
 		</>}
 	</div>;
+}
+
+/** The editor and runtime share the tile layout and the same offline color palette. */
+export function MetricTiles({ text }: { text: string }) {
+	return <div className="sheet-tiles">{readMetrics(text).map(([title, value, note], i) =>
+		<div key={i}><span><i style={{ background: color(i) }} />{title}</span><strong>{value}</strong>{note && <small>{note}</small>}</div>)}</div>;
 }

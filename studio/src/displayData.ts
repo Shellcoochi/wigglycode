@@ -87,7 +87,7 @@ export function readDisplay(kind: Display, text: string) {
 		if (kind === 'feed' && header.length !== 4) { throw new Error('分类动态按分类、标题、内容、时间四列粘贴'); }
 		if ((kind === 'ring' || kind === 'horizontal') && header.length !== 2) { throw new Error('请粘贴分类和数值两列'); }
 		if (sheets.length > 1 && !header[0].trim()) { throw new Error(where + ' 请在左上角填写切换名称'); }
-		if (kind === 'calendar' && rows.some(row => !/^\d{4}-\d{2}-\d{2}$/.test(row[0]) || !Number.isFinite(Date.parse(row[0])))) {
+		if (kind === 'calendar' && rows.some(row => !/^\d{4}-\d{2}-\d{2}$/.test(row[0]) || !Number.isFinite(Date.parse(row[0])) || new Date(row[0]).toISOString().slice(0, 10) !== row[0])) {
 			throw new Error('日历第一列需要 YYYY-MM-DD 日期');
 		}
 		let total = 0;
@@ -105,4 +105,15 @@ export function readDisplay(kind: Display, text: string) {
 		if (kind === 'ring' && !total) { throw new Error(where + ' 环形图合计必须大于零'); }
 		return { header, rows };
 	});
+}
+
+/** Summary tiles are authored snapshots, separate from the editable rows in a preview session. */
+export function readMetrics(text: string) {
+	const tiles = pastedRows(text);
+	tiles.forEach(([title, value, , extra], index) => {
+		if (!title?.trim() || !value?.trim() || extra !== undefined) {
+			throw new Error('指标第 ' + (index + 1) + ' 行需填写名称、数值和可选说明，用制表符分隔');
+		}
+	});
+	return tiles;
 }

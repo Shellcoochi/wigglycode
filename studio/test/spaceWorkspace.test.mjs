@@ -239,3 +239,35 @@ test('成组建页按菜单分组生成可联动的列表与快捷录入，修�
 	await click('重做');
 	assert.equal(pages().length, 3);
 });
+
+test('逐页编辑跨分组保留草稿、校验指标、同步录入页并整体撤销', async t => {
+	const { workspace } = await import('./workspaceFixture.mjs');
+	const { emptyApp } = await import('../out/application.js');
+	const { window, click, edit, find, draft, canvas, choose } = await workspace(t, emptyApp());
+	await click('添加页面');
+	await click('成组建页');
+	await edit(find('[aria-label="粘贴页面清单"]'), '租户\t租赁\t列表\t姓名，房间\t添加租户\n日程\t服务\t日历\t日期，事件');
+	await click('创建 3 页');
+	const press = selector => window.simulate(() => find(selector).click());
+	await press('[aria-label="逐页编辑"]');
+	const submit = () => press('dialog button[type=submit]');
+	await edit(find('[aria-label="指标 · 租户"]'), '总数');
+	await submit();
+	assert.match(find('dialog [role=alert]').textContent, /指标第 1 行/);
+	await edit(find('[aria-label="指标 · 租户"]'), '总数\t2\t本期');
+	await edit(find('[aria-label="表格 · 租户"]'), '姓名\t房间\n甲\t101\n乙\t102');
+	await press('[aria-label="租户 · 房间"]');
+	await edit(find('[aria-label="筛选展示组件"]'), '服务');
+	await edit(find('[aria-label="表格 · 日程"]'), '日期\t事件\n2026-10-01\t回访');
+	await submit();
+	const paired = () => draft().site.pages[1].components[0].children[0].props.text;
+	assert.match(paired(), /102/);
+	assert.equal(canvas().querySelector('.sheet-tiles strong').textContent, '2');
+	await click('预览');
+	await choose(canvas().querySelector('.sheet-line select'), '102');
+	assert.equal(canvas().querySelectorAll('tbody tr').length, 1);
+	assert.match(canvas().querySelector('tbody').textContent, /乙/);
+	await click('退出预览');
+	await click('撤销');
+	assert.equal(paired(), '姓名\t房间');
+});

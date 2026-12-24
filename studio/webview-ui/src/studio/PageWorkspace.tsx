@@ -18,6 +18,7 @@ import { host } from './host';
 import { Input } from '../components/ui/input';
 import { Canvas, type CardOccurrence } from './Canvas';
 import { PageBatch } from './PageBatch';
+import { PageContents } from './PageContents';
 import { Pages, type BindingMode } from './Bindings';
 import { FormBuilder } from './FormBuilder';
 import { ModelDialog } from './Model';
@@ -137,7 +138,7 @@ export function PageWorkspace({ app, update, send, scopeRef, base, layouts, temp
 	const [selection, setSelection] = useState<Bookmark['selection']>();
 	const [occurrence, setOccurrence] = useState<CardOccurrence>();
 	const bookmarks = useRef(new WeakMap<Application, Bookmark>());
-	const [dialog, show] = useState<'add' | 'data' | 'form' | 'fields' | 'rename' | 'delete' | 'path'>();
+	const [dialog, show] = useState<'add' | 'data' | 'form' | 'fields' | 'rename' | 'delete' | 'path' | 'contents'>();
 	const [path, setPath] = useState('');
 	const [inMenu, setInMenu] = useState(true);
 	const [name, rename] = useState('');
@@ -299,6 +300,7 @@ export function PageWorkspace({ app, update, send, scopeRef, base, layouts, temp
 		{!expanded && current && !collapsed && <div className="page-sidebar">
 			<div className="page-rail">
 				<div className="row rail-heading"><h2 className="grow">页面</h2>
+					{site && <ActionButton icon="table" title="逐页编辑" onClick={() => show('contents')} />}
 					<ActionButton icon="add" variant="ghost" onClick={() => show('add')}>添加页面</ActionButton>
 				</div>
 				{items.length > 1 && <Input type="search" placeholder="搜索页面或分组" aria-label="搜索页面或分组" value={pageFilter} onChange={event => filterPages(event.target.value)} />}
@@ -427,6 +429,7 @@ export function PageWorkspace({ app, update, send, scopeRef, base, layouts, temp
 				editFields={() => show('fields')} /> : editing && <SiteInspector device={device} key={current.id}
 				editing={editing} active={active} openPalette={openPalette} column={selected ? selection?.column : undefined} setMode={setMode} />}
 		</div>}
+		{dialog === 'contents' && <PageContents app={app} close={() => show(undefined)} save={update} />}
 		{dialog === 'add' && <NewPage app={app} close={() => show(undefined)} add={add} start={start} batch={website => {
 			const next = validateApplication({ ...app, site: website });
 			update(next);
