@@ -109,3 +109,37 @@
 | Vacancies | 按 Skyline Business Center 命中 Suite 801 | 未关联发布房源 |
 
 操作问题包括反复进图层、出现两个新增按钮、横向滚动后找不到编辑、改掉最后一个筛选值后列表为空。已增加逐页编辑、配对同步、可关闭新增、固定末列、保存后清空过滤。申请页 1120px 预览中操作区换行，宽表需要横滚。卡片、标题层级和原站仍有差距。本地预览不执行真实审批、发信、交易或授权。
+
+### 逐页实搭第二轮 · 首页、日程、文件和房产
+
+| 页面 | 交互预览证据 | 待补 |
+| --- | --- | --- |
+| Dashboard | 八项快照在 1120 宽画布排成两行，头像显示 Alexander Reed | 图表类型和数量、活动流、绩效表还未对齐 |
+| Calendar | Viewing 配合 List 剩 10 月 2、3 日两条 | 日视图和其余日程 |
+| Documents | Tenant ID 剩一条文件元数据 | 附件上传、下载、审核 |
+| All Properties | 现场切原站列表并翻页，手填 12 条。Available 剩 3 套，再选 Olivia 只余 Maple Grove | 缺图片、价格区间、分页和详情跳转 |
+| Add Property | 从总览进入八字段表单 | 缺分步录入和图片管理 |
+| Property Listings | Sale 命中 L-2040 | 缺上下架状态流转 |
+| Buildings | Ethan Wilson 命中 Parkview Heights | 只录两栋，缺工单联查 |
+| Units | Vacant 命中 6C | 缺统一房源数据源 |
+| Vacant Units | Studio 命中 7B，损失 $375 | 6C 租金和面积需要重复录入 |
+| Occupied Units | Pending 命中 8A | 缺与收款数据同步 |
+| Property Types | 搜索 retail 命中 83% 的卡片 | 缺分类启停 |
+| Amenities | 16 个卡片，检索 EV Charging 显示 17 | 缺与房源绑定 |
+
+租赁日历补测。周视图首周为 9 月 27 日到 10 月 3 日，下一周含 Isabella，列表模式恢复十月四个有事件的日期。未核对完整 14 条付款。
+
+### 逐页实搭第三轮 · 首页补测与销售
+
+首页手工选中原图改为面积图，增加房产类型条形图、收租环形图、绩效表和动态。搜索 Central 后只剩 Central Plaza，同时选择 Payments 只显示收租动态。六个快捷入口逐个进入对应表单。快捷区第二排顺序跟随页面顺序，无法单独排序。缺并排图表、入住率环图、维修趋势与完整月份数据。房产总览的 Available 条件在列表与卡片往返后仍命中三套。
+
+| 页面 | 预览验证 | 差距 |
+| --- | --- | --- |
+| Sales Listings | Offer Received 剩 S-1047 | 无买方详情关联 |
+| Buyers | Conventional 剩 Jennifer Collins | 缺预算区间组件 |
+| Offers | Negotiating 剩 O-3021 | 未实现还价、接受与拒绝 |
+| Deals | 用阶段菜单把 Willow Creek 从已签移至谈判，2/1 变 3/0，切到交割再返回仍保留，移回恢复 2/1 | 当前浏览器未完成指针拖动验证，仅录两个阶段 |
+| Commissions | Approved 剩 D-491，金额 $9,360 | 缺佣金计算与支付联动 |
+| Closing | At risk 剩 D-492，进度 55% | 缺任务检查单及逾期计算 |
+
+快捷页 Schedule Viewing、New Request、Record Payment 只验证了首页跳转与表单打开。所有统计均为手工快照，未接生产数据。

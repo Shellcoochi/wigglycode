@@ -5,7 +5,7 @@
 
 import { useState } from 'react';
 import { validateApplication, type Application } from '../../../src/application';
-import { displays, workspaces, readDisplay, readMetrics, type Display } from '../../../src/displayData';
+import { icons, displays, workspaces, readDisplay, readMetrics, type Display } from '../../../src/displayData';
 import type { DesignerNode } from '../../../src/pageModel';
 import { MetricTiles } from '../DisplayData';
 import { Dialog } from './controls';
@@ -21,6 +21,7 @@ export function PageContents({ app, save, close }: { app: Application; save: (ne
 	const [entries] = useState(() => draft.site!.pages.flatMap(page => panels(page.components).map(node => ({ page, node }))));
 	const [query, search] = useState('');
 	const [, refresh] = useState(0);
+	const quick = draft.site!.pages.filter(page => page.meta.menuSlot === 'quick' && !page.meta.hideNavigation);
 	const matches = entries.filter(({ page }) => [page.meta.menuGroup, page.meta.name].join(' ').toLowerCase().includes(query.trim().toLowerCase()));
 	return <Dialog title="逐页编辑" close={close} confirm="应用全部修改" onConfirm={() => {
 		for (const { page, node } of entries) {
@@ -58,6 +59,24 @@ export function PageContents({ app, save, close }: { app: Application; save: (ne
 			try { readMetrics(metrics); readDisplay(kind, text); } catch (error) { issue = error.message; }
 			return <section className="contents-row" key={page.meta.id + '/' + node.id}>
 				<strong>{page.meta.menuGroup} / {name} · {displays[kind]}</strong>
+				{draft.site!.header?.sidebar && quick.length > 0 && <>
+					<label className="row"><input type="checkbox" aria-label={'快捷区 · ' + name} checked={props.shortcuts === true} onChange={event => change('shortcuts', event.target.checked)} />显示全站快捷新增区</label>
+					{props.shortcuts && quick.map(({ meta }) => <div key={meta.id} className="shortcut-settings">
+						<strong>{meta.name}</strong>
+						<select aria-label={'快捷图标 · ' + meta.name} value={meta.menuIcon ?? ''} onChange={event => {
+							meta.menuIcon = event.target.value || undefined;
+							refresh(version => version + 1);
+						}}>
+							<option value="">默认</option>{Object.entries(icons).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+						</select>
+						<input placeholder="全站快捷入口说明" aria-label={'快捷说明 · ' + meta.name} value={meta.quickNote ?? ''} onChange={event => {
+							meta.quickNote = event.target.value;
+							refresh(version => version + 1);
+						}} />
+					</div>)}
+				</>}
+				{(kind === 'cards' || kind === 'records') && <label className="row"><input type="checkbox" aria-label={'视图切换 · ' + name} checked={props.switchView === true}
+					onChange={event => change('switchView', event.target.checked)} />允许卡片和列表切换</label>}
 				<label>说明<input aria-label={'说明 · ' + name} value={String(props.description ?? '')} onChange={event => change('description', event.target.value)} /></label>
 				<label>指标快照 · 名称、数值、说明（可选），用制表符分隔<textarea aria-label={'指标 · ' + name} rows={3} value={metrics} onChange={event => change('metrics', event.target.value)} /></label>
 				{!issue && metrics && <MetricTiles text={metrics} />}

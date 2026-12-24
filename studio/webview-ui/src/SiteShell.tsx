@@ -76,6 +76,11 @@ export function SiteShell({ site, active, navigate, controls, children, identity
 	}
 	const slot = (key: Meta['menuSlot']) => pages.filter(meta => meta.menuSlot === key);
 	const glyph = (icon: string) => <span className="page-glyph"><i data-glyph={icon} /></span>;
+	const quickPages = slot('quick');
+	const shortcuts = quickPages.length > 0 && <div className="sheet-shortcuts">{quickPages.map(meta =>
+		<button key={meta.id} type="button" disabled={designing} onClick={() => nav(meta)}>
+			{glyph(meta.menuIcon || 'plus')}<span>{meta.menuLabel || meta.name}<small>{meta.quickNote}</small></span>
+		</button>)}</div>;
 	function tool(label: string, icon: string, action?: () => void) {
 		return <button aria-label={label} title={label} onClick={action ?? (() => open(popup === label ? '' : label))}>{glyph(icon)}</button>;
 	}
@@ -118,7 +123,7 @@ export function SiteShell({ site, active, navigate, controls, children, identity
 					onChange={event => { search(event.target.value); open('search'); }} onKeyDown={event => {
 						if (event.key === 'Enter' && matches.length) { nav(matches[0]); }
 					}} />
-				{slot('quick').length > 0 && <button className="shell-quick" onClick={() => open(popup === 'quick' ? '' : 'quick')}>＋ <span>{quick}</span></button>}
+				{quickPages.length > 0 && <button className="shell-quick" onClick={() => open(popup === 'quick' ? '' : 'quick')}>＋ <span>{quick}</span></button>}
 				{tool('Language', 'globe')}
 				{tool('Theme', 'moon', () => theme(!dark))}
 				{tool('Fullscreen', 'maximize', () => {
@@ -135,7 +140,7 @@ export function SiteShell({ site, active, navigate, controls, children, identity
 					<span>{name}<small>{header.userRole}</small></span>
 				</button>
 				{popup && <div className="shell-pop" data-panel={popup}>
-					{popup === 'quick' && slot('quick').map(button)}
+					{popup === 'quick' && quickPages.map(button)}
 					{popup === 'search' && (matches.length ? matches.map(button) : <small>No matches</small>)}
 					{popup === 'Language' && (Object.keys(words) as (keyof typeof words)[]).map(key => <button key={key} aria-pressed={key === locale}
 						onClick={() => { language(key); open(''); }}>{key}</button>)}
@@ -156,7 +161,7 @@ export function SiteShell({ site, active, navigate, controls, children, identity
 					</>}
 				</div>}
 			</div>
-			<WorkspaceData value={session}>{!screen && children}</WorkspaceData>
+			<WorkspaceData value={{ ...session, shortcuts }}>{!screen && children}</WorkspaceData>
 		</div>
 		{screen && <div className="shell-screen"><h2>{screen}</h2><p>{name} · Local preview</p>
 			<button onClick={() => { lock(''); open(''); if (screen === signOut) { nav(site.pages[0].meta); } }}>

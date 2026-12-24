@@ -3,11 +3,11 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { createContext, useContext, useState, type ReactNode } from 'react';
+import { createContext, useContext, useRef, useState, type ReactNode } from 'react';
 import { downloadCsv } from './download';
 
 type Sheet = { header: string[]; rows: string[][] };
-type Session = { navigate: (id: string) => void; changes: Record<string, string[][]>; write: (id: string, rows: string[][]) => void };
+type Session = { shortcuts?: ReactNode; navigate: (id: string) => void; changes: Record<string, string[][]>; write: (id: string, rows: string[][]) => void };
 const SessionContext = createContext<Session | null>(null);
 
 /** Local display data belongs to a single preview, independent of authenticated business records. */
@@ -21,12 +21,19 @@ export function WorkspaceData({ value, children }: { value: Session; children: R
 	return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
 }
 
+/** Reuse the shell's visible quick entries without persisting a second set of route IDs. */
+export function ShortcutPanel() {
+	return useContext(SessionContext)?.shortcuts;
+}
+
 /** A clipboard dataset is edited in memory. External sends and account changes never run in this view. */
-export function DataWorkspace({ hideAdd, facets, addLabel, sheet, kind, caption, source, target }: {
-	hideAdd?: boolean; facets?: string; addLabel?: string; sheet: Sheet; kind: string; caption: string; source: string; target: string;
+export function DataWorkspace({ switchView, hideAdd, facets, addLabel, sheet, kind, caption, source, target }: {
+	switchView?: boolean; hideAdd?: boolean; facets?: string; addLabel?: string; sheet: Sheet; kind: string; caption: string; source: string; target: string;
 }) {
 	const context = useContext(SessionContext);
 	const [local, setLocal] = useState(sheet.rows);
+	const dragging = useRef<number | undefined>(undefined);
+	const [grid, showGrid] = useState(kind === 'cards');
 	const [filter, search] = useState('');
 	const [filters, setFilters] = useState<Record<number, string>>({});
 	const [selected, select] = useState<number>();
@@ -35,6 +42,11 @@ export function DataWorkspace({ hideAdd, facets, addLabel, sheet, kind, caption,
 	const [month, changeMonth] = useState(() => kind === 'calendar' && sheet.rows.length ? new Date(sheet.rows[0][0] + 'T12:00:00') : new Date());
 	const { header } = sheet;
 	const rows = context && Object.hasOwn(context.changes, source) ? context.changes[source] : local;
+	// Retain lanes when the last card moves away, including after navigating back.
+	const stages = kind === 'pipeline' ? [...new Set([...sheet.rows, ...rows].map(row => row[0]))] : [];
+	function moveCard(index: number, stage: string) {
+		write(rows.map((row, i) => i === index ? [stage, ...row.slice(1)] : row));
+	}
 	const [sort, order] = useState({ column: -1, direction: 1 });
 	const [thread, selectThread] = useState(0);
 	const write = (next: string[][]) => context ? context.write(source, next) : setLocal(next);
@@ -80,7 +92,11 @@ export function DataWorkspace({ hideAdd, facets, addLabel, sheet, kind, caption,
 					<option value="">All · {label}</option>
 					{[...new Set(rows.map(row => row[i]))].filter(Boolean).map(value => <option key={value}>{value}</option>)}
 				</select>)}
-				{kind === 'records' && <button type="button" className="sheet-export" onClick={() => downloadCsv(caption, [header, ...visible.map(item => item.row)])}>Export</button>}
+				{switchView && (kind === 'cards' || kind === 'records') && <>
+					<button type="button" aria-pressed={grid} onClick={() => showGrid(true)}>Grid view</button>
+					<button type="button" aria-pressed={!grid} onClick={() => showGrid(false)}>List view</button>
+				</>}
+				{(kind === 'records' || kind === 'cards') && <button type="button" className="sheet-export" onClick={() => downloadCsv(caption, [header, ...visible.map(item => item.row)])}>Export</button>}
 				{!hideAdd && <button type="button" onClick={() => edit(rows.length)}>＋ {addLabel || 'Add'}</button>}
 			</>}
 		</div>
@@ -115,10 +131,31 @@ export function DataWorkspace({ hideAdd, facets, addLabel, sheet, kind, caption,
 							{events.map(({ row, index }) => <button key={index} onClick={() => edit(index)}>{row.slice(1).join(' · ')}</button>)}</div>;
 					})}
 				</div>
-			</> : kind === 'pipeline' ? <div className="sheet-cards">
-				{[...new Set(rows.map(row => row[0]))].map(stage => <div key={stage}><strong>{stage}</strong>
-					{visible.filter(item => item.row[0] === stage).map(({ row, index }) => <button key={index} onClick={() => edit(index)}>{row.slice(1).join(' · ')}</button>)}</div>)}
-			</div> : kind === 'cards' ? <div className="sheet-cards">{visible.map(({ row, index }) =>
+			</> : kind === 'pipeline' ? <div className="sheet-pipeline">
+				{stages.map(stage => {
+					const cards = visible.filter(item => item.row[0] === stage);
+					return <section key={stage} onDragOver={event => {
+						if (dragging.current !== undefined) { event.preventDefault(); }
+					}} onDrop={event => {
+						if (dragging.current === undefined) { return; }
+						event.preventDefault();
+						moveCard(dragging.current, stage);
+						dragging.current = undefined;
+					}}>
+						<strong>{stage} · {cards.length}</strong>
+						{cards.map(({ row, index }) => <article key={index} draggable onDragStart={event => {
+							dragging.current = index;
+							event.dataTransfer.effectAllowed = 'move';
+						}} onDragEnd={() => { dragging.current = undefined; }}>
+							<button type="button" onClick={() => edit(index)}>{row[1]}</button>
+							{row.slice(2).map((value, i) => <span key={i}>{value}</span>)}
+							<select aria-label={header[0] + ' · ' + row[1]} value={stage} onChange={event => moveCard(index, event.target.value)}>
+								{stages.map(item => <option key={item}>{item}</option>)}
+							</select>
+						</article>)}
+					</section>;
+				})}
+			</div> : grid ? <div className="sheet-cards">{visible.map(({ row, index }) =>
 				<div key={index}><strong>{row[0]}</strong>{row.slice(1).map((value, i) => <p key={i}>{header[i + 1]} · {value}</p>)}
 					<button onClick={() => edit(index)}>Edit</button></div>)}</div> :
 			<div className="display-scroll"><table><thead><tr>{header.map((label, i) => <th key={i}><button type="button" onClick={() => order({ column: i, direction: sort.column === i ? -sort.direction : 1 })}>

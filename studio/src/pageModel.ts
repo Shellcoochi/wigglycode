@@ -147,6 +147,7 @@ export const pageSchema = z.object({
 		path: routePath.optional(), hideNavigation: z.boolean().optional(),
 		header: z.enum(['hidden', 'shared']).optional(),
 		menuIcon: z.string().refine(name => Object.hasOwn(icons, name)).optional(), menuGroup: z.string().optional(), menuLabel: z.string().optional(),
+		quickNote: z.string().optional(),
 		menuSlot: z.enum(['main', 'quick', 'account', 'inbox', 'alerts', 'appearance']).optional(),
 		font: z.string().regex(/^[A-Za-z0-9+/]+={0,2}$/).optional(),
 		description: z.string().optional(), createdAt: z.string().optional(), updatedAt: z.string().optional()

@@ -271,3 +271,25 @@ test('逐页编辑跨分组保留草稿、校验指标、同步录入页并整�
 	await click('撤销');
 	assert.equal(paired(), '姓名\t房间');
 });
+
+test('看板移动最后一张卡片后可移回空列，退出预览恢复设计数据', async t => {
+	const { workspace } = await import('./workspaceFixture.mjs');
+	const { emptyApp } = await import('../out/application.js');
+	const { window, click, edit, find, canvas, choose } = await workspace(t, emptyApp());
+	await click('添加页面');
+	await click('成组建页');
+	await edit(find('[aria-label="粘贴页面清单"]'), '跟进\t销售\t看板\t阶段，客户\n归档\t销售\t列表\t客户，时间');
+	await click('创建 2 页');
+	await window.simulate(() => find('[aria-label="逐页编辑"]').click());
+	await edit(find('[aria-label="表格 · 跟进"]'), '阶段\t客户\n沟通\t甲\n成交\t乙');
+	await window.simulate(() => find('dialog button[type=submit]').click());
+	await click('预览');
+	const stage = () => canvas().querySelector('[aria-label="阶段 · 乙"]');
+	await choose(stage(), '沟通');
+	assert.match(canvas().body.textContent, /成交 · 0/);
+	await choose(stage(), '成交');
+	assert.match(canvas().body.textContent, /成交 · 1/);
+	await choose(stage(), '沟通');
+	await click('退出预览');
+	assert.equal(stage().value, '成交');
+});
