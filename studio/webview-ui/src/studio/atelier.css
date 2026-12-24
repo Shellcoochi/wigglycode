@@ -108,11 +108,11 @@ html.studio-theme .studio.workbench nav.activity-rail [data-slot=button] { displ
 .resource-list button span:not(.material-icon) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .resource-list button small { margin-left: auto; }
 .resource-list button[aria-current] { background: var(--tint); color: var(--link); }
-.studio .page-sidebar, .studio .page-workspace { position: relative; }
+.studio .panel-group, .studio .page-workspace { position: relative; }
 .studio .canvas-tools { min-height: 40px; padding-block: 3px; }
 .studio .site-inspector .inspector-heading { line-height: 39px; padding-inline: 14px; }
 .studio .site-inspector section { gap: 10px; padding: 12px 14px; }
-.studio .page-sidebar > [role=tablist] { margin: 0; height: 40px; padding: 0 6px; border-bottom: 1px solid var(--line); border-radius: 0; background: var(--background); }
+.studio .panel-group > [role=tablist] { margin: 0; height: 40px; padding: 0 6px; border-bottom: 1px solid var(--line); border-radius: 0; background: var(--background); }
 .studio .page-rail { padding-inline: 8px; }
 .studio .page-rail .page-links button { min-height: 28px; height: 28px; padding: 4px 8px; border-radius: 5px; }
 .studio .page-links .page-caption { font-size: 12px; }
@@ -158,7 +158,7 @@ html.studio-theme .studio.workbench footer.status { background: var(--surface); 
 }
 
 /* Keep the tool header aligned with the canvas and inspector, regardless of panel widths. */
-.studio .page-sidebar [role=tab][data-state=active] {
+.studio .panel-group > [role=tablist] [role=tab][data-state=active] {
 	border-radius: 0;
 	box-shadow: inset 0 -2px var(--link);
 	color: var(--link);
@@ -258,7 +258,7 @@ html.studio-theme .studio.dialog-host [data-slot=dialog-overlay] { background: #
 }
 .studio .editor-row > button[aria-pressed=true] { background: var(--tint); color: var(--link); }
 .editor-row kbd { font: inherit; font-size: 10px; border: 1px solid var(--line); border-radius: 3px; padding: 0 4px; }
-.studio .page-sidebar[hidden] { display: none; }
+.studio .panel-group[hidden] { display: none; }
 
 /* The breadcrumb scrolls independently so zoom remains reachable on deep selections. */
 .canvas-status { display: flex; align-items: center; border-top: 1px solid var(--line); }
@@ -296,7 +296,7 @@ html.studio-theme .studio.dialog-host [data-slot=dialog-overlay] { background: #
 .layer-entry [data-page-node][aria-pressed=true] span:last-child { white-space: normal; overflow-wrap: anywhere; text-align: left; }
 
 /* Keep the selection and breakpoint in view while a single property group scrolls. */
-.studio .page-inspector:has(.site-inspector) { display: flex; flex-direction: column; overflow: hidden; }
+.studio .inspector-body:has(.site-inspector) { display: flex; flex-direction: column; overflow: hidden; }
 .studio .page-inspector[hidden] { display: none; }
 .studio .site-inspector { display: flex; flex-direction: column; min-height: 0; flex: 1; gap: 0; }
 .site-inspector > [role=tabpanel] { min-height: 0; overflow: auto; }
@@ -329,8 +329,8 @@ html.studio-theme .studio.dialog-host [data-slot=dialog-overlay] { background: #
 		grid-template-columns: var(--dock-left,0px) minmax(0,1fr) var(--dock-right,0px);
 		grid-template-rows: minmax(0,1fr);
 	}
-	.page-workspace:has(> .page-sidebar[data-dock=left]:not([hidden])) { --dock-left: var(--rail); }
-	.page-workspace:has(> .page-sidebar[data-dock=right]:not([hidden])) { --dock-right: var(--rail); }
+	.page-workspace:has(> .panel-group[data-dock=left]:not([hidden])) { --dock-left: var(--rail); }
+	.page-workspace:has(> .panel-group[data-dock=right]:not([hidden])) { --dock-right: var(--rail); }
 	.page-workspace:has(> .page-inspector[data-dock=left]:not([hidden])) { --dock-left: var(--props); }
 	.page-workspace:has(> .page-inspector[data-dock=right]:not([hidden])) { --dock-right: var(--props); }
 	.page-workspace[data-expanded=false] > .canvas-area { grid-column: 2; grid-row: 1; }
@@ -345,7 +345,7 @@ html.studio-theme .studio.dialog-host [data-slot=dialog-overlay] { background: #
 		z-index: 8; background: var(--background); border: 1px solid var(--line); border-radius: 6px;
 		box-shadow: 0 10px 30px #0004;
 	}
-	.studio .page-workspace > .page-sidebar[data-dock=float] { --float-width: var(--rail); }
+	.studio .page-workspace > .panel-group:not(.page-inspector)[data-dock=float] { --float-width: var(--rail); }
 	.studio .page-workspace > [data-dock=float]:is(:hover,:focus-within) { z-index: 9; }
 }
 @media (max-width: 760px) { .dock-bar { display: none; } }
@@ -406,5 +406,30 @@ html.studio-theme .studio.dialog-host [data-slot=dialog-overlay] { background: #
 /* List, filter and form editors scroll in the inspector itself. Keep both tool rows reachable. */
 @media (min-width: 761px) {
 	.page-inspector > .dock-bar { position: sticky; top: 0; z-index: 3; }
-	.page-inspector > .binding-tabs { top: 27px; }
+
 }
+
+/* Groups occupy slots in one grid. Stacked groups share a track without duplicating the canvas. */
+.studio .material-icon.workspace-presets { mask-image: url("lucide-static/icons/panels-top-left.svg"); }
+.studio .material-icon.grip { mask-image: url("lucide-static/icons/grip-horizontal.svg"); }
+.studio .panel-group { overflow: hidden; min-height: 0; }
+.studio .panel-group > [role=tablist] { flex: none; min-width: 0; justify-content: flex-start; overflow-x: auto; scrollbar-width: thin; }
+.panel-group [data-pane] { user-select: none; touch-action: none; }
+.studio .panel-group > [role=tablist] [role=tab] { flex: 1 0 auto; cursor: grab; }
+.studio .panel-group > [role=tablist]:has(:nth-child(4)) .material-icon { display: none; }
+.studio .panel-group > [role=tabpanel][data-state=inactive] { display: none; }
+.studio .panel-group .inspector-body, .panel-group .dock-log-pane { min-height: 0; min-width: 0; overflow: auto; }
+.studio .panel-group .inspector-body:has(.site-inspector) { overflow: hidden; }
+.single-panel-handle { position: absolute; top: 0; right: 104px; height: 26px; cursor: grab; display: grid; place-items: center; color: var(--quiet); z-index: 4; }
+.drop-region { pointer-events: none; position: absolute; z-index: 20; border: 1px solid var(--link); background: color-mix(in srgb, var(--link) 23%, transparent); display: grid; place-items: center; color: var(--foreground); font-weight: 600; }
+.studio .editor-row > [data-slot=button] { align-self: center; margin-left: 4px; }
+.preset-list { display: grid; gap: 2px; }
+.preset-list > div { display: flex; align-items: center; padding: 5px 0; border-bottom: 1px solid var(--line); }
+.preset-list strong { flex: 1; overflow-wrap: anywhere; }
+@media (min-width: 761px) {
+	.panel-group:is([data-dock=left],[data-dock=right]) { top: var(--group-offset,0); height: var(--group-size,100%); border-bottom: 1px solid var(--line); }
+	.studio.workbench .page-workspace:has(> [data-dock=bottom]:not([hidden]))[data-expanded=false] { grid-template-rows: minmax(0, 1fr) min(38%, 320px); }
+	.page-workspace > .panel-group[data-dock=bottom] { grid-column: 1 / -1; grid-row: 2; width: var(--group-size,100%); left: var(--group-offset,0); border-top: 1px solid var(--line); }
+}
+/* Keep the full hit target inside the group's clipped scrolling boundary. */
+.panel-group > .divider-bottom { top: 0; }

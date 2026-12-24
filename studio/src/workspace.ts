@@ -21,11 +21,13 @@ export class Workspace {
 	private readonly past: Project[] = [];
 	private readonly future: Project[] = [];
 	private readonly draftFile: string;
+	/** Opaque workspace identity shared by draft and local editor preferences. */
+	readonly storageKey: string;
 	version = 1;
 
 	constructor(readonly root: string, public project: Project, userData: string) {
-		const key = createHash('sha256').update(JSON.stringify([root, project.projectId])).digest('hex');
-		this.draftFile = join(userData, 'draft-' + key + '.json');
+		this.storageKey = createHash('sha256').update(JSON.stringify([root, project.projectId])).digest('hex');
+		this.draftFile = join(userData, 'draft-' + this.storageKey + '.json');
 	}
 
 	readDraft(): Draft | undefined {

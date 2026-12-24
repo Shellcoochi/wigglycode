@@ -17,10 +17,12 @@ import { changeLayout, deviceAt, type Device } from '../../../src/pageLayout';
 import { blankSitePage, cardPage, collectionBlock, portalTemplate } from '../../../src/site';
 import { contentStudio, dataHub, expenseApproval, salesBoard, storefront, venueBooking } from '../../../src/starters';
 import { host } from './host';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '../components/ui/tabs';
+import { TabsContent } from '../components/ui/tabs';
 import { SelectSetter } from '../components/web-designer/setter/select-setter';
 import { GuideEditor, type Guide } from './Rulers';
-import { Divider, DockBar, type DockPosition } from './Dock';
+import { DockLog } from './Dock';
+import { PanelGroups } from './PanelGroups';
+import { groupFor, reveal, standard, type CanvasLayout, type Pane } from './workbenchLayout';
 import { pageUsage } from './pageUsage';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
@@ -33,12 +35,12 @@ import { FormBuilder } from './FormBuilder';
 import { ModelDialog } from './Model';
 import { SiteInspector } from './SiteInspector';
 import { CardFields, initialCards } from './DataCards';
-import { lockOwners, type LayerLocks } from './layerLocks';
+import { lockOwners } from './layerLocks';
 import { Alignment } from './Alignment';
 import { PageLayers } from './PageLayers';
 import { PagePalette, pageEditing, type PageEditing } from './PagePalette';
 import { PageDrag } from './pageMove';
-import { ActionButton, Dialog, Icon, StudioMark, type Editor } from './controls';
+import { ActionButton, Dialog, Icon, StudioMark, type Status, type Editor } from './controls';
 import './workspace.css';
 
 export interface Layouts { version: number; forms?: Forms; error?: string }
@@ -95,25 +97,8 @@ function NewPage({ close, add, app, start, batch }: {
 	</Dialog>;
 }
 
-/** Session-only editor preferences survive switching modules without entering the design history. */
-export interface CanvasLayout {
-	tool?: string;
-	/** Undefined fits the viewport to the available space. A fixed ratio can exceed 1. */
-	zoom?: number;
-	collapsed?: boolean;
-	inspectorHidden?: boolean;
-	focused?: boolean;
-	locks?: LayerLocks;
-	rulers?: boolean;
-	guides?: Record<string, Guide[]>;
-	railDock?: DockPosition;
-	propsDock?: DockPosition;
-	rail?: number;
-	propsWidth?: number;
-	viewports: Record<string, number>;
-}
-
 interface Props extends Editor {
+	history: Status[];
 	layout: CanvasLayout;
 	setLayout: (layout: CanvasLayout) => void;
 	openModel: (id: string) => void;
@@ -167,11 +152,18 @@ function SelectionPath({ editing }: { editing: PageEditing }) {
 }
 
 /** Page selection and viewport size are editor state. Neither is written to the published site. */
-export function PageWorkspace({ layout, setLayout, app, update, openModel, send, scopeRef, base, layouts, template, showTemplate, route, navigate, preview, emptyPreview, exitPreview, shortcut }: Props) {
-	const { rail, propsWidth, viewports, tool = 'pages', zoom, focused = false } = layout;
+export function PageWorkspace({ layout, setLayout, history, app, update, openModel, send, scopeRef, base, layouts, template, showTemplate, route, navigate, preview, emptyPreview, exitPreview, shortcut }: Props) {
+	const { rail, propsWidth, viewports, groups = standard, zoom, focused = false } = layout;
 	// Focus masks panel visibility. Restoring the workspace must respect individually closed panels.
-	const collapsed = focused || !!layout.collapsed;
-	const inspectorHidden = focused || !!layout.inspectorHidden;
+	const pages = groupFor(groups, 'pages')!;
+	const properties = groupFor(groups, 'inspector')!;
+	const tool = pages.active;
+	const collapsed = focused || !!pages.hidden;
+	const inspectorHidden = focused || !!properties.hidden;
+	function toggle(key: Pane) {
+		const target = groupFor(groups, key)!;
+		setLayout({ ...layout, groups: groups.map(item => item === target ? { ...item, hidden: !item.hidden } : item) });
+	}
 	const [selection, setSelection] = useState<Bookmark['selection']>();
 	const [occurrence, setOccurrence] = useState<CardOccurrence>();
 	const bookmarks = useRef(new WeakMap<Application, Bookmark>());
@@ -270,7 +262,7 @@ export function PageWorkspace({ layout, setLayout, app, update, openModel, send,
 	}, [selected, mode, selection?.column]);
 	const editing = documentPage && !preview && !template ? pageEditing({ app, update }, documentPage, selected, pick, locate, table) : undefined;
 	function openPalette() {
-		setLayout({ ...layout, tool: 'components', focused: false, collapsed: false });
+		setLayout(reveal(layout, 'components'));
 		requestAnimationFrame(() => search.current?.select());
 	}
 	/** Navigate and restore selection as a single interaction, even when the source lives on another page. */
@@ -402,35 +394,10 @@ export function PageWorkspace({ layout, setLayout, app, update, openModel, send,
 		else { show(type); }
 	}
 	const hidden = expanded || collapsed;
-	const { railDock = 'left', propsDock = 'right' } = layout;
-	// The two edge slots are exclusive. Dropping on the other panel exchanges sides.
-	function dock(panel: 'railDock' | 'propsDock', position: DockPosition) {
-		const other = panel === 'railDock' ? 'propsDock' : 'railDock';
-		const occupied = panel === 'railDock' ? propsDock : railDock;
-		const next = { ...layout, [panel]: position };
-		if (position === occupied) { next[other] = position === 'left' ? 'right' : 'left'; }
-		setLayout(next);
-	}
-	function placement(position: DockPosition) {
-		return typeof position === 'string' ? { 'data-dock': position } : {
-			'data-dock': 'float', style: { '--dock-x': position.x + 'px', '--dock-y': position.y + 'px' } as React.CSSProperties
-		};
-	}
 	return <div className="page-workspace" data-expanded={expanded} data-collapsed={hidden} data-inspector-hidden={inspectorHidden}
 		style={{ '--rail': rail && 'min(' + rail + 'px, 32vw)', '--props': propsWidth && 'min(' + propsWidth + 'px, 38vw)' } as React.CSSProperties}>
-		{!expanded && current && <Tabs hidden={collapsed} {...placement(railDock)} className="page-sidebar" value={editing ? tool : 'pages'} onValueChange={tool => setLayout({ ...layout, tool })}>
-			<DockBar title="资源栏" position={railDock} place={position => dock('railDock', position)} />
-			<Divider name="调整资源栏宽度" side={railDock === 'right' ? 'right' : 'left'} reset={() => setLayout({ ...layout, rail: undefined })} change={delta => {
-				const width = pageList.current!.closest<HTMLElement>('.page-sidebar')!.offsetWidth;
-				setLayout({ ...layout, rail: Math.max(184, Math.min(window.innerWidth * .32, width + delta)) });
-			}} />
-			{/* Keep inactive tools mounted so switching preserves search and expanded layers. */}
-			{editing && <TabsList aria-label="设计工具">
-				<TabsTrigger value="pages"><Icon name="browser" />页面</TabsTrigger>
-				<TabsTrigger value="layers"><Icon name="layers" />图层</TabsTrigger>
-				<TabsTrigger value="components"><Icon name="package" />组件</TabsTrigger>
-			</TabsList>}
-			<TabsContent forceMount value="pages" className="page-rail">
+		{!expanded && current && <PanelGroups layout={layout} change={setLayout} content={{
+			pages: <TabsContent key="pages" forceMount value="pages" className="page-rail">
 				<div className="row rail-heading">
 					{items.length > 1 ? <SelectSetter label="筛选页面类型" value={category} options={categories} onChange={setCategory} />
 						: <h2 className="grow">全部页面</h2>}
@@ -483,24 +450,43 @@ export function PageWorkspace({ layout, setLayout, app, update, openModel, send,
 					<ActionButton icon="table" variant="ghost" onClick={() => show('business')}>绑定业务表</ActionButton>
 					{app.tables.length > 0 && <ActionButton icon="layout" variant="ghost" onClick={() => show('businessLayout')}>业务页布局</ActionButton>}
 				</div>}
-			</TabsContent>
-			{editing && <>
-				<TabsContent forceMount value="layers" className="page-rail">
-					<PageLayers locked={locked} toggleLock={toggleLock} additional={additional} drag={drag} key={current.id} page={editing.page} selected={selected} pick={pick} move={moveNode} />
-				</TabsContent>
-				<TabsContent forceMount value="components" className="component-rail">
-					<PagePalette key={current.id} editing={editing} drag={drag} search={search} />
-				</TabsContent>
-			</>}
 			<div className="rail-bottom">
 				{host.desktop && <ActionButton variant="ghost" icon="home" onClick={() => send('showHome')}>应用与模板</ActionButton>}
 				<ActionButton variant="ghost" icon="folder-opened" onClick={() => send('importDesign')}>导入设计</ActionButton>
 			</div>
-		</Tabs>}
+			</TabsContent>,
+			layers: editing && <TabsContent key="layers" forceMount value="layers" className="page-rail">
+					<PageLayers locked={locked} toggleLock={toggleLock} additional={additional} drag={drag} key={current.id} page={editing.page} selected={selected} pick={pick} move={moveNode} />
+				</TabsContent>,
+			components: editing && <TabsContent key="components" forceMount value="components" className="component-rail">
+					<PagePalette key={current.id} editing={editing} drag={drag} search={search} />
+				</TabsContent>,
+			inspector: <TabsContent key="inspector" forceMount value="inspector" className="inspector-body" ref={inspector}>
+			{table && <div className="binding-tabs">
+				<div className="choice-list" role="group" aria-label="编辑内容">
+					<Button variant="tool" size="tool" type="button" aria-pressed={!mode} onClick={() => setMode()}>设计</Button>
+					<Button variant="tool" size="tool" type="button" aria-pressed={mode === 'columns'} onClick={() => setMode('columns')}>列表</Button>
+					<Button variant="tool" size="tool" type="button" aria-pressed={mode === 'filters'} onClick={() => setMode('filters')}>筛选</Button>
+					<Button variant="tool" size="tool" type="button" aria-pressed={mode === 'fields'} title="新增与编辑表单" onClick={() => setMode('fields')}>表单</Button>
+				</div>
+			</div>}
+			{table && mode ? <Pages key={table.id} app={app} update={update} send={send} table={table} mode={mode}
+				editFields={() => show('fields')} /> : editing && lock ? <section className="locked-inspector">
+				<Icon name="layer-locked" /><h3>{findNode(lock, editing.page.components)!.title} · 已锁定</h3>
+				<small>此图层及其子层已锁定。锁定状态保存在本机。</small>
+				<ActionButton icon="layer-unlocked" onClick={() => toggleLock(lock)}>解除锁定</ActionButton>
+				<ActionButton icon="close" variant="ghost" onClick={() => pick()}>取消选择</ActionButton>
+			</section> : editing && multiple ? <Alignment key={JSON.stringify([selected, additional])} editing={editing} ids={additional} device={device} active={active} />
+				: editing && <SiteInspector device={device} key={current.id}
+				editing={editing} active={active} openPalette={openPalette} column={selected ? selection?.column : undefined} setMode={setMode} />}
+			</TabsContent>,
+			issues: <TabsContent key="issues" forceMount value="issues" className="dock-log-pane"><DockLog panel="issues" history={history} /></TabsContent>,
+			output: <TabsContent key="output" forceMount value="output" className="dock-log-pane"><DockLog panel="output" history={history} /></TabsContent>
+		}} />}
 		{current ? <div className="canvas-area">
 			<div className="canvas-tools">
 				<div className="row">
-					{!expanded && !focused && <ActionButton icon="layout-sidebar-left" title={collapsed ? '展开页面栏' : '收起页面栏'} variant="ghost" onClick={() => setLayout({ ...layout, collapsed: !collapsed })} />}
+					{!expanded && !focused && <ActionButton icon="layout-sidebar-left" title={collapsed ? '展开页面栏' : '收起页面栏'} variant="ghost" onClick={() => toggle('pages')} />}
 					<strong>{template ? template.name + ' · 模板预览' : viewing?.title ?? '无可访问页面'}</strong>
 				</div>
 				<div className="viewport-controls">
@@ -530,7 +516,7 @@ export function PageWorkspace({ layout, setLayout, app, update, openModel, send,
 					<small>{emptyPreview ? '临时数据' : '示例无归属'}{role && !viewer && role.id !== app.access.publicRoleId && ' · 未分配组织'}</small>
 				</div> : <small>{preview ? emptyPreview ? '交互预览 · 临时数据' : '交互预览 · 示例数据' : hand ? '拖动画布 · Esc 退出' : editing?.card ? '编辑全部卡片' : '双击改字 · 拖动排版'}</small>}
 				{!expanded && !focused && <ActionButton icon="layout-sidebar-right" variant="ghost" title={inspectorHidden ? '展开属性栏' : '收起属性栏'}
-					onClick={() => setLayout({ ...layout, inspectorHidden: !inspectorHidden })} />}
+					onClick={() => toggle('inspector')} />}
 			</div>
 			<div className="canvas-plane"><div className="canvas-stage" data-device={device}>
 				<div className="artboard" style={{ width: expanded || !zoom ? viewport : viewport * zoom, maxWidth: zoom && !expanded ? 'none' : '100%' }}>
@@ -604,28 +590,6 @@ export function PageWorkspace({ layout, setLayout, app, update, openModel, send,
 					<Button variant="tool" size="tool" type="button" onClick={() => openTemplate(storefront())}><Icon name="package" /><h2>购物商城</h2><small>商品、购物车与会员订单</small></Button>
 				</div>
 			</details>
-		</div>}
-		{!expanded && current && <div className="page-inspector" {...placement(propsDock)} hidden={inspectorHidden} ref={inspector} key={current.id}>
-			<DockBar title="属性栏" position={propsDock} place={position => dock('propsDock', position)} />
-			<Divider name="调整属性栏宽度" side={propsDock === 'left' || typeof propsDock === 'object' ? 'left' : 'right'} reset={() => setLayout({ ...layout, propsWidth: undefined })} change={delta =>
-				setLayout({ ...layout, propsWidth: Math.max(240, Math.min(window.innerWidth * .38, inspector.current!.offsetWidth + delta)) })} />
-			{table && <div className="binding-tabs">
-				<div className="choice-list" role="group" aria-label="编辑内容">
-					<Button variant="tool" size="tool" type="button" aria-pressed={!mode} onClick={() => setMode()}>设计</Button>
-					<Button variant="tool" size="tool" type="button" aria-pressed={mode === 'columns'} onClick={() => setMode('columns')}>列表</Button>
-					<Button variant="tool" size="tool" type="button" aria-pressed={mode === 'filters'} onClick={() => setMode('filters')}>筛选</Button>
-					<Button variant="tool" size="tool" type="button" aria-pressed={mode === 'fields'} title="新增与编辑表单" onClick={() => setMode('fields')}>表单</Button>
-				</div>
-			</div>}
-			{table && mode ? <Pages key={table.id} app={app} update={update} send={send} table={table} mode={mode}
-				editFields={() => show('fields')} /> : editing && lock ? <section className="locked-inspector">
-				<Icon name="layer-locked" /><h3>{findNode(lock, editing.page.components)!.title} · 已锁定</h3>
-				<small>本次工作区会话中，此图层及其子层不可编辑。</small>
-				<ActionButton icon="layer-unlocked" onClick={() => toggleLock(lock)}>解除锁定</ActionButton>
-				<ActionButton icon="close" variant="ghost" onClick={() => pick()}>取消选择</ActionButton>
-			</section> : editing && multiple ? <Alignment key={JSON.stringify([selected, additional])} editing={editing} ids={additional} device={device} active={active} />
-				: editing && <SiteInspector device={device} key={current.id}
-				editing={editing} active={active} openPalette={openPalette} column={selected ? selection?.column : undefined} setMode={setMode} />}
 		</div>}
 		{dialog === 'businessLayout' && <BusinessLayout app={app} save={update} close={() => show(undefined)} />}
 		{dialog === 'business' && <BusinessBinding app={app} current={page?.meta.id} save={update} close={() => show(undefined)} />}

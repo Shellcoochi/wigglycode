@@ -30,7 +30,7 @@ export interface Proposal extends DocumentState {
 }
 
 export type HostMessage =
-	| { command: 'document'; payload: DocumentState & { accepted?: boolean; draft?: Draft; opened?: boolean } }
+	| { command: 'document'; payload: DocumentState & { storageKey?: string; accepted?: boolean; draft?: Draft; opened?: boolean } }
 	| { command: 'layouts'; payload: { forms: Forms; version: number } }
 	| { command: 'importPage'; payload: PageSchema }
 	| { command: 'status'; payload: Status }

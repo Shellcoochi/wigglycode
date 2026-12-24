@@ -4,6 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { z } from 'zod';
+import { contentDigest } from './contentDigest';
 import { tablePageId, validateApplication, visitPage, type Application } from './application';
 import { applyPageOperations, findNode, findParentNodeId, nodeSchema, parseValue, validatePage, type DesignerNode, type PageSchema } from './pageModel';
 import { instanceId, sharedComponents, syncShared, validateShared } from './sharedComponents';
@@ -61,9 +62,7 @@ function validateComponent(node: DesignerNode) {
 /** A content digest detects divergence, not publisher identity. The release log itself isn't component content. */
 async function fingerprint(node: DesignerNode) {
 	const { id, name } = node.shared!;
-	const bytes = new TextEncoder().encode(JSON.stringify({ ...node, shared: { id, name } }));
-	const digest = await crypto.subtle.digest('SHA-256', bytes);
-	return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+	return contentDigest(JSON.stringify({ ...node, shared: { id, name } }));
 }
 
 /** Re-export unchanged installations in the original project's vocabulary without creating a new branch. */

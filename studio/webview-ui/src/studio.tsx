@@ -23,7 +23,9 @@ import { Deployment } from './studio/Deployment';
 import { host, type DocumentState, type Draft } from './studio/host';
 import { currentDraft, recordEdit, stepHistory, workspace, type Workspace } from './studio/editHistory';
 import { checkLayerLocks } from './studio/layerLocks';
-import { PageWorkspace, type CanvasLayout, type Layouts } from './studio/PageWorkspace';
+import { loadLayout, storeLayout, groupFor, reveal, standard, type CanvasLayout } from './studio/workbenchLayout';
+import { WorkspaceSettings } from './studio/WorkspaceSettings';
+import { PageWorkspace, type Layouts } from './studio/PageWorkspace';
 import { AccessPanel } from './studio/AccessPanel';
 import { Workflows } from './studio/Workflow';
 import { Model } from './studio/Model';
@@ -100,18 +102,48 @@ function Studio() {
 	const [proposal, setProposal] = useState<Proposal>();
 	const [conflict, setConflict] = useState<DocumentState>();
 	const [finding, find] = useState(false);
-	const [panel, setPanel] = useState<Panel>();
 	const [layout, setLayout] = useState<CanvasLayout>({ viewports: {} });
+	const [layoutKey, identify] = useState<string>();
+	const [layoutError, storageError] = useState<string>();
+	const [settings, manage] = useState(false);
+	const panel = layout.panel;
+	const graphite = layout.graphite ?? true;
 	function showPanel(next?: Panel) {
-		if (next && tab === 'pages' && layout.focused) { setLayout(current => ({ ...current, focused: false })); }
-		setPanel(next);
+		setLayout(current => {
+			if (next && next !== 'terminal' && tab === 'pages' && groupFor(current.groups ?? standard, next)) {
+				return reveal(current, next);
+			}
+			return { ...current, panel: next, focused: next && tab === 'pages' ? false : current.focused };
+		});
 	}
+	// Coalesce pointer moves without losing the final state when a page closes or switches projects.
+	const pendingLayout = useRef<CanvasLayout | undefined>(undefined);
+	function flushLayout(key: string) {
+		if (!pendingLayout.current) { return; }
+		try { storeLayout(key, pendingLayout.current); }
+		catch { storageError('未能保存工作区，请检查浏览器本地存储权限和可用空间。'); }
+		pendingLayout.current = undefined;
+	}
+	useLayoutEffect(() => {
+		if (!layoutKey) { return; }
+		const flush = () => flushLayout(layoutKey);
+		window.addEventListener('pagehide', flush);
+		return () => {
+			window.removeEventListener('pagehide', flush);
+			flush();
+		};
+	}, [layoutKey]);
+	useLayoutEffect(() => {
+		if (!layoutKey) { return; }
+		pendingLayout.current = layout;
+		const tick = requestAnimationFrame(() => flushLayout(layoutKey));
+		return () => cancelAnimationFrame(tick);
+	}, [layoutKey, layout]);
 	function toggleFocus() {
 		setLayout(current => ({ ...current, focused: !current.focused }));
 	}
 	const [modelNavigation, locateModel] = useState(0);
 	const [projectKey, resetProject] = useState(0);
-	const [graphite, theme] = useState(true);
 	const [tab, setTab] = useState<Tab>('pages');
 	const [template, showTemplate] = useState<Application>();
 	const [layouts, setLayouts] = useState<Layouts>();
@@ -164,10 +196,20 @@ function Studio() {
 						requested.current = undefined;
 					}
 					setProposal(undefined);
+					if (!current || incoming.opened) {
+						const key = incoming.storageKey && 'wiggly:workbench:1:' + incoming.storageKey;
+						storageError(undefined);
+						try {
+							setLayout(key ? loadLayout(key) : { viewports: {} });
+							identify(key);
+						} catch {
+							identify(undefined);
+							setLayout({ viewports: {} });
+							storageError('本地工作区无法读取，已暂停自动保存并保留原记录。');
+						}
+					}
 					if (incoming.opened) {
 						resetProject(key => key + 1);
-						setLayout({ viewports: {} });
-						setPanel(undefined);
 						log([]);
 						setTab('pages');
 						navigate('');
@@ -426,7 +468,7 @@ function Studio() {
 			</>} />}
 			{currentTab === 'flow' && <Workflows {...editor} scopeRef={scopeRef} onAccess={() => go('access')} />}
 			{currentTab === 'rules' && <Services {...editor} openModel={openModel} />}
-			{currentTab === 'pages' && <PageWorkspace layout={layout} setLayout={setLayout} {...editor} openModel={openModel} scopeRef={scopeRef} shortcut={shortcut} base={state.app} layouts={layouts?.version === state.version ? layouts : undefined}
+			{currentTab === 'pages' && <PageWorkspace history={history} layout={layout} setLayout={setLayout} {...editor} openModel={openModel} scopeRef={scopeRef} shortcut={shortcut} base={state.app} layouts={layouts?.version === state.version ? layouts : undefined}
 				template={template} showTemplate={showTemplate} route={route} navigate={navigate} preview={isPreview} emptyPreview={preview === 'empty'} exitPreview={() => setPreview(false)} />}
 			{currentTab === 'publish' && <Delivery app={app} send={send} history={history} deployment={deployment} report={report} />}
 			{currentTab === 'access' && <AccessPanel {...editor} />}
@@ -434,11 +476,12 @@ function Studio() {
 				{!host.home && <div className="editor-row" hidden={!designing} inert={busy}>
 					<Editors key={projectKey} app={app} route={route} table={table?.id} tab={currentTab} open={openResource}
 						finding={finding} dismiss={() => find(false)} />
+					{currentTab === 'pages' && <ActionButton variant="ghost" icon="workspace-presets" title="工作区布局" onClick={() => manage(true)}>工作区</ActionButton>}
 					{currentTab === 'pages' && <ActionButton variant="ghost" icon={focused ? 'restore-dialog' : 'expand-dialog'}
 						aria-pressed={focused} aria-keyshortcuts="F8" title={focused ? '恢复工作区 · F8' : '专注画布 · F8'}
 						onClick={toggleFocus}>{focused ? '恢复工作区' : '专注画布'}<kbd>F8</kbd></ActionButton>}
 				</div>}
-				{!host.home && <Dock key={'dock' + projectKey} panel={panel} show={showPanel} history={history} hidden={!designing || focused} />}
+				{!host.home && <Dock key={'dock' + projectKey} panel={panel} show={showPanel} layout={layout} setLayout={setLayout} history={history} hidden={!designing || focused} />}
 			</div>
 		</div>
 		{!template && !host.home && <footer className="row status" role="status">
@@ -447,6 +490,7 @@ function Studio() {
 				<ActionButton variant="ghost" icon="list-ordered" aria-pressed={visiblePanel === 'output'} onClick={() => showPanel(visiblePanel === 'output' ? undefined : 'output')}>输出</ActionButton>
 				{host.desktop && <ActionButton variant="ghost" icon="terminal" aria-pressed={visiblePanel === 'terminal'} onClick={() => showPanel(visiblePanel === 'terminal' ? undefined : 'terminal')}>终端</ActionButton>}
 			</div>}
+			{layoutError && <span className="error" role="alert">{layoutError}</span>}
 			{status ? <>
 				<span className={status.kind}>{status.message}</span>
 				{status.version && <code>{status.version}</code>}
@@ -455,8 +499,9 @@ function Studio() {
 			</> : <small>{app.site?.pages.length ?? 0} 个网站页面 · {app.pages.length} 个管理页 · {app.tables.length} 张表</small>}
 			<span className="grow" />
 			<small>{host.desktop ? (dirty ? '未保存' : '已保存') : (dirty ? '修改未导出' : '本地设计')}</small>
-			<ActionButton title={graphite ? '浅色工作台' : '深色工作台'} variant="ghost" icon={graphite ? 'sun' : 'moon'} onClick={() => theme(!graphite)} />
+			<ActionButton title={graphite ? '浅色工作台' : '深色工作台'} variant="ghost" icon={graphite ? 'sun' : 'moon'} onClick={() => setLayout({ ...layout, graphite: !graphite })} />
 		</footer>}
+		{settings && <WorkspaceSettings layout={layout} apply={setLayout} close={() => manage(false)} error={layoutError} />}
 		{resetPreview && <Dialog title={preview === 'samples' ? '从空数据开始预览？' : '恢复示例数据？'} confirm="重新预览"
 			close={() => confirmReset(false)} onConfirm={() => {
 				setPreview(preview === 'samples' ? 'empty' : 'samples');

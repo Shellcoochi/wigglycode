@@ -64,7 +64,7 @@ export class Studio {
 		const { project, version } = this.workspace;
 		this.pending = undefined;
 		this.options.post({ command: 'document', payload: {
-			app: project.app, version, accepted, draft: initial ? this.workspace.readDraft() : undefined
+			app: project.app, storageKey: this.workspace.storageKey, version, accepted, draft: initial ? this.workspace.readDraft() : undefined
 		} });
 		const forms = Object.fromEntries(Object.entries(project.forms).map(([id, page]) => [id, portablePage(page)]));
 		this.options.post({ command: 'layouts', payload: { forms, version } });

@@ -66,6 +66,7 @@ export function Rulers({ frame, tools }: { frame: HTMLIFrameElement; tools: Guid
 			onPointerUp={event => {
 				if (!event.currentTarget.hasPointerCapture(event.pointerId)) { return; }
 				const line = point(event);
+				drag(undefined);
 				if (!tools.lines.some(item => item.axis === axis && item.value === line.value)) { tools.change([...tools.lines, line]); }
 			}}
 			onLostPointerCapture={() => drag(undefined)}>{ticks}</div>;

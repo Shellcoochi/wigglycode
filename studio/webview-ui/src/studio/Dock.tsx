@@ -5,6 +5,8 @@
 
 import { useRef, useState } from 'react';
 import { ActionButton, type Status } from './controls';
+import { type CanvasLayout, type Position } from './workbenchLayout';
+import { usePanelDrag } from './panelDrag';
 import { host } from './host';
 import { TerminalPane } from './TerminalPane';
 
@@ -39,11 +41,12 @@ export function Divider({ name, side, change, reset }: { name: string; reset: ()
 
 const defaultHeight = 226;
 
-export function Dock({ panel, show, history, hidden }: {
+export function Dock({ panel, show, history, hidden, layout, setLayout }: {
+	layout: CanvasLayout; setLayout: (layout: CanvasLayout) => void;
 	panel?: Panel; show: (panel?: Panel) => void; history: Status[]; hidden: boolean;
 }) {
-	const [height, resize] = useState(defaultHeight);
-	const [maximized, maximize] = useState(false);
+	const { dockHeight: height = defaultHeight, maximized = false } = layout;
+	const { pointer, indicator } = usePanelDrag(layout, setLayout);
 	const serial = useRef(0);
 	const [sessions, setSessions] = useState<number[]>([]);
 	const [active, select] = useState<number>();
@@ -58,29 +61,22 @@ export function Dock({ panel, show, history, hidden }: {
 		setSessions(next);
 		if (id === active) { select(next.at(-1)); }
 	}
-	const messages = panel === 'issues' ? history.filter(item => item.kind === 'error') : history;
 	return <section className="studio-dock" aria-label="工作区面板" hidden={!panel || hidden}
 		style={{ height: maximized ? '68vh' : height }}>
-		<Divider side="bottom" name="调整底部面板高度" reset={() => { maximize(false); resize(defaultHeight); }} change={delta => {
-			maximize(false);
-			resize(h => Math.max(120, Math.min(window.innerHeight * .68, h + delta)));
+		<Divider side="bottom" name="调整底部面板高度" reset={() => { setLayout({ ...layout, maximized: false, dockHeight: defaultHeight }); }} change={delta => {
+			setLayout({ ...layout, maximized: false, dockHeight: Math.max(120, Math.min(window.innerHeight * .68, height + delta)) });
 		}} />
+		{indicator}
 		<div className="dock-header">
 			{(Object.keys(labels) as Panel[]).filter(key => key !== 'terminal' || host.desktop).map(key =>
-				<ActionButton key={key} variant="ghost" icon={key === 'terminal' ? 'terminal' : key === 'issues' ? 'issue-mark' : 'list-ordered'}
+				<ActionButton key={key} {...(key === 'terminal' ? {} : pointer(key))} variant="ghost" icon={key === 'terminal' ? 'terminal' : key === 'issues' ? 'issue-mark' : 'list-ordered'}
 					aria-pressed={key === panel} onClick={() => show(key)}>{labels[key]}</ActionButton>)}
 			<span className="grow" />
 			{panel === 'terminal' && <ActionButton icon="add" variant="ghost" title="新建终端" onClick={create} />}
-			<ActionButton icon={maximized ? 'chevron-down' : 'chevron-up'} variant="ghost" title={maximized ? '还原面板' : '放大面板'} onClick={() => maximize(!maximized)} />
+			<ActionButton icon={maximized ? 'chevron-down' : 'chevron-up'} variant="ghost" title={maximized ? '还原面板' : '放大面板'} onClick={() => setLayout({ ...layout, maximized: !maximized })} />
 			<ActionButton icon="close" variant="ghost" title="隐藏面板" onClick={() => show()} />
 		</div>
-		{panel !== 'terminal' && <div className="dock-log">
-			{!messages.length && <p>{panel === 'issues' ? '当前会话没有错误记录' : '保存、导出和运行结果会显示在这里'}</p>}
-			{messages.map((item, index) => <div key={index} className={item.kind}>
-				<strong>{item.kind === 'error' ? '错误' : item.kind === 'busy' ? '进行中' : '完成'}</strong> {item.message}
-				{item.details && <pre>{item.details}</pre>}
-			</div>)}
-		</div>}
+		{panel && panel !== 'terminal' && <DockLog panel={panel} history={history} />}
 		{panel === 'terminal' && <div className="shell-tabs">
 			{sessions.map(id => <div key={id}>
 				<ActionButton icon="terminal" variant="ghost" aria-pressed={active === id} onClick={() => select(id)}>Shell {id}</ActionButton>
@@ -92,10 +88,20 @@ export function Dock({ panel, show, history, hidden }: {
 	</section>;
 }
 
-export type DockPosition = 'left' | 'right' | { x: number; y: number };
+/** The global dock and page panel groups render the same status history. */
+export function DockLog({ panel, history }: { panel: 'issues' | 'output'; history: Status[] }) {
+	const messages = panel === 'issues' ? history.filter(item => item.kind === 'error') : history;
+	return <div className="dock-log">
+			{!messages.length && <p>{panel === 'issues' ? '当前会话没有错误记录' : '保存、导出和运行结果会显示在这里'}</p>}
+			{messages.map((item, index) => <div key={index} className={item.kind}>
+				<strong>{item.kind === 'error' ? '错误' : item.kind === 'busy' ? '进行中' : '完成'}</strong> {item.message}
+				{item.details && <pre>{item.details}</pre>}
+			</div>)}
+		</div>;
+}
 
 /** A drag changes only the workspace. Keep the original panel mounted across dock positions. */
-export function DockBar({ title, position, place }: { title: string; position: DockPosition; place: (next: DockPosition) => void }) {
+export function DockBar({ title, position, place, configure }: { title: string; position: Position; place: (next: Position) => void; configure: () => void }) {
 	const start = useRef<{ dx: number; dy: number; x: number; y: number } | null>(null);
 	const [edge, preview] = useState<'left' | 'right'>();
 	const side = typeof position === 'string' ? position : 'float';
@@ -119,6 +125,7 @@ export function DockBar({ title, position, place }: { title: string; position: D
 			onLostPointerCapture={() => { start.current = null; preview(undefined); }}>
 			{edge ? (edge === 'left' ? '停靠到左侧' : '停靠到右侧') : title}
 		</div>
+		<ActionButton variant="ghost" icon="workspace-presets" title={'组合面板 · ' + title} onClick={configure} />
 		<ActionButton variant="ghost" icon="layout-sidebar-left" title={title + '停靠左侧'} aria-pressed={side === 'left'} onClick={() => place('left')} />
 		<ActionButton variant="ghost" icon="float-panel" title={'浮动' + title} aria-pressed={side === 'float'} onClick={event => {
 			const rect = event.currentTarget.closest('.page-workspace')!.getBoundingClientRect();
