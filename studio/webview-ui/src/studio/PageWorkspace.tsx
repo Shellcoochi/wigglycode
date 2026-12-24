@@ -5,7 +5,7 @@
 
 import { Checkbox } from '../components/ui/checkbox';
 import { NativeSelect } from '../components/ui/native-select';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { customerApp, emptyApp, pageCount, tablePageId, validateApplication, type Application } from '../../../src/application';
 import type { DesignScope } from '../../../src/designScope';
 import { materialize, type Forms } from '../../../src/forms';
@@ -159,6 +159,7 @@ export function PageWorkspace({ layout, setLayout, app, update, openModel, send,
 	const [inMenu, setInMenu] = useState(true);
 	const [name, rename] = useState('');
 	const [binding, setBinding] = useState<{ pageId: string; mode: BindingMode }>();
+	const [actualSize, setActualSize] = useState(false);
 	const [inspectorHidden, hideInspector] = useState(false);
 	const [collapsed, collapse] = useState(false);
 	const [templatePage, setTemplatePage] = useState('');
@@ -376,10 +377,18 @@ export function PageWorkspace({ layout, setLayout, app, update, openModel, send,
 						}} onChange={event => filterPages(event.target.value)} />
 				</label>}
 				{query && items.length > 1 && <small className="page-result-count" role="status">匹配 {matches.length} 个页面</small>}
-				<div className="page-links" ref={pageList}>{matches.map(item => <Button variant="ghost" key={item.id} title={[item.group, item.title].filter(Boolean).join(' / ')}
-					aria-current={item === current ? 'page' : undefined} onClick={() => navigate(item.id)}>
-					<Icon name={item.icon} /><span className="page-caption"><span>{item.title}</span>{item.group && <small>{item.group}</small>}</span>
-				</Button>)}
+				<div className="page-links" ref={pageList}>{matches.map((item, position) => {
+					// Preserve the authored page order, including disjoint runs of the same menu group.
+					const start = item.group && item.group !== matches[position - 1]?.group;
+					const title = [item.group, item.title].filter(Boolean).join(' / ');
+					return <Fragment key={item.id}>
+						{start && <div className="page-group" title={item.group}><Icon name="folder-opened" /><span>{item.group}</span></div>}
+						<Button variant="ghost" title={title} aria-label={title} data-grouped={!!item.group}
+							aria-current={item === current ? 'page' : undefined} onClick={() => navigate(item.id)}>
+							<Icon name={item.icon} /><span className="page-caption"><span>{item.title}</span></span>
+						</Button>
+					</Fragment>;
+				})}
 				{!matches.length && <ActionButton variant="ghost" icon="close" onClick={clearPageFilters}>清除筛选</ActionButton>}</div>
 				{!matches.includes(current) && <ActionButton icon="locate" variant="ghost" title="返回当前页面" onClick={clearPageFilters}>
 					<span>当前页 · {current.title}</span>
@@ -432,6 +441,9 @@ export function PageWorkspace({ layout, setLayout, app, update, openModel, send,
 					)}</div>
 					<Input aria-label="画布宽度" type="range" min="320" max="1920" value={viewport} onChange={event => setViewport(event.target.valueAsNumber)} />
 					<output>{viewport} px</output>
+					{!expanded && <ActionButton variant="ghost" icon={actualSize ? 'fit-artboard' : 'actual-size'}
+						title={actualSize ? '适应画布' : '按实际尺寸查看'} aria-pressed={actualSize}
+						onClick={() => setActualSize(!actualSize)} />}
 				</div>
 				{template ? <div className="row">
 					<ActionButton icon="close" variant="ghost" onClick={leave}>退出预览</ActionButton>
@@ -453,7 +465,7 @@ export function PageWorkspace({ layout, setLayout, app, update, openModel, send,
 					onClick={() => hideInspector(!inspectorHidden)} />}
 			</div>
 			<div className="canvas-stage" data-device={device}>
-				<div className="artboard" style={{ width: viewport, maxWidth: '100%' }}>
+				<div className="artboard" style={{ width: viewport, maxWidth: actualSize && !expanded ? 'none' : '100%' }}>
 					{!template && layouts?.error ? <p role="alert">{layouts.error}</p> : !design ? <p>正在加载页面…</p>
 						: 'error' in design ? <p role="alert">{design.error}</p>
 							: <Canvas {...design} drag={drag} shortcut={event => { shortcut(event); editSelection(event); }} viewport={viewport} pageId={viewing?.id ?? ''} role={role} actor={viewer}
@@ -477,22 +489,22 @@ export function PageWorkspace({ layout, setLayout, app, update, openModel, send,
 					: <ActionButton icon="folder-opened" onClick={() => send('importDesign')}>导入设计包</ActionButton>}
 			</div>
 			<h1>从空白开始搭建</h1>
-			<p>先选一个起点。进入工作台后，页面、表单和数据都可以继续添加和调整。</p>
+			<p>选择创建方式，或从下方的示例应用开始。</p>
 			<div className="start-actions">
 				<Button variant="tool" size="tool" type="button" title={host.home ? '新建空白应用' : '添加页面'} onClick={() => host.home ? add(blankSitePage('首页')) : show('add')}>
-					<span className="start-illustration"><Icon name="browser" /></span>
+					<StartIllustration kind="page" />
 					<strong>{host.home ? '新建空白应用' : '添加页面'}<Icon name="chevron-right" /></strong>
-					<small>从空白画布开始，拖入标题、图片和按钮，自由安排页面布局。</small>
+					<small>拖入组件，在空白画布上编排页面。</small>
 				</Button>
 				<Button variant="tool" size="tool" type="button" title="从表单开始" onClick={() => show('form')}>
-					<span className="start-illustration"><Icon name="form-builder" /></span>
+					<StartIllustration kind="form" />
 					<strong>从表单开始<Icon name="chevron-right" /></strong>
-					<small>选择输入控件，设置必填项，自动生成数据表和管理列表。</small>
+					<small>配置表单字段，自动生成数据表和管理列表。</small>
 				</Button>
 				<Button variant="tool" size="tool" type="button" title="从数据表开始" onClick={() => show('data')}>
-					<span className="start-illustration"><Icon name="table" /></span>
+					<StartIllustration kind="table" />
 					<strong>从数据表开始<Icon name="chevron-right" /></strong>
-					<small>先定义字段和表关系，再把数据接入表单、列表或看板。</small>
+					<small>建立表关系，将数据接入表单、列表或看板。</small>
 				</Button>
 			</div>
 			<details className="start-examples">
@@ -573,4 +585,33 @@ export function PageWorkspace({ layout, setLayout, app, update, openModel, send,
 			update(next); show(undefined);
 		}}>从网站移除「{page.meta.name}」及其中的内容。</Dialog>}
 	</div>;
+}
+
+/** Small wireframes preview the three distinct editor entry points without loading application data. */
+function StartIllustration({ kind }: { kind: 'page' | 'form' | 'table' }) {
+	return <span className="start-illustration" data-kind={kind} aria-hidden="true">
+		<svg viewBox="0 0 148 86" fill="none" stroke="currentColor">
+			<rect x="5" y="5" width="138" height="76" rx="6" fill="var(--background)" />
+			<path d="M5 19h138" opacity=".45" />
+			<path d="M13 12h1m5 0h1m5 0h1" strokeWidth="3" strokeLinecap="round" />
+			{kind === 'page' && <>
+				<path d="M35 19v62M12 30h15m-15 8h12m-12 8h14" opacity=".55" />
+				<rect x="44" y="28" width="89" height="29" rx="2" fill="currentColor" fillOpacity=".15" />
+				<path d="M51 48l12-10 10 7 16-12 13 10" />
+				<path d="M45 68h26m5 0h26m5 0h26" strokeWidth="9" opacity=".35" />
+			</>}
+			{kind === 'form' && <>
+				<path d="M22 32h22m-22 16h16" strokeWidth="3" opacity=".7" />
+				<rect x="53" y="27" width="72" height="10" rx="2" />
+				<rect x="53" y="43" width="72" height="10" rx="2" opacity=".5" />
+				<rect x="94" y="62" width="31" height="9" rx="2" fill="currentColor" />
+			</>}
+			{kind === 'table' && <>
+				<path d="M5 27h138" strokeWidth="15" opacity=".18" />
+				<path d="M5 35h138M5 50h138M5 65h138M22 19v62M69 19v62M103 19v62" opacity=".48" />
+				<path d="M30 27h24m24 0h16m17 0h16" strokeWidth="3" />
+				<rect x="69" y="50" width="34" height="15" fill="currentColor" fillOpacity=".2" />
+			</>}
+		</svg>
+	</span>;
 }

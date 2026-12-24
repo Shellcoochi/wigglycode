@@ -92,7 +92,8 @@
 .studio label { display: grid; gap: 6px; min-width: 0; }
 .studio label:has([role="checkbox"], [role="switch"]) { display: flex; align-items: center; gap: 8px; cursor: pointer; }
 .studio [data-slot="button"]:not([data-variant="tool"]) { min-height: 28px; height: auto; font-size: 12px; padding: 4px 9px; border-radius: 4px; }
-.studio [data-slot="button"]:not([data-variant="tool"])[aria-label] { width: 28px; padding-inline: 0; }
+/* Accessible names also belong to full-width rows. Only icon controls have a square hit area. */
+.studio [data-slot="button"]:not([data-variant="tool"])[data-size="icon-sm"] { width: 28px; padding-inline: 0; }
 .studio [data-slot="switch"] { flex-shrink: 0; border-color: var(--line); }
 .studio [data-slot="switch"][data-state="unchecked"] { background: var(--quiet); }
 .studio .material-icon { width: 16px; height: 16px; flex: none; }

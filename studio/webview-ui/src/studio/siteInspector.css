@@ -122,11 +122,11 @@ html.studio-theme [data-slot=select-item][data-highlighted] { background: var(--
 .width-editor .width-head small { display: block; margin: 8px 0; }
 .width-editor .width-row { display: grid; grid-template-columns: 6em repeat(3,minmax(0,1fr)); gap: 8px; align-items: center; padding: 3px 0; }
 .width-editor .width-row strong { padding: 6px; }
-.width-editor [data-current=true] { color: #154bc1; background: #eef4ff; border-radius: 5px; }
+.width-editor [data-current=true] { color: var(--link); background: var(--tint); border-radius: 5px; }
 .width-editor h3 { border-top: 1px solid var(--line); margin: 8px 0 4px; padding: 8px 0 4px; }
 .width-editor .width-row input, .width-editor input[type=search] { padding: 6px 8px; border: 1px solid var(--line); border-radius: 5px; }
 .section-previews button { display: grid; width: 92px; gap: 3px; padding: 5px; border-radius: 6px; border: 1px solid var(--line); }
-.section-previews button[aria-pressed=true] { border-color: #276bef; color: #154bc1; background: #eef4ff; }
+.section-previews button[aria-pressed=true] { border-color: var(--ring); color: var(--link); background: var(--tint); }
 .section-previews span { text-overflow: ellipsis; overflow: hidden; white-space: nowrap; width: 80px; text-align: left; }
 .section-tools .style-sources { display: grid; gap: 4px; width: 100%; grid-template-columns: minmax(0, 1fr); }
 .style-sources input, .section-tools textarea { width: 100%; padding: 6px 8px; border: 1px solid var(--line); border-radius: 5px; }
@@ -135,4 +135,4 @@ html.studio-theme [data-slot=select-item][data-highlighted] { background: var(--
 .glyph-picker { display: grid; grid-template-columns: repeat(auto-fit,minmax(54px,1fr)); max-height: 220px; overflow-y: auto; gap: 4px; }
 .glyph-picker button { display: grid; place-items: center; padding: 6px 0; gap: 4px; font-size: 11px; }
 .glyph-picker .page-glyph { font-size: 19px; }
-.glyph-picker button[aria-pressed=true] { background: #e9efff; color: #154bc1; border-radius: 6px; }
+.glyph-picker button[aria-pressed=true] { background: var(--tint); color: var(--link); border-radius: 6px; }

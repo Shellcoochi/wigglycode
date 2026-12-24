@@ -72,7 +72,7 @@ html.studio-theme .workbench .project:is(:hover, :focus-visible) .edit { opacity
 html.studio-theme .workbench nav button[aria-current] { color: var(--link); border-color: var(--primary); }
 html.studio-theme .workbench nav button[aria-current] .material-icon { color: var(--primary); }
 html.studio-theme .workbench .work-actions { color: #42506a; }
-html.studio-theme .workbench .work-actions button:has(.sparkle) { color: #6841b6; }
+html.studio-theme .workbench .work-actions button:has(.sparkle) { color: var(--studio-charts-purple); }
 html.studio-theme .workbench footer.status { background: #fbfcfe; }
 
 html.studio-theme .studio [data-slot="button"]:not([data-variant="tool"]) { border-radius: 6px; font-weight: 500; }
@@ -82,12 +82,12 @@ html.studio-theme .studio [data-slot="button"].bg-destructive { background: var(
 html.studio-theme .studio [data-slot="button"].bg-destructive:hover { background: #a7233c; }
 html.studio-theme .studio [data-slot="button"].bg-background { background: white; border-color: var(--border); box-shadow: 0 1px 2px #24376008; }
 html.studio-theme .studio [data-slot="button"].bg-background:hover { color: var(--link); background: #fafaff; border-color: #bec7f7; }
-html.studio-theme .studio button:has(.trash):enabled:hover { color: var(--destructive); background: #fff0f2; }
+html.studio-theme .studio button:has(.trash):enabled:hover { color: var(--destructive); background: color-mix(in srgb, var(--destructive) 12%, var(--background)); }
 html.studio-theme .studio :is(select, textarea, input:not([type="checkbox"])) {
 	border-radius: 6px;
 	box-shadow: none;
 }
-html.studio-theme .studio :is(input, textarea)::placeholder { color: #788396; }
+html.studio-theme .studio :is(input, textarea)::placeholder { color: color-mix(in srgb, var(--quiet) 86%, var(--background)); }
 html.studio-theme .studio :is(select, textarea, input:not([type="checkbox"])):focus {
 	border-color: var(--ring);
 	background-color: white;
@@ -129,8 +129,8 @@ html.studio-theme .studio :is(.start-options button, .starts button, .box) {
 }
 html.studio-theme .studio :is(.start-options, .starts) button:hover {
 	color: var(--link);
-	background: #fcfcff;
-	border-color: #a5aff2;
+	background: var(--surface);
+	border-color: var(--ring);
 	box-shadow: 0 5px 18px #33489712;
 }
 html.studio-theme .studio .start-options button:hover h2 { color: inherit; }

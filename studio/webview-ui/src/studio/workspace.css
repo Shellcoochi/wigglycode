@@ -63,7 +63,7 @@
 .studio .page-links [data-slot=button] { justify-content: flex-start; font-weight: 400; font-size: 13px; }
 .studio .page-links .page-caption { display: grid; min-width: 0; gap: 2px; }
 .studio .page-caption small { font-size: 11px; overflow: hidden; text-overflow: ellipsis; }
-.studio .page-links button:has(.page-caption small) { height: auto; }
+
 .page-links button > .material-icon { flex: none; }
 .rail-data { display: grid; grid-template-columns: repeat(auto-fit, minmax(94px,1fr)); gap: 2px; padding-block: 6px; border-top: 1px solid var(--line); }
 .studio .rail-data [data-slot=button] { padding-inline: 3px; gap: 5px; }
@@ -87,8 +87,30 @@
 .palette-results { overflow: auto; padding-bottom: 12px; }
 .studio .palette-results h3 { font-size: 12px; margin: 4px 0 8px; overflow-wrap: anywhere; }
 .palette-results section + section { margin-top: 14px; }
+.page-palette .section-banner { mask-image: url("lucide-static/icons/app-window.svg"); }
+.page-palette .section-services { mask-image: url("lucide-static/icons/layout-dashboard.svg"); }
+.page-palette .section-slider { mask-image: url("lucide-static/icons/gallery-horizontal-end.svg"); }
+.page-palette .section-pricing { mask-image: url("lucide-static/icons/columns-3.svg"); }
 .palette-grid { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 6px; }
-.studio .palette-grid button { width: 100%; min-width: 0; padding: 10px 4px; gap: 6px; font-size: 12px; flex-direction: column; min-height: 60px; white-space: normal; }
+/* Match the shadcn button specificity so multi-line component names keep the same icon baseline. */
+.studio .palette-grid button[data-slot=button] {
+	width: 100%;
+	min-width: 0;
+	min-height: 62px;
+	padding: 8px 4px;
+	flex-direction: column;
+	justify-content: flex-start;
+	gap: 6px;
+	font-size: 12px;
+	white-space: normal;
+	line-height: 16px;
+}
+.studio .palette-grid button[data-slot=button]:is([data-material=sheet], [data-material=create]) {
+	grid-column: 1/-1;
+	min-height: 36px;
+	flex-direction: row;
+	justify-content: center;
+}
 .studio .palette-grid [draggable=true] { cursor: grab; }
 .studio .palette-grid button:active { cursor: grabbing; }
 .palette-grid button > span { max-width: 100%; overflow-wrap: anywhere; pointer-events: none; }
@@ -166,7 +188,29 @@
 .canvas-tools strong { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .canvas-tools .row { min-width: 0; flex-wrap: nowrap; }
 .viewport-controls { display: flex; align-items: center; gap: 8px; }
-.studio .viewport-controls input[type=range] { width: clamp(64px, 7vw, 116px); padding: 0; cursor: ew-resize; accent-color: var(--link); }
+/* Keep the native keyboard and pointer behavior with a low-profile track in either theme. */
+.studio .viewport-controls input[type=range] {
+	appearance: none;
+	width: clamp(64px, 7vw, 116px);
+	height: 24px;
+	margin-inline: 5px;
+	padding: 0;
+	border: none;
+	cursor: ew-resize;
+	background: transparent;
+}
+.viewport-controls input[type=range]::-webkit-slider-runnable-track { height: 3px; border-radius: 2px; background: var(--studio-input-border); }
+.viewport-controls input[type=range]::-webkit-slider-thumb {
+	appearance: none;
+	width: 11px;
+	height: 11px;
+	margin-top: -4px;
+	border-radius: 50%;
+	background: var(--link);
+	box-shadow: 0 0 0 2px var(--background);
+}
+.viewport-controls input[type=range]::-moz-range-track { height: 3px; background: var(--studio-input-border); }
+.viewport-controls input[type=range]::-moz-range-thumb { width: 11px; height: 11px; border: none; background: var(--link); }
 .viewport-controls output { color: var(--quiet); white-space: nowrap; font-size: 12px; font-variant-numeric: tabular-nums; }
 .style-scope { display: flex; justify-content: space-between; padding: 8px 16px; background: var(--surface); color: var(--quiet); }
 .style-scope button { color: var(--link); }
@@ -226,7 +270,7 @@
 .studio.workbench .more-pages { border-top: 1px solid var(--line); padding-top: 14px; gap: 8px; }
 .page-workspace:has(.work-start) { display: flex; overflow: auto; }
 .work-start { width: min(880px, 90%); margin: auto; padding-block: 32px; }
-.start-brand { margin-bottom: clamp(32px, 7vh, 70px); }
+.start-brand { margin-bottom: clamp(22px, 4vh, 40px); }
 .start-brand strong { font-size: 20px; color: var(--primary); letter-spacing: -.6px; }
 .start-brand small { color: var(--quiet); }
 .start-actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
@@ -234,7 +278,7 @@
 	display: grid;
 	align-content: start;
 	gap: 10px;
-	padding: 22px;
+	padding: 16px;
 	text-align: left;
 	background: var(--background);
 	border: 1px solid var(--line);
@@ -242,22 +286,24 @@
 	box-shadow: var(--elevation);
 }
 .start-actions button:is(:hover, :focus-visible) { border-color: var(--ring); }
-.start-actions button strong { display: flex; align-items: center; justify-content: space-between; font-size: 16px; }
+.start-actions button strong { display: flex; align-items: center; justify-content: space-between; font-size: 14px; }
 .start-actions button strong .material-icon { color: var(--quiet); }
 .start-actions button:hover strong, .start-actions button:hover strong .material-icon { color: var(--link); }
 .start-actions button small { font-size: 13px; line-height: 1.7; }
 .start-illustration {
 	display: grid;
 	place-items: center;
-	height: 100px;
-	border-radius: 8px;
-	margin: -10px -10px 8px;
+	height: 108px;
+	border-radius: 6px;
+	margin: -5px -5px 6px;
 	color: var(--link);
-	background: var(--tint);
+	background-color: color-mix(in srgb, currentColor 7%, var(--surface));
+	background-image: radial-gradient(color-mix(in srgb, currentColor 20%, transparent) .7px, transparent .8px);
+	background-size: 10px 10px;
 }
-.start-illustration:has(.form-builder) { color: var(--studio-testing-iconPassed); background: #eaf7f3; }
-.start-illustration:has(.table) { color: var(--studio-charts-purple); background: #f4f0ff; }
-.studio .start-illustration .material-icon { width: 36px; height: 36px; }
+.start-illustration[data-kind=form] { color: var(--studio-testing-iconPassed); }
+.start-illustration[data-kind=table] { color: var(--studio-charts-purple); }
+.studio .start-actions .start-illustration svg { width: min(80%, 148px); height: auto; }
 .start-examples { margin-top: 28px; padding-block: 16px; border-top: 1px solid var(--line); }
 .start-examples summary { width: fit-content; margin-bottom: 14px; color: var(--quiet); font-weight: 550; }
 .start-examples summary:hover { color: var(--link); }
@@ -265,14 +311,13 @@
 	.start-actions { grid-template-columns: 1fr; gap: 10px; }
 	.start-actions button { grid-template-columns: auto 1fr; padding: 14px; gap: 4px 14px; align-items: center; }
 	.start-illustration { width: 60px; height: 60px; margin: 0; grid-row: span 2; }
-	.studio .start-illustration .material-icon { width: 26px; height: 26px; }
 }
 .work-start p { margin: 8px 0 24px; color: var(--quiet); }
-.start-options { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 16px; }
-.start-options button { text-align: left; border: 1px solid var(--line); border-radius: 8px; padding: 22px; }
+.start-options { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(180px,100%),1fr)); gap: 10px; }
+.start-options button { text-align: left; border: 1px solid var(--line); border-radius: 8px; padding: 14px; }
 .studio .start-options button .material-icon { width: 26px; height: 26px; color: var(--link); }
-.studio .start-options button :is(.globe,.package) { color: #108069; }
-.studio .start-options button :is(.layers,.note) { color: #bb6425; }
+.studio .start-options button :is(.globe,.package) { color: var(--studio-testing-iconPassed); }
+.studio .start-options button :is(.layers,.note) { color: var(--studio-editorWarning-foreground); }
 .start-options button h2 { margin: 10px 0 4px; }
 @media (max-width: 1100px) {
 	.studio.workbench .top { gap: 8px; }
@@ -307,7 +352,6 @@
 .batch-pages > div { display: grid; grid-template-columns: 1.25fr 1fr 90px 1.6fr 1.1fr 100px 28px; gap: 6px; min-width: 740px; align-items: center; padding: 4px 0; }
 .batch-pages > div:first-child { position: sticky; top: 0; background: var(--background); }
 .studio .batch-pages :is(input,select) { width: 100%; min-width: 0; border: 1px solid var(--line); border-radius: 6px; padding: 6px; }
-.page-links small { color: var(--quiet); }
 
 .studio dialog:has(.contents-search) { width: min(1040px,96vw); }
 .studio .contents-search { position: sticky; top: 0; background: var(--background); padding-block: 8px; z-index: 1; }

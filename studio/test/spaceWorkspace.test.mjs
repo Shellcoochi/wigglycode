@@ -318,7 +318,7 @@ test('开关矩阵按原始行写入，报表只读仍支持筛选和导出', as
 	assert.equal(canvas().querySelector('[aria-label="退款 · 短信"]').checked, false);
 	assert.equal(canvas().querySelector('[aria-label="入账 · 邮件"]').checked, true);
 	await click('退出预览');
-	await press('.page-links button:nth-child(2)');
+	await press('.page-links button[aria-label="报表 / 汇总"]');
 	await click('预览');
 	assert.equal(canvas().querySelector('.sheet-export').textContent, 'Export');
 	assert.equal(canvas().querySelector('.sheet-actions'), null);

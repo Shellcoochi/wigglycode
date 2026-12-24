@@ -634,6 +634,10 @@ test('网站页按直接绑定筛选，文字搜索与类型筛选可组合清�
 test('工作台跨模块保留画布宽度，检索、关闭标签和查看问题不修改设计', async t => {
 	const { find, click, edit, window, draft } = await workspace(t, storefront());
 	const before = draft();
+	await click('按实际尺寸查看');
+	assert.equal(find('.artboard').style.maxWidth, 'none');
+	await click('适应画布');
+	assert.equal(find('.artboard').style.maxWidth, '100%');
 	await click('手机');
 	await click('数据模型');
 	await click('快速打开');
@@ -651,4 +655,18 @@ test('工作台跨模块保留画布宽度，检索、关闭标签和查看问�
 	await click('浅色工作台');
 	assert.equal(find('.workbench').dataset.graphite, 'false');
 	assert.deepEqual(draft(), before);
+});
+
+test('页面树只在连续分组开头标注组名，搜索后保留分组上下文', async t => {
+	const app = storefront();
+	for (const page of app.site.pages.slice(0, 2)) { page.meta.menuGroup = '店铺'; }
+	const { find, edit } = await workspace(t, app);
+	const list = find('.page-links');
+	assert.equal([...list.querySelectorAll('.page-group')].filter(item => item.textContent === '店铺').length, 1);
+	const title = app.site.pages[1].meta.name;
+	await edit(find('[aria-label="搜索页面、分组或数据表"]'), title);
+	assert.equal(find('.page-group').textContent, '店铺');
+	const row = find('.page-links button');
+	assert.equal(row.getAttribute('aria-label'), '店铺 / ' + title);
+	assert.notEqual(row.dataset.size, 'icon-sm');
 });

@@ -112,7 +112,7 @@
 .studio .workflow-shortcuts button { max-width: 100%; white-space: normal; overflow-wrap: anywhere; height: auto; padding-block: 7px; }
 .workflow-map, .workflow-empty { background: var(--background); }
 .studio .workflow-empty { margin-top: 4vh; padding: 28px; border: 1px solid var(--line); border-radius: 12px; }
-.studio .workflow-from { background: #fafbff; border-right: 1px solid var(--line); }
-.workflow-from .pass { color: #16825d; }
+.studio .workflow-from { background: var(--surface); border-right: 1px solid var(--line); }
+.workflow-from .pass { color: var(--studio-testing-iconPassed); }
 .studio .workflow-action strong, .studio .workflow-from strong { font-size: 14px; }
 .studio .workflow-to { max-width: 100%; overflow-wrap: anywhere; font-weight: 550; }

@@ -34,6 +34,7 @@ function splitRow(count: number) {
 	return group('row', count === 2 ? '两栏' : '三栏', columns, { gap: 16 }, true);
 }
 
+const sectionIcons = { banner: 'section-banner', services: 'section-services', slider: 'section-slider', pricing: 'section-pricing' };
 const viewIcons = { table: 'table', cards: 'dashboard', metric: 'graph', chart: 'dashboard', board: 'layout', shop: 'package' };
 
 /** Derive the insertion point and editing scope once for the palette, inspector and selection path. */
@@ -242,13 +243,13 @@ export function PagePalette({ editing, drag, search }: {
 			id: 'glyph', title: '图标', componentName: 'Glyph', props: { name: 'star' },
 			style: { width: 40, height: 40, fontSize: 20, color: '#2563eb' }
 		}, target) },
+		{ id: 'input', label: '输入框', icon: 'edit', insert: target => insert({
+			id: 'input', title: '输入框', componentName: 'TextInput', props: { placeholder: '请输入文字' }
+		}, target) },
 		{ id: 'sheet', label: '粘贴数据 · 图表与列表', icon: 'table', insert: target => insert({
 			id: 'sheet', title: '数据展示', componentName: 'DisplayData',
 			props: { kind: 'columns', text: '月份\t数量\n一月\t12\n二月\t20\n三月\t16', hint: '搜索', caption: '', subtitle: false },
 			style: { minHeight: 240 }
-		}, target) },
-		{ id: 'input', label: '输入框', icon: 'edit', insert: target => insert({
-			id: 'input', title: '输入框', componentName: 'TextInput', props: { placeholder: '请输入文字' }
 		}, target) },
 		{ id: 'group', label: '容器', icon: 'layers', insert: target => insert(siteBlock('group', destination), target) },
 		{ id: 'row', label: '横向容器', icon: 'layout', insert: target => insert(group('row', '横向容器', [], {
@@ -265,7 +266,7 @@ export function PagePalette({ editing, drag, search }: {
 	// Quick insertion always appends a peer section. A selected photo must not swallow the next section.
 	if (!card && !management && !scope.owner) {
 		const sections = (Object.keys(landingSections) as (keyof typeof landingSections)[]).map(kind => ({
-			id: kind, label: landingSections[kind], icon: 'layout',
+			id: kind, label: landingSections[kind], icon: sectionIcons[kind],
 			insert: (target: Target) => insert(landingSection(kind, destination), target)
 		}));
 		groups.unshift({ name: '快速搭建 · 点击追加到页尾', items: sections });
