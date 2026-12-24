@@ -92,7 +92,13 @@ function NewPage({ close, add, app, start, batch }: {
 	</Dialog>;
 }
 
+/** Session-only editor preferences survive switching modules without entering the design history. */
 export interface CanvasLayout {
+	tool?: string;
+	actualSize?: boolean;
+	collapsed?: boolean;
+	inspectorHidden?: boolean;
+	focused?: boolean;
 	rail?: number;
 	propsWidth?: number;
 	viewports: Record<string, number>;
@@ -150,7 +156,10 @@ function SelectionPath({ editing }: { editing: PageEditing }) {
 
 /** Page selection and viewport size are editor state. Neither is written to the published site. */
 export function PageWorkspace({ layout, setLayout, app, update, openModel, send, scopeRef, base, layouts, template, showTemplate, route, navigate, preview, emptyPreview, exitPreview, shortcut }: Props) {
-	const { rail, propsWidth, viewports } = layout;
+	const { rail, propsWidth, viewports, tool = 'pages', actualSize = false, focused = false } = layout;
+	// Focus masks panel visibility. Restoring the workspace must respect individually closed panels.
+	const collapsed = focused || !!layout.collapsed;
+	const inspectorHidden = focused || !!layout.inspectorHidden;
 	const [selection, setSelection] = useState<Bookmark['selection']>();
 	const [occurrence, setOccurrence] = useState<CardOccurrence>();
 	const bookmarks = useRef(new WeakMap<Application, Bookmark>());
@@ -159,9 +168,6 @@ export function PageWorkspace({ layout, setLayout, app, update, openModel, send,
 	const [inMenu, setInMenu] = useState(true);
 	const [name, rename] = useState('');
 	const [binding, setBinding] = useState<{ pageId: string; mode: BindingMode }>();
-	const [actualSize, setActualSize] = useState(false);
-	const [inspectorHidden, hideInspector] = useState(false);
-	const [collapsed, collapse] = useState(false);
 	const [templatePage, setTemplatePage] = useState('');
 	// Role navigation must never change the page being edited. Keep one shared preview session.
 	const [identity, setIdentity] = useState<{ roleId: string; pageId?: string }>();
@@ -171,7 +177,6 @@ export function PageWorkspace({ layout, setLayout, app, update, openModel, send,
 	const role = preview && !template ? app.access?.roles.find(item => item.id === identity?.roleId) : undefined;
 	const visible = template ?? app;
 	const site = visible.site;
-	const [tool, setTool] = useState('pages');
 	const [pageFilter, filterPages] = useState('');
 	const [category, setCategory] = useState('all');
 	function clearPageFilters() {
@@ -227,8 +232,7 @@ export function PageWorkspace({ layout, setLayout, app, update, openModel, send,
 	}, [selected, mode, selection?.column]);
 	const editing = documentPage && !preview && !template ? pageEditing({ app, update }, documentPage, selected, pick, locate, table) : undefined;
 	function openPalette() {
-		setTool('components');
-		collapse(false);
+		setLayout({ ...layout, tool: 'components', focused: false, collapsed: false });
 		requestAnimationFrame(() => search.current?.select());
 	}
 	/** Navigate and restore selection as a single interaction, even when the source lives on another page. */
@@ -350,9 +354,9 @@ export function PageWorkspace({ layout, setLayout, app, update, openModel, send,
 	}
 	const hidden = expanded || collapsed;
 	return <div className="page-workspace" data-expanded={expanded} data-collapsed={hidden} data-inspector-hidden={inspectorHidden}
-		style={{ '--rail': rail && rail + 'px', '--props': propsWidth && propsWidth + 'px' } as React.CSSProperties}>
-		{!expanded && current && !collapsed && <Tabs className="page-sidebar" value={editing ? tool : 'pages'} onValueChange={setTool}>
-			<Divider name="调整资源栏宽度" side="left" change={delta => {
+		style={{ '--rail': rail && 'min(' + rail + 'px, 32vw)', '--props': propsWidth && 'min(' + propsWidth + 'px, 38vw)' } as React.CSSProperties}>
+		{!expanded && current && <Tabs hidden={collapsed} className="page-sidebar" value={editing ? tool : 'pages'} onValueChange={tool => setLayout({ ...layout, tool })}>
+			<Divider name="调整资源栏宽度" side="left" reset={() => setLayout({ ...layout, rail: undefined })} change={delta => {
 				const width = pageList.current!.closest<HTMLElement>('.page-sidebar')!.offsetWidth;
 				setLayout({ ...layout, rail: Math.max(184, Math.min(window.innerWidth * .32, width + delta)) });
 			}} />
@@ -432,7 +436,7 @@ export function PageWorkspace({ layout, setLayout, app, update, openModel, send,
 		{current ? <div className="canvas-area">
 			<div className="canvas-tools">
 				<div className="row">
-					{!expanded && <ActionButton icon="layout-sidebar-left" title={collapsed ? '展开页面栏' : '收起页面栏'} variant="ghost" onClick={() => collapse(!collapsed)} />}
+					{!expanded && !focused && <ActionButton icon="layout-sidebar-left" title={collapsed ? '展开页面栏' : '收起页面栏'} variant="ghost" onClick={() => setLayout({ ...layout, collapsed: !collapsed })} />}
 					<strong>{template ? template.name + ' · 模板预览' : viewing?.title ?? '无可访问页面'}</strong>
 				</div>
 				<div className="viewport-controls">
@@ -443,7 +447,7 @@ export function PageWorkspace({ layout, setLayout, app, update, openModel, send,
 					<output>{viewport} px</output>
 					{!expanded && <ActionButton variant="ghost" icon={actualSize ? 'fit-artboard' : 'actual-size'}
 						title={actualSize ? '适应画布' : '按实际尺寸查看'} aria-pressed={actualSize}
-						onClick={() => setActualSize(!actualSize)} />}
+						onClick={() => setLayout({ ...layout, actualSize: !actualSize })} />}
 				</div>
 				{template ? <div className="row">
 					<ActionButton icon="close" variant="ghost" onClick={leave}>退出预览</ActionButton>
@@ -461,8 +465,8 @@ export function PageWorkspace({ layout, setLayout, app, update, openModel, send,
 					</NativeSelect>}
 					<small>{emptyPreview ? '临时数据' : '示例无归属'}{role && !viewer && role.id !== app.access.publicRoleId && ' · 未分配组织'}</small>
 				</div> : <small>{preview ? emptyPreview ? '交互预览 · 临时数据' : '交互预览 · 示例数据' : editing?.card ? '编辑全部卡片' : '双击改字 · 拖动排版'}</small>}
-				{!expanded && <ActionButton icon="layout-sidebar-right" variant="ghost" title={inspectorHidden ? '展开属性栏' : '收起属性栏'}
-					onClick={() => hideInspector(!inspectorHidden)} />}
+				{!expanded && !focused && <ActionButton icon="layout-sidebar-right" variant="ghost" title={inspectorHidden ? '展开属性栏' : '收起属性栏'}
+					onClick={() => setLayout({ ...layout, inspectorHidden: !inspectorHidden })} />}
 			</div>
 			<div className="canvas-stage" data-device={device}>
 				<div className="artboard" style={{ width: viewport, maxWidth: actualSize && !expanded ? 'none' : '100%' }}>
@@ -522,7 +526,7 @@ export function PageWorkspace({ layout, setLayout, app, update, openModel, send,
 			</details>
 		</div>}
 		{!expanded && current && <div className="page-inspector" hidden={inspectorHidden} ref={inspector} key={current.id}>
-			<Divider name="调整属性栏宽度" side="right" change={delta =>
+			<Divider name="调整属性栏宽度" side="right" reset={() => setLayout({ ...layout, propsWidth: undefined })} change={delta =>
 				setLayout({ ...layout, propsWidth: Math.max(240, Math.min(window.innerWidth * .38, inspector.current!.offsetWidth + delta)) })} />
 			{table && <div className="binding-tabs">
 				<div className="choice-list" role="group" aria-label="编辑内容">

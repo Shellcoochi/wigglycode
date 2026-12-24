@@ -12,11 +12,11 @@ export type Panel = 'output' | 'issues' | 'terminal';
 const labels = { output: '输出', issues: '问题', terminal: '终端' } as const;
 
 /** Pointer capture keeps resizing across the canvas iframe. Keyboard arrows move the same divider. */
-export function Divider({ name, side, change }: { name: string; side: 'left' | 'right' | 'bottom'; change: (pixels: number) => void }) {
+export function Divider({ name, side, change, reset }: { name: string; reset: () => void; side: 'left' | 'right' | 'bottom'; change: (pixels: number) => void }) {
 	const origin = useRef(0);
 	const vertical = side !== 'bottom';
 	const direction = side === 'left' ? 1 : -1;
-	return <div className={'divider divider-' + side} role="separator" tabIndex={0} aria-label={name}
+	return <div className={'divider divider-' + side} role="separator" tabIndex={0} aria-label={name} title={name + ' · 双击或按 Home 复位'} onDoubleClick={reset}
 		aria-orientation={vertical ? 'vertical' : 'horizontal'}
 		onPointerDown={event => {
 			origin.current = vertical ? event.clientX : event.clientY;
@@ -29,6 +29,7 @@ export function Divider({ name, side, change }: { name: string; side: 'left' | '
 			origin.current = position;
 		}}
 		onKeyDown={event => {
+			if (event.key === 'Home') { event.preventDefault(); reset(); return; }
 			const arrows = vertical ? ['ArrowLeft', 'ArrowRight'] : ['ArrowUp', 'ArrowDown'];
 			if (!arrows.includes(event.key)) { return; }
 			event.preventDefault();
@@ -36,10 +37,12 @@ export function Divider({ name, side, change }: { name: string; side: 'left' | '
 		}} />;
 }
 
+const defaultHeight = 226;
+
 export function Dock({ panel, show, history, hidden }: {
 	panel?: Panel; show: (panel?: Panel) => void; history: Status[]; hidden: boolean;
 }) {
-	const [height, resize] = useState(226);
+	const [height, resize] = useState(defaultHeight);
 	const [maximized, maximize] = useState(false);
 	const serial = useRef(0);
 	const [sessions, setSessions] = useState<number[]>([]);
@@ -58,7 +61,7 @@ export function Dock({ panel, show, history, hidden }: {
 	const messages = panel === 'issues' ? history.filter(item => item.kind === 'error') : history;
 	return <section className="studio-dock" aria-label="工作区面板" hidden={!panel || hidden}
 		style={{ height: maximized ? '68vh' : height }}>
-		<Divider side="bottom" name="调整底部面板高度" change={delta => {
+		<Divider side="bottom" name="调整底部面板高度" reset={() => { maximize(false); resize(defaultHeight); }} change={delta => {
 			maximize(false);
 			resize(h => Math.max(120, Math.min(window.innerHeight * .68, h + delta)));
 		}} />

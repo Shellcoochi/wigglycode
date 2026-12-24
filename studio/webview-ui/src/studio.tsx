@@ -99,8 +99,15 @@ function Studio() {
 	const [proposal, setProposal] = useState<Proposal>();
 	const [conflict, setConflict] = useState<DocumentState>();
 	const [finding, find] = useState(false);
-	const [panel, showPanel] = useState<Panel>();
+	const [panel, setPanel] = useState<Panel>();
 	const [layout, setLayout] = useState<CanvasLayout>({ viewports: {} });
+	function showPanel(next?: Panel) {
+		if (next && tab === 'pages' && layout.focused) { setLayout(current => ({ ...current, focused: false })); }
+		setPanel(next);
+	}
+	function toggleFocus() {
+		setLayout(current => ({ ...current, focused: !current.focused }));
+	}
 	const [modelNavigation, locateModel] = useState(0);
 	const [projectKey, resetProject] = useState(0);
 	const [graphite, theme] = useState(true);
@@ -159,7 +166,7 @@ function Studio() {
 					if (incoming.opened) {
 						resetProject(key => key + 1);
 						setLayout({ viewports: {} });
-						showPanel(undefined);
+						setPanel(undefined);
 						log([]);
 						setTab('pages');
 						navigate('');
@@ -290,12 +297,18 @@ function Studio() {
 	/** Route the iframe and the workbench through one shortcut handler. DOM constructors differ by document. */
 	function shortcut(event: KeyboardEvent) {
 		if (document.querySelector('dialog[open], [data-form-editor]')) { return; }
+		if (event.key === 'F8' && !event.repeat && !event.isComposing && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey
+			&& tab === 'pages' && !template && !host.home && !preview && !busy) {
+			event.preventDefault();
+			toggleFocus();
+			return;
+		}
 		if (event.isComposing || event.altKey || !(event.ctrlKey || event.metaKey)) { return; }
 		const key = event.key.toLowerCase();
 		if (!template && !host.home && !preview && !busy && (key === 'k' || event.code === 'Backquote')) {
 			event.preventDefault();
 			if (key === 'k') { find(true); }
-			else { showPanel(panel ? undefined : host.desktop ? 'terminal' : 'output'); }
+			else { showPanel(panel && !(layout.focused && tab === 'pages') ? undefined : host.desktop ? 'terminal' : 'output'); }
 			return;
 		}
 		if ((event.target as Element | null)?.closest?.('.shell-viewport')) { return; }
@@ -354,6 +367,8 @@ function Studio() {
 	const isPreview = currentTab === 'pages' && !!preview;
 	const go = (index: Tab) => { setTab(index); setPreview(false); };
 	const openModel = (id: string) => { select(id); go('data'); };
+	const focused = currentTab === 'pages' && !!layout.focused;
+	const visiblePanel = focused ? undefined : panel;
 	const designing = !template && !host.home && !isPreview;
 	function openResource(resource: Resource) {
 		if (resource.tab === 'pages') { navigate(resource.id); }
@@ -415,15 +430,18 @@ function Studio() {
 				{!host.home && <div className="editor-row" hidden={!designing} inert={busy}>
 					<Editors key={projectKey} app={app} route={route} table={table?.id} tab={currentTab} open={openResource}
 						finding={finding} dismiss={() => find(false)} />
+					{currentTab === 'pages' && <ActionButton variant="ghost" icon={focused ? 'restore-dialog' : 'expand-dialog'}
+						aria-pressed={focused} aria-keyshortcuts="F8" title={focused ? '恢复工作区 · F8' : '专注画布 · F8'}
+						onClick={toggleFocus}>{focused ? '恢复工作区' : '专注画布'}<kbd>F8</kbd></ActionButton>}
 				</div>}
-				{!host.home && <Dock key={'dock' + projectKey} panel={panel} show={showPanel} history={history} hidden={!designing} />}
+				{!host.home && <Dock key={'dock' + projectKey} panel={panel} show={showPanel} history={history} hidden={!designing || focused} />}
 			</div>
 		</div>
 		{!template && !host.home && <footer className="row status" role="status">
 			{designing && <div className="panel-controls">
-				<ActionButton variant="ghost" icon="issue-mark" aria-pressed={panel === 'issues'} onClick={() => showPanel(panel === 'issues' ? undefined : 'issues')}>问题 {history.filter(item => item.kind === 'error').length}</ActionButton>
-				<ActionButton variant="ghost" icon="list-ordered" aria-pressed={panel === 'output'} onClick={() => showPanel(panel === 'output' ? undefined : 'output')}>输出</ActionButton>
-				{host.desktop && <ActionButton variant="ghost" icon="terminal" aria-pressed={panel === 'terminal'} onClick={() => showPanel(panel === 'terminal' ? undefined : 'terminal')}>终端</ActionButton>}
+				<ActionButton variant="ghost" icon="issue-mark" aria-pressed={visiblePanel === 'issues'} onClick={() => showPanel(visiblePanel === 'issues' ? undefined : 'issues')}>问题 {history.filter(item => item.kind === 'error').length}</ActionButton>
+				<ActionButton variant="ghost" icon="list-ordered" aria-pressed={visiblePanel === 'output'} onClick={() => showPanel(visiblePanel === 'output' ? undefined : 'output')}>输出</ActionButton>
+				{host.desktop && <ActionButton variant="ghost" icon="terminal" aria-pressed={visiblePanel === 'terminal'} onClick={() => showPanel(visiblePanel === 'terminal' ? undefined : 'terminal')}>终端</ActionButton>}
 			</div>}
 			{status ? <>
 				<span className={status.kind}>{status.message}</span>

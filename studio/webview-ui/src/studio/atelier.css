@@ -246,3 +246,16 @@ html.studio-theme .studio.dialog-host [data-slot=dialog-overlay] { background: #
 .studio.dialog-host .finder-keys { display: flex; align-items: center; justify-content: start; color: var(--quiet); font-size: 11px; }
 .finder-keys kbd { padding: 1px 5px; border: 1px solid var(--line); border-radius: 4px; font-family: inherit; }
 .finder-keys kbd + kbd { margin-left: 8px; }
+
+/* Keep the editor strip scrollable independently of the workspace action. */
+.studio.workbench .editor-row:not([hidden]) { display: flex; align-items: stretch; }
+.editor-row .editor-strip { flex: 1; min-width: 0; }
+.studio .editor-row > button[aria-keyshortcuts] {
+	flex: none;
+	align-self: center;
+	margin-inline: 6px;
+	color: var(--quiet);
+}
+.studio .editor-row > button[aria-pressed=true] { background: var(--tint); color: var(--link); }
+.editor-row kbd { font: inherit; font-size: 10px; border: 1px solid var(--line); border-radius: 3px; padding: 0 4px; }
+.studio .page-sidebar[hidden] { display: none; }

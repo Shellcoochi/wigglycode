@@ -699,3 +699,30 @@ test('表单校验将第一处错误带入视野，修正后可返回核对', as
 	await click('核对数据表');
 	assert.ok(find('dialog[aria-label="确认表单与数据表"]'));
 });
+
+test('专注画布暂时隐藏左右栏和输出，跨模块恢复原工具和实际尺寸', async t => {
+	const { find, click, window, draft } = await workspace(t, storefront());
+	const before = draft();
+	await click('插入组件');
+	await click('按实际尺寸查看');
+	await click('收起属性栏');
+	await click('数据模型');
+	await click('页面设计');
+	assert.equal(find('[role=tab][aria-selected=true]').textContent, '组件');
+	assert.equal(find('.artboard').style.maxWidth, 'none');
+	await click('输出');
+	const focus = () => window.simulate(() => window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'F8' })));
+	await focus();
+	assert.ok(find('.page-sidebar').hidden && find('.studio-dock').hidden);
+	await focus();
+	assert.ok(!find('.page-sidebar').hidden && !find('.studio-dock').hidden);
+	assert.ok(find('.page-inspector').hidden);
+	await click('展开属性栏');
+	const divider = find('.divider-right');
+	const press = key => window.simulate(() => divider.dispatchEvent(new window.KeyboardEvent('keydown', { key, bubbles: true })));
+	await press('ArrowLeft');
+	assert.ok(find('.page-workspace').style.getPropertyValue('--props'));
+	await press('Home');
+	assert.equal(find('.page-workspace').style.getPropertyValue('--props'), '');
+	assert.deepEqual(draft(), before);
+});
