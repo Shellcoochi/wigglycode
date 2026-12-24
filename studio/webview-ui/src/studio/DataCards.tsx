@@ -3,6 +3,8 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import { Checkbox } from '../components/ui/checkbox';
+import { NativeSelect } from '../components/ui/native-select';
 import { useState } from 'react';
 import { displayFields, type Application, type Table } from '../../../src/application';
 import type { DesignerNode, PageSchema } from '../../../src/pageModel';
@@ -34,8 +36,8 @@ export function CardFields({ source, change }: { source: CardSource; change: (so
 	return <fieldset className="card-fields">
 		<legend>显示字段 · 已选 {fields.length} 项</legend>
 		<div>{cardFields(table).map(field => <label key={field.id}>
-			<input type="checkbox" checked={fields.includes(field.id)} onChange={event => change({
-				table, fields: event.target.checked ? [...fields, field.id] : fields.filter(id => id !== field.id)
+			<Checkbox checked={fields.includes(field.id)} onCheckedChange={isChecked => change({
+				table, fields: isChecked ? [...fields, field.id] : fields.filter(id => id !== field.id)
 			})} />
 			<span>{field.label}</span>
 		</label>)}</div>
@@ -55,9 +57,9 @@ export function CardDialog({ app, current, close, save }: {
 	return <Dialog title={current ? '重新生成卡片' : '插入数据卡片'} close={close}
 		confirm={current ? '替换卡片内容' : '插入卡片'} disabled={!fields.length} danger={!!current}
 		onConfirm={() => save(source)}>
-		<label>数据来源<select value={table.id} onChange={event => change(initialCards(app, app.tables[event.target.selectedIndex]))}>
+		<label>数据来源<NativeSelect value={table.id} onChange={event => change(initialCards(app, app.tables[event.target.selectedIndex]))}>
 			{app.tables.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
-		</select></label>
+		</NativeSelect></label>
 		<CardFields source={source} change={change} />
 		{current
 			? <p className="issue">这会替换当前列表中每一项的排版、字段和按钮。原始记录和其他列表保持不变。</p>
@@ -86,22 +88,22 @@ export function ChangeCardSource({ app, page, node, commit }: {
 				commit(changeCardSource(page, node.id, source, target, draft.mapping));
 				close();
 			}}>
-			<label>将「{source.name}」更换为<select required value={draft.targetId ?? ''}
+			<label>将「{source.name}」更换为<NativeSelect required value={draft.targetId ?? ''}
 				onChange={event => setDraft({ targetId: event.target.value, mapping: new Map() })}>
 				<option value="" disabled>选择新表</option>
 				{choices.filter(table => table.id !== source.id).map(table =>
 					<option key={table.id} value={table.id}>{table.name} · {table.id}</option>)}
-			</select></label>
+			</NativeSelect></label>
 			<small>保留原排版。详情入口将打开新表中的当前记录，查看权限由新表决定。</small>
 			{bindings.length > 0 && <strong>字段映射 · 已选 {draft.mapping.size} / {bindings.length}</strong>}
 			{bindings.map(({ node: item, field, path }, index) => <label key={item.id}>
 				{index + 1}. {[...path, item.title || field.label].join(' / ')}{item.title && item.title !== field.label && '（' + field.label + '）'}
-				<select required value={draft.mapping.get(item.id) ?? ''} onChange={event => setDraft({
+				<NativeSelect required value={draft.mapping.get(item.id) ?? ''} onChange={event => setDraft({
 					...draft, mapping: new Map(draft.mapping).set(item.id, event.target.value)
 				})}>
 					<option value="" disabled>选择新字段</option>
 					{fields.map(option => <option key={option.id} value={option.id}>{option.label} · {option.id}</option>)}
-				</select>
+				</NativeSelect>
 			</label>)}
 		</Dialog>}
 	</>;
@@ -111,9 +113,9 @@ export function ChangeCardSource({ app, page, node, commit }: {
 export function FieldPicker({ table, insert }: { table: Table; insert: (id: string) => void }) {
 	return <label className="card-field-picker">
 		<Icon name="add" />
-		<select aria-label="添加字段到卡片" value="" onChange={event => insert(event.target.value)}>
+		<NativeSelect aria-label="添加字段到卡片" value="" onChange={event => insert(event.target.value)}>
 			<option value="" disabled>添加字段</option>
 			{cardFields(table).map(field => <option key={field.id} value={field.id}>{field.label}</option>)}
-		</select>
+		</NativeSelect>
 	</label>;
 }

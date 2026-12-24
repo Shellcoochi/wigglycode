@@ -16,7 +16,7 @@ test('网站与管理页路径可独立设置，拒绝地址冲突，撤销保�
 	const { find, click, edit, draft, window } = await workspace(t, app);
 	await click('设置页面路径');
 	await edit(find('dialog input[placeholder]'), 'store/products');
-	await window.simulate(() => find('dialog input[type="checkbox"]').click());
+	await window.simulate(() => find('dialog [role=checkbox]').click());
 	await click('确定');
 	const page = draft().site.pages[0];
 	assert.equal(page.meta.id, app.site.pages[0].meta.id);
@@ -295,7 +295,7 @@ test('把卡片标题设为详情入口，设计中可继续选择，预览按�
 	const { window, find, canvas, hit, click } = await workspace(t, contentStudio());
 	const title = '[data-record-id="2"] [data-field="title"]';
 	await hit('[data-record-id="3"] [data-field="title"]');
-	const toggle = () => window.simulate(() => find('.text-action input').click());
+	const toggle = () => window.simulate(() => find('.text-action [role=checkbox]').click());
 	await toggle();
 	assert.equal(canvas().querySelectorAll('.site-text-detail').length, 3);
 	await hit(title + ' .site-text-detail');
@@ -348,10 +348,10 @@ test('桌面首页可直接创建自由页面或从表开始，两个入口都�
 
 test('专题页隐藏导航，其他页面共享页头，跨断点调整字号后能恢复继承', async t => {
 	const site = { pages: [blankSitePage('专题'), blankSitePage('主页')], accent: '#136e65', footer: '' };
-	const { click, find, choose, edit, canvas, draft } = await workspace(t, { ...emptyApp(), site });
+	const { pickOption, click, find, choose, edit, canvas, draft } = await workspace(t, { ...emptyApp(), site });
 	await edit(find('.site-inspector input[placeholder="我的应用"]'), '园区服务');
 	assert.equal(canvas().querySelector('.site-brand').textContent, '园区服务');
-	await choose(find('[aria-label="当前页面页头"]'), 'hidden');
+	await pickOption('当前页面页头', '无导航专题页');
 	assert.equal(canvas().querySelector('.site-header'), null);
 	await click('主页');
 	assert.equal(canvas().querySelector('.site-brand').textContent, '园区服务');
@@ -558,10 +558,24 @@ test('本地列表与录入页同步转为关联业务表，撤销不丢原样�
 	assert.match(canvas().body.textContent, /DEMO/);
 	await click('重做');
 	await click('业务页布局');
-	for (const input of window.document.querySelectorAll('dialog input[type=checkbox]')) {
+	for (const input of window.document.querySelectorAll('dialog [role=checkbox]')) {
 		await window.simulate(() => input.click());
 	}
 	await click('应用布局');
 	assert.equal(children(0).at(-1).style.paddingBlock, '8px');
 	assert.equal(children(1).find(node => node.props['data-create']).props['data-open-on-entry'], true);
+});
+
+test('插入组件直接打开组件栏，切换图层后保留组件搜索条件', async t => {
+	const { click, edit, find, window } = await workspace(t, storefront());
+	const active = () => find('[role=tab][aria-selected=true]').textContent;
+	assert.equal(active(), '页面');
+	await click('插入组件');
+	assert.equal(active(), '组件');
+	const search = 'input[aria-label="搜索组件和字段"]';
+	await edit(find(search), '图片');
+	await window.simulate(() => find('[role=tab][id$="-trigger-layers"]').dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true })));
+	assert.equal(active(), '图层');
+	await click('插入组件');
+	assert.equal(find(search).value, '图片');
 });

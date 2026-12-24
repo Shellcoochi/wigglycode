@@ -62,6 +62,8 @@ html.studio-theme .studio :focus-visible { outline: 2px solid var(--ring); outli
 html.studio-theme .studio :is(h1, h2, h3) { color: #18233a; }
 html.studio-theme .studio :is(p, small) { line-height: 1.65; }
 
+html.studio-theme .studio.workbench nav [data-slot="button"] { border-radius: 0; }
+
 /* Reserve the strongest color for the active tool, current selection and primary action. */
 html.studio-theme .workbench > .top { background: white; border-color: var(--line); }
 html.studio-theme .workbench .project { gap: 10px; }
@@ -73,13 +75,13 @@ html.studio-theme .workbench .work-actions { color: #42506a; }
 html.studio-theme .workbench .work-actions button:has(.sparkle) { color: #6841b6; }
 html.studio-theme .workbench footer.status { background: #fbfcfe; }
 
-html.studio-theme .studio [data-slot="button"] { border-radius: 6px; font-weight: 500; }
-html.studio-theme .studio button.bg-primary { color: var(--primary-foreground); background: var(--primary); box-shadow: 0 1px 2px #2e388429; }
-html.studio-theme .studio button.bg-primary:hover { background: #414bc8; }
-html.studio-theme .studio button.bg-destructive { background: var(--destructive); color: white; }
-html.studio-theme .studio button.bg-destructive:hover { background: #a7233c; }
-html.studio-theme .studio button.bg-background { background: white; border-color: var(--border); box-shadow: 0 1px 2px #24376008; }
-html.studio-theme .studio button.bg-background:hover { color: var(--link); background: #fafaff; border-color: #bec7f7; }
+html.studio-theme .studio [data-slot="button"]:not([data-variant="tool"]) { border-radius: 6px; font-weight: 500; }
+html.studio-theme .studio [data-slot="button"].bg-primary { color: var(--primary-foreground); background: var(--primary); box-shadow: 0 1px 2px #2e388429; }
+html.studio-theme .studio [data-slot="button"].bg-primary:hover { background: #414bc8; }
+html.studio-theme .studio [data-slot="button"].bg-destructive { background: var(--destructive); color: white; }
+html.studio-theme .studio [data-slot="button"].bg-destructive:hover { background: #a7233c; }
+html.studio-theme .studio [data-slot="button"].bg-background { background: white; border-color: var(--border); box-shadow: 0 1px 2px #24376008; }
+html.studio-theme .studio [data-slot="button"].bg-background:hover { color: var(--link); background: #fafaff; border-color: #bec7f7; }
 html.studio-theme .studio button:has(.trash):enabled:hover { color: var(--destructive); background: #fff0f2; }
 html.studio-theme .studio :is(select, textarea, input:not([type="checkbox"])) {
 	border-radius: 6px;
@@ -88,7 +90,7 @@ html.studio-theme .studio :is(select, textarea, input:not([type="checkbox"])) {
 html.studio-theme .studio :is(input, textarea)::placeholder { color: #788396; }
 html.studio-theme .studio :is(select, textarea, input:not([type="checkbox"])):focus {
 	border-color: var(--ring);
-	background: white;
+	background-color: white;
 	outline: 0;
 	box-shadow: 0 0 0 3px #606bea20;
 }
@@ -134,7 +136,7 @@ html.studio-theme .studio :is(.start-options, .starts) button:hover {
 html.studio-theme .studio .start-options button:hover h2 { color: inherit; }
 
 html.studio-theme .studio dialog { border-radius: 12px; box-shadow: 0 8px 24px #19274714, 0 22px 60px #16214226; }
-html.studio-theme .studio dialog::backdrop { background: #15234148; }
+html.studio-theme .studio [data-slot=dialog-overlay] { background: #15234148; }
 html.studio-theme .studio dialog footer { background: #fbfcff; }
 html.studio-theme .studio .workflow-map { box-shadow: var(--elevation); }
 html.studio-theme .studio .access-tabs button { margin-bottom: -1px; border-radius: 0; padding: 8px 0; background: transparent; }

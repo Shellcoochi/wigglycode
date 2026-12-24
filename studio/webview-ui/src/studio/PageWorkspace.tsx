@@ -3,6 +3,8 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import { Checkbox } from '../components/ui/checkbox';
+import { NativeSelect } from '../components/ui/native-select';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { customerApp, emptyApp, pageCount, tablePageId, validateApplication, type Application } from '../../../src/application';
 import type { DesignScope } from '../../../src/designScope';
@@ -15,6 +17,8 @@ import { changeLayout, deviceAt, type Device } from '../../../src/pageLayout';
 import { blankSitePage, cardPage, collectionBlock, portalTemplate } from '../../../src/site';
 import { contentStudio, dataHub, expenseApproval, salesBoard, storefront, venueBooking } from '../../../src/starters';
 import { host } from './host';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '../components/ui/tabs';
+import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
 import { Canvas, type CardOccurrence } from './Canvas';
 import { PageBatch } from './PageBatch';
@@ -65,15 +69,15 @@ function NewPage({ close, add, app, start, batch }: {
 	}}>
 		<label>页面名称<Input autoFocus required value={name} placeholder="例如 首页、产品中心、关于我们" onChange={e => setName(e.target.value)} /></label>
 		<div className="row choice-list">
-			<button type="button" onClick={() => setBulk(true)}><Icon name="layers" />成组建页</button>
-			<button type="button" aria-pressed={kind === 'blank'} onClick={() => setKind('blank')}><Icon name="browser" />自由页面</button>
-			{source && <button type="button" aria-pressed={kind === 'cards'} onClick={() => setKind('cards')}><Icon name="layout" />数据卡片</button>}
-			{source && <button type="button" aria-pressed={kind === 'board'} onClick={() => setKind('board')}><Icon name="dashboard" />数据看板</button>}
+			<Button variant="tool" size="tool" type="button" onClick={() => setBulk(true)}><Icon name="layers" />成组建页</Button>
+			<Button variant="tool" size="tool" type="button" aria-pressed={kind === 'blank'} onClick={() => setKind('blank')}><Icon name="browser" />自由页面</Button>
+			{source && <Button variant="tool" size="tool" type="button" aria-pressed={kind === 'cards'} onClick={() => setKind('cards')}><Icon name="layout" />数据卡片</Button>}
+			{source && <Button variant="tool" size="tool" type="button" aria-pressed={kind === 'board'} onClick={() => setKind('board')}><Icon name="dashboard" />数据看板</Button>}
 		</div>
-		{kind !== 'blank' && source ? <label>数据来源<select value={source.table.id}
+		{kind !== 'blank' && source ? <label>数据来源<NativeSelect value={source.table.id}
 			onChange={event => setSource(initialCards(app, app.tables[event.target.selectedIndex]))}>
 			{app.tables.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
-		</select></label> : <small>自行组合标题、图片、按钮等区块，无需数据表。</small>}
+		</NativeSelect></label> : <small>自行组合标题、图片、按钮等区块，无需数据表。</small>}
 		{kind === 'cards' && source && <CardFields source={source} change={setSource} />}
 		{app.access && <small className="issue">新页面默认仅在设计中可见。请在「权限」中为角色开放页面和所用数据表的查看权限。</small>}
 		<div className="stack more-pages">
@@ -114,9 +118,9 @@ function SelectionPath({ editing }: { editing: PageEditing }) {
 		const { id, title } = current;
 		const list = current === card;
 		path.unshift(<li key={id}>
-			<button onClick={() => select(id)} aria-current={node === current ? 'location' : undefined}>
+			<Button variant="tool" size="tool" type="button" onClick={() => select(id)} aria-current={node === current ? 'location' : undefined}>
 				{list ? table!.name + '列表' : title}
-			</button>
+			</Button>
 			{list && node !== card && <span>每项</span>}
 		</li>);
 		current = findNode(findParentNodeId(page.components, id)!, page.components);
@@ -127,7 +131,7 @@ function SelectionPath({ editing }: { editing: PageEditing }) {
 		element.scrollLeft = element.scrollWidth;
 	}, [node?.id]);
 	return <ol ref={trail} className="selection-path" aria-label="选中位置">
-		<li><button onClick={() => select()} aria-current={!node ? 'location' : undefined}>{page.meta.name}</button></li>
+		<li><Button variant="tool" size="tool" type="button" onClick={() => select()} aria-current={!node ? 'location' : undefined}>{page.meta.name}</Button></li>
 		{path}
 	</ol>;
 }
@@ -154,11 +158,13 @@ export function PageWorkspace({ app, update, send, scopeRef, base, layouts, temp
 	const role = preview && !template ? app.access?.roles.find(item => item.id === identity?.roleId) : undefined;
 	const visible = template ?? app;
 	const site = visible.site;
+	const [tool, setTool] = useState('pages');
 	const [pageFilter, filterPages] = useState('');
 	const items = [
 		...(site?.pages.map((page, index) => ({ id: page.meta.id, title: page.meta.name, group: page.meta.menuGroup, icon: index === 0 ? 'home' : 'browser' })) ?? []),
 		...visible.pages.map(page => ({ id: tablePageId(page.tableId), title: page.title, group: undefined, icon: 'table' }))
 	];
+	const matches = items.filter(item => items.length === 1 || [item.group, item.title].join(' ').toLowerCase().includes(pageFilter.trim().toLowerCase()));
 	const current = items.find(item => item.id === (template ? templatePage : route)) ?? items[0];
 	const [actor, setActor] = useState('');
 	const actors = useMemo(() => role && role.id !== app.access?.publicRoleId ? app.access!.organizations
@@ -187,6 +193,7 @@ export function PageWorkspace({ app, update, send, scopeRef, base, layouts, temp
 	}, [selected, mode, selection?.column]);
 	const editing = documentPage && !preview && !template ? pageEditing({ app, update }, documentPage, selected, pick, locate, table) : undefined;
 	function openPalette() {
+		setTool('components');
 		collapse(false);
 		requestAnimationFrame(() => search.current?.select());
 	}
@@ -298,18 +305,26 @@ export function PageWorkspace({ app, update, send, scopeRef, base, layouts, temp
 	}
 	const hidden = expanded || collapsed;
 	return <div className="page-workspace" data-expanded={expanded} data-collapsed={hidden}>
-		{!expanded && current && !collapsed && <div className="page-sidebar">
-			<div className="page-rail">
-				<div className="row rail-heading"><h2 className="grow">页面</h2>
-					{site && <ActionButton icon="table" title="逐页编辑" onClick={() => show('contents')} />}
-					<ActionButton icon="add" variant="ghost" onClick={() => show('add')}>添加页面</ActionButton>
+		{!expanded && current && !collapsed && <Tabs className="page-sidebar" value={editing ? tool : 'pages'} onValueChange={setTool}>
+			{/* Keep inactive tools mounted so switching preserves search and expanded layers. */}
+			{editing && <TabsList aria-label="设计工具">
+				<TabsTrigger value="pages"><Icon name="browser" />页面</TabsTrigger>
+				<TabsTrigger value="layers"><Icon name="layers" />图层</TabsTrigger>
+				<TabsTrigger value="components"><Icon name="package" />组件</TabsTrigger>
+			</TabsList>}
+			<TabsContent forceMount value="pages" className="page-rail">
+				<div className="row rail-heading"><h2 className="grow">全部页面 <small>{items.length}</small></h2>
+					{site && <ActionButton variant="ghost" icon="table" title="逐页编辑" onClick={() => show('contents')} />}
+					<ActionButton icon="add" variant="ghost" title="添加页面" onClick={() => show('add')} />
 				</div>
-				{site && <ActionButton icon="table" onClick={() => show('business')}>绑定业务表</ActionButton>}
-				{site && app.tables.length > 0 && <ActionButton icon="layout" onClick={() => show('businessLayout')}>业务页布局</ActionButton>}
-				{items.length > 1 && <Input type="search" placeholder="搜索页面或分组" aria-label="搜索页面或分组" value={pageFilter} onChange={event => filterPages(event.target.value)} />}
-				<div className="page-links">{items.filter(item => items.length === 1 || [item.group, item.title].join(' ').toLowerCase().includes(pageFilter.trim().toLowerCase())).map(item => <button key={item.id} aria-current={item === current ? 'page' : undefined} onClick={() => navigate(item.id)}>
-					<Icon name={item.icon} /><span>{item.group && <small>{item.group} / </small>}{item.title}</span>
-				</button>)}</div>
+				{items.length > 1 && <label className="palette-search"><Icon name="search" />
+					<Input type="search" placeholder="搜索页面或分组" aria-label="搜索页面或分组" value={pageFilter} onChange={event => filterPages(event.target.value)} />
+				</label>}
+				<div className="page-links">{matches.map(item => <Button variant="ghost" key={item.id} title={[item.group, item.title].filter(Boolean).join(' / ')}
+					aria-current={item === current ? 'page' : undefined} onClick={() => navigate(item.id)}>
+					<Icon name={item.icon} /><span className="page-caption"><span>{item.title}</span>{item.group && <small>{item.group}</small>}</span>
+				</Button>)}
+				{!matches.length && <small role="status">没有匹配的页面</small>}</div>
 				<div className="page-options">
 					<ActionButton icon="link" variant="ghost" title="设置页面路径" onClick={() => {
 						const target = page?.meta ?? app.pages.find(item => item.tableId === table!.id)!;
@@ -324,14 +339,24 @@ export function PageWorkspace({ app, update, send, scopeRef, base, layouts, temp
 						<ActionButton icon="trash" variant="ghost" title="删除页面" onClick={() => show('delete')} />
 					</>}
 				</div>
-				{editing && <PageLayers drag={drag} key={current.id} page={editing.page} selected={selected} pick={pick} move={moveNode} />}
-			</div>
-			{editing && <PagePalette key={current.id} editing={editing} drag={drag} search={search} />}
+				{site && <div className="rail-data">
+					<ActionButton icon="table" variant="ghost" onClick={() => show('business')}>绑定业务表</ActionButton>
+					{app.tables.length > 0 && <ActionButton icon="layout" variant="ghost" onClick={() => show('businessLayout')}>业务页布局</ActionButton>}
+				</div>}
+			</TabsContent>
+			{editing && <>
+				<TabsContent forceMount value="layers" className="page-rail">
+					<PageLayers drag={drag} key={current.id} page={editing.page} selected={selected} pick={pick} move={moveNode} />
+				</TabsContent>
+				<TabsContent forceMount value="components" className="component-rail">
+					<PagePalette key={current.id} editing={editing} drag={drag} search={search} />
+				</TabsContent>
+			</>}
 			<div className="rail-bottom">
 				{host.desktop && <ActionButton variant="ghost" icon="home" onClick={() => send('showHome')}>应用与模板</ActionButton>}
 				<ActionButton variant="ghost" icon="folder-opened" onClick={() => send('importDesign')}>导入设计</ActionButton>
 			</div>
-		</div>}
+		</Tabs>}
 		{current ? <div className="canvas-area">
 			<div className="canvas-tools">
 				<div className="row">
@@ -342,23 +367,23 @@ export function PageWorkspace({ app, update, send, scopeRef, base, layouts, temp
 					<div className="devices">{(Object.keys(devices) as Device[]).map(id =>
 					<ActionButton key={id} icon={devices[id].icon} title={devices[id].title} variant="ghost" aria-pressed={device === id} onClick={() => setViewport(sizes[id])} />
 					)}</div>
-					<input aria-label="画布宽度" type="range" min="320" max="1920" value={viewport} onChange={event => setViewport(event.target.valueAsNumber)} />
+					<Input aria-label="画布宽度" type="range" min="320" max="1920" value={viewport} onChange={event => setViewport(event.target.valueAsNumber)} />
 					<output>{viewport} px</output>
 				</div>
 				{template ? <div className="row">
 					<ActionButton icon="close" variant="ghost" onClick={leave}>退出预览</ActionButton>
 					<ActionButton icon="add" variant="default" onClick={() => useTemplate(template)}>{app.tables.length ? '添加到当前应用' : '使用模板'}</ActionButton>
 				</div> : preview && app.access ? <div className="preview-role">
-					<label><Icon name="person" /><select aria-label="预览角色" value={role?.id ?? ''} onChange={event =>
+					<label><Icon name="person" /><NativeSelect aria-label="预览角色" value={role?.id ?? ''} onChange={event =>
 						setIdentity({ roleId: event.target.value, pageId: viewing?.id })}>
 						<option value="">全部操作</option>
 						{app.access.roles.map(item => <option key={item.id} value={item.id}>
 							{item.name}{item.id === app.access!.publicRoleId ? ' · 未登录' : ''}
 						</option>)}
-					</select></label>
-					{viewer && <select aria-label="预览成员" value={viewer.id} onChange={event => setActor(event.target.value)}>
+					</NativeSelect></label>
+					{viewer && <NativeSelect aria-label="预览成员" value={viewer.id} onChange={event => setActor(event.target.value)}>
 						{actors.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
-					</select>}
+					</NativeSelect>}
 					<small>{emptyPreview ? '临时数据' : '示例无归属'}{role && !viewer && role.id !== app.access.publicRoleId && ' · 未分配组织'}</small>
 				</div> : <small>{preview ? emptyPreview ? '交互预览 · 临时数据' : '交互预览 · 示例数据' : editing?.card ? '编辑全部卡片' : '双击改字 · 拖动排版'}</small>}
 			</div>
@@ -389,43 +414,43 @@ export function PageWorkspace({ app, update, send, scopeRef, base, layouts, temp
 			<h1>从空白开始搭建</h1>
 			<p>先选一个起点。进入工作台后，页面、表单和数据都可以继续添加和调整。</p>
 			<div className="start-actions">
-				<button title={host.home ? '新建空白应用' : '添加页面'} onClick={() => host.home ? add(blankSitePage('首页')) : show('add')}>
+				<Button variant="tool" size="tool" type="button" title={host.home ? '新建空白应用' : '添加页面'} onClick={() => host.home ? add(blankSitePage('首页')) : show('add')}>
 					<span className="start-illustration"><Icon name="browser" /></span>
 					<strong>{host.home ? '新建空白应用' : '添加页面'}<Icon name="chevron-right" /></strong>
 					<small>从空白画布开始，拖入标题、图片和按钮，自由安排页面布局。</small>
-				</button>
-				<button title="从表单开始" onClick={() => show('form')}>
+				</Button>
+				<Button variant="tool" size="tool" type="button" title="从表单开始" onClick={() => show('form')}>
 					<span className="start-illustration"><Icon name="form-builder" /></span>
 					<strong>从表单开始<Icon name="chevron-right" /></strong>
 					<small>选择输入控件，设置必填项，自动生成数据表和管理列表。</small>
-				</button>
-				<button title="从数据表开始" onClick={() => show('data')}>
+				</Button>
+				<Button variant="tool" size="tool" type="button" title="从数据表开始" onClick={() => show('data')}>
 					<span className="start-illustration"><Icon name="table" /></span>
 					<strong>从数据表开始<Icon name="chevron-right" /></strong>
 					<small>先定义字段和表关系，再把数据接入表单、列表或看板。</small>
-				</button>
+				</Button>
 			</div>
 			<details className="start-examples">
 				<summary>探索示例应用</summary>
 				<div className="start-options">
-					<button onClick={portal}><Icon name="globe" /><h2>门户网站</h2><small>首页、作品、关于</small></button>
-					<button onClick={() => openTemplate(customerApp())}><Icon name="table" /><h2>客户管理</h2><small>业务表单和关联数据</small></button>
-					<button onClick={() => openTemplate(dataHub())}><Icon name="refresh" /><h2>数据同步</h2><small>门店 CSV、线上 JSON 合并客户</small></button>
-					<button onClick={() => openTemplate(contentStudio())}><Icon name="note" /><h2>内容管理</h2><small>草稿、审核、定时发布与版本历史</small></button>
-					<button onClick={() => openTemplate(salesBoard())}><Icon name="dashboard" /><h2>销售看板</h2><small>指标、分组与订单，成员登录</small></button>
-					<button onClick={() => openTemplate(expenseApproval())}><Icon name="layers" /><h2>费用报销</h2><small>申请、审批、退回与重提</small></button>
-					<button onClick={() => openTemplate(venueBooking())}><Icon name="form-builder" /><h2>场地申请</h2><small>工号回填、主管审批与行政分配</small></button>
-					<button onClick={() => openTemplate(storefront())}><Icon name="package" /><h2>购物商城</h2><small>商品、购物车与会员订单</small></button>
+					<Button variant="tool" size="tool" type="button" onClick={portal}><Icon name="globe" /><h2>门户网站</h2><small>首页、作品、关于</small></Button>
+					<Button variant="tool" size="tool" type="button" onClick={() => openTemplate(customerApp())}><Icon name="table" /><h2>客户管理</h2><small>业务表单和关联数据</small></Button>
+					<Button variant="tool" size="tool" type="button" onClick={() => openTemplate(dataHub())}><Icon name="refresh" /><h2>数据同步</h2><small>门店 CSV、线上 JSON 合并客户</small></Button>
+					<Button variant="tool" size="tool" type="button" onClick={() => openTemplate(contentStudio())}><Icon name="note" /><h2>内容管理</h2><small>草稿、审核、定时发布与版本历史</small></Button>
+					<Button variant="tool" size="tool" type="button" onClick={() => openTemplate(salesBoard())}><Icon name="dashboard" /><h2>销售看板</h2><small>指标、分组与订单，成员登录</small></Button>
+					<Button variant="tool" size="tool" type="button" onClick={() => openTemplate(expenseApproval())}><Icon name="layers" /><h2>费用报销</h2><small>申请、审批、退回与重提</small></Button>
+					<Button variant="tool" size="tool" type="button" onClick={() => openTemplate(venueBooking())}><Icon name="form-builder" /><h2>场地申请</h2><small>工号回填、主管审批与行政分配</small></Button>
+					<Button variant="tool" size="tool" type="button" onClick={() => openTemplate(storefront())}><Icon name="package" /><h2>购物商城</h2><small>商品、购物车与会员订单</small></Button>
 				</div>
 			</details>
 		</div>}
 		{!expanded && current && <div className="page-inspector" ref={inspector} key={current.id}>
 			{table && <div className="binding-tabs">
 				<div className="choice-list" role="group" aria-label="编辑内容">
-					<button aria-pressed={!mode} onClick={() => setMode()}>设计</button>
-					<button aria-pressed={mode === 'columns'} onClick={() => setMode('columns')}>列表</button>
-					<button aria-pressed={mode === 'filters'} onClick={() => setMode('filters')}>筛选</button>
-					<button aria-pressed={mode === 'fields'} title="新增与编辑表单" onClick={() => setMode('fields')}>表单</button>
+					<Button variant="tool" size="tool" type="button" aria-pressed={!mode} onClick={() => setMode()}>设计</Button>
+					<Button variant="tool" size="tool" type="button" aria-pressed={mode === 'columns'} onClick={() => setMode('columns')}>列表</Button>
+					<Button variant="tool" size="tool" type="button" aria-pressed={mode === 'filters'} onClick={() => setMode('filters')}>筛选</Button>
+					<Button variant="tool" size="tool" type="button" aria-pressed={mode === 'fields'} title="新增与编辑表单" onClick={() => setMode('fields')}>表单</Button>
 				</div>
 			</div>}
 			{table && mode ? <Pages key={table.id} app={app} update={update} send={send} table={table} mode={mode}
@@ -465,7 +490,7 @@ export function PageWorkspace({ app, update, send, scopeRef, base, layouts, temp
 		}}>
 			<label>访问路径<Input autoFocus value={path} placeholder={current.id} onChange={event => setPath(event.target.value)} /></label>
 			<small>发布地址以 #/{path.trim() || current.id} 结尾。清空可恢复默认路径。</small>
-			{page && <label><input type="checkbox" checked={inMenu} onChange={event => setInMenu(event.target.checked)} />在网站导航中显示</label>}
+			{page && <label><Checkbox checked={inMenu} onCheckedChange={isChecked => setInMenu(isChecked)} />在网站导航中显示</label>}
 			<small>访问权限由角色控制，修改路径不会改变授权。</small>
 		</Dialog>}
 		{dialog === 'rename' && page && <Dialog title="重命名页面" confirm="确定" close={() => show(undefined)}

@@ -3,6 +3,8 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import { Button } from '../components/ui/button';
+import { NativeSelect } from '../components/ui/native-select';
 import { useState } from 'react';
 import { validateApplication, type Table } from '../../../src/application';
 import { importFields, type SyncSource } from '../../../src/dataSync';
@@ -48,18 +50,18 @@ function SourceEditor({ table, source, save, close }: {
 
 	return <Dialog title={source ? '编辑数据源' : '添加数据源'} confirm="保存映射" close={close} onConfirm={confirm} disabled={busy}>
 		<label>来源名称<Input required value={name} placeholder="例如 门店名单" onChange={event => rename(event.target.value)} /></label>
-		<label>文件格式<select value={format} disabled={busy} onChange={event => {
+		<label>文件格式<NativeSelect value={format} disabled={busy} onChange={event => {
 			choose(event.target.value as SyncSource['format']);
 			suggest([]);
 			issue('');
 		}}>
 			<option value="csv">CSV · 首行为列名</option><option value="json">JSON · 对象数组</option>
-		</select></label>
-		<label>匹配键<select value={key} onChange={event => match(event.target.value)}>
+		</NativeSelect></label>
+		<label>匹配键<NativeSelect value={key} onChange={event => match(event.target.value)}>
 			{keys.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
-		</select></label>
+		</NativeSelect></label>
 		<small>按唯一值匹配，匹配时更新映射字段，否则新增。选填字段留空则不同步。</small>
-		<label>读取样例列名（选填）<input type="file" key={format} disabled={busy} accept={'.' + format} onChange={event => {
+		<label>读取样例列名（选填）<Input type="file" key={format} disabled={busy} accept={'.' + format} onChange={event => {
 			const file = event.target.files?.[0];
 			if (file) { void inspect(file); }
 			event.target.value = '';
@@ -72,11 +74,11 @@ function SourceEditor({ table, source, save, close }: {
 			const label = field.label + '的来源列';
 			const change = (column: string) => assign({ ...columns, [field.id]: column });
 			return <div className="row" key={field.id}>
-				{headers.length ? <select className="grow" aria-label={label} required={required}
+				{headers.length ? <NativeSelect className="grow" aria-label={label} required={required}
 					value={headers.includes(value) ? value : ''} onChange={event => change(event.target.value)}>
 					<option value="">{required ? '请选择列' : '不同步'}</option>
 					{headers.map(column => <option key={column} value={column}>{column}</option>)}
-				</select> : <Input className="grow" value={value} required={required} aria-label={label}
+				</NativeSelect> : <Input className="grow" value={value} required={required} aria-label={label}
 					placeholder="输入列名" onChange={event => change(event.target.value)} />}
 				<span className="grow">→ {field.label}{required && ' *'}</span>
 			</div>;
@@ -107,9 +109,9 @@ export function SyncSources({ app, table, update }: Pick<Editor, 'app' | 'update
 		{!keys.length || !app.access ? <small>请开启角色权限，并设置一个唯一的文本或数字字段。</small> :
 			<small>支持 CSV 和 JSON。成员需具备管理页、新增、编辑和映射字段读写权限。</small>}
 		{sources.map((source, i) => <div key={source.id} className="row property">
-			<button className="grow" onClick={() => edit(i)}>{source.name} · {source.format.toUpperCase()}
+			<Button variant="tool" size="tool" type="button" className="grow" onClick={() => edit(i)}>{source.name} · {source.format.toUpperCase()}
 				<br /><small>按{fieldFor(table, source.key).label}匹配 · {source.mappings.length} 列</small>
-			</button>
+			</Button>
 			<ActionButton icon="trash" variant="ghost" title={'移除' + source.name} onClick={() => apply(sources.filter(item => item !== source))} />
 		</div>)}
 		{index !== undefined && <SourceEditor table={table} source={sources[index]} close={close} save={source => {

@@ -3,6 +3,10 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import { Button } from '../components/ui/button';
+import { Checkbox } from '../components/ui/checkbox';
+import { SelectSetter } from '../components/web-designer/setter/select-setter';
+import { NativeSelect } from '../components/ui/native-select';
 import { useState } from 'react';
 import { actionIssue, organizationPath, publicGrant, readableFields, requiredWorkflowFields, writableFields,
 	type Access, type AccessAction, type Grant, type Organization, type Role } from '../../../src/access';
@@ -71,7 +75,7 @@ function TableGrant({ app, role, table, save }: GrantEditor & { table: Table }) 
 		? [...role.grants, { pageId, actions: ['view'], readFields: allowed.map(field => field.id) }]
 		: role.grants.filter(item => item.pageId !== pageId));
 	const heading = <label className="table-access">
-		<input type="checkbox" aria-label={table.name + ' · 查看数据'} checked={!!grant} onChange={event => toggleTable(event.target.checked)} />
+		<Checkbox aria-label={table.name + ' · 查看数据'} checked={!!grant} onCheckedChange={isChecked => toggleTable(isChecked)} />
 		<strong>{table.name}</strong>查看数据
 	</label>;
 	if (!grant) { return <section className="grant-table">{heading}</section>; }
@@ -99,35 +103,33 @@ function TableGrant({ app, role, table, save }: GrantEditor & { table: Table }) 
 	return <section className="grant-table stack">
 		<div className="row">{heading}
 			{!guest && <label className="scope-select">记录范围
-				<select aria-label={table.name + ' · 记录范围'} value={scope}
-					onChange={event => change({ scope: event.target.value as Grant['scope'] })}>
-					{Object.entries(scopeLabels).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
-				</select>
+				<SelectSetter label={table.name + ' · 记录范围'} value={scope} onChange={scope => change({ scope })}
+					options={Object.entries(scopeLabels).map(([value, label]) => ({ value, label }))} />
 			</label>}
 		</div>
 		{!guest && table.workflow?.transitions.some(step => step.assignment && step.roleId === role.id) && <label>
-			<input type="checkbox" aria-label={table.name + ' · 仅看待办'} checked={!!grant.pendingOnly}
-				onChange={event => change({ pendingOnly: event.target.checked })} />仅看待办（本组织待领取或本人已领取）</label>}
+			<Checkbox aria-label={table.name + ' · 仅看待办'} checked={!!grant.pendingOnly}
+				onCheckedChange={isChecked => change({ pendingOnly: isChecked })} />仅看待办（本组织待领取或本人已领取）</label>}
 		{!table.workflow && !table.publication && !table.catalog && <label>
-			<input type="checkbox" aria-label={table.name + ' · 仅汇总'} checked={!!grant.summaryOnly}
+			<Checkbox aria-label={table.name + ' · 仅汇总'} checked={!!grant.summaryOnly}
 				disabled={grant.actions.length > 1}
-				onChange={event => save(role.grants.map(item => {
+				onCheckedChange={isChecked => save(role.grants.map(item => {
 					if (item !== grant) { return item; }
-					const next = { ...grant, summaryOnly: event.target.checked };
+					const next = { ...grant, summaryOnly: isChecked };
 					if (next.summaryOnly) { delete next.writeFields; }
 					return next;
 				}))} />仅汇总（先取消管理页及其他操作，禁止读取明细）</label>}
-		{table.sources && !guest && <label><input type="checkbox" aria-label={table.name + ' · 数据同步'}
-			checked={grant.sync !== false} onChange={event => change({ sync: event.target.checked })} />允许数据同步（仍需管理页、新增、编辑与映射字段权限）</label>}
+		{table.sources && !guest && <label><Checkbox aria-label={table.name + ' · 数据同步'}
+			checked={grant.sync !== false} onCheckedChange={isChecked => change({ sync: isChecked })} />允许数据同步（仍需管理页、新增、编辑与映射字段权限）</label>}
 		{guest ? <small>访客可查看全部记录中的已授权字段，不能进入管理页、写入或导出。</small> : <>
 			<small>{scopeHelp}取消查看数据会移除本表的所有授权。</small>
 			{grant.actions.includes('update') && !hasEditor && <small>表单中没有可写字段，页面不显示编辑按钮。请调整表单或字段权限。</small>}
 			<div className="grant-options">
 				{operations.map(action => <label key={action}>
-					<input type="checkbox" aria-label={table.name + ' · ' + actionLabels[action]} checked={grant.actions.includes(action)}
-						disabled={grant.summaryOnly || !!reasons.get(action)} onChange={event => {
-							const next = checked(grant.actions, action, event.target.checked);
-							change({ actions: action === 'manageOrders' && !event.target.checked ? next.filter(item => item !== 'fulfill') : next });
+					<Checkbox aria-label={table.name + ' · ' + actionLabels[action]} checked={grant.actions.includes(action)}
+						disabled={grant.summaryOnly || !!reasons.get(action)} onCheckedChange={isChecked => {
+							const next = checked(grant.actions, action, isChecked);
+							change({ actions: action === 'manageOrders' && !isChecked ? next.filter(item => item !== 'fulfill') : next });
 						}} />
 					{actionLabels[action]}
 				</label>)}
@@ -155,11 +157,11 @@ function TableGrant({ app, role, table, save }: GrantEditor & { table: Table }) 
 								: derived.has(id) ? '按表单规则回填' : !mutable ? '状态由专用操作修改' : table.workflow?.nodeOnly?.includes(id) ? '仅流程可填' : required ? '新增必填' : '';
 						return <tr key={id}>
 							<th scope="row">{field.label}{note && <small>{note}</small>}</th>
-							<td><input type="checkbox" aria-label={field.label + ' · 可读'} checked={visible} disabled={missing || required || !!flow || order || disable}
-								onChange={event => changeRead(id, event.target.checked)} /></td>
-							{!guest && <td>{mutable ? <input type="checkbox" aria-label={field.label + ' · 可写'}
+							<td><Checkbox aria-label={field.label + ' · 可读'} checked={visible} disabled={missing || required || !!flow || order || disable}
+								onCheckedChange={isChecked => changeRead(id, isChecked)} /></td>
+							{!guest && <td>{mutable ? <Checkbox aria-label={field.label + ' · 可写'}
 								checked={write.includes(id)} disabled={!visible || required}
-								onChange={event => change({ writeFields: checked(write, id, event.target.checked) })} />
+								onCheckedChange={isChecked => change({ writeFields: checked(write, id, isChecked) })} />
 								: <span aria-label="由状态操作控制">—</span>}</td>}
 						</tr>;
 					})}</tbody>
@@ -190,12 +192,12 @@ function Grants({ app, role, save }: GrantEditor) {
 			<h4>网站页面</h4>
 			{pages.length > 1 && <div className="row">
 				<Input type="search" aria-label="搜索授权页面" placeholder="页面、分组或数据表" value={query} onChange={event => setQuery(event.target.value)} />
-				<label><input type="checkbox" checked={bound} onChange={event => setBound(event.target.checked)} />只看业务页面</label>
+				<label><Checkbox checked={bound} onCheckedChange={isChecked => setBound(isChecked)} />只看业务页面</label>
 			</div>}
 			<div className="grant-options">
 				{entries.map(({ meta, tables }) => <label key={meta.id}>
-					<input type="checkbox" aria-label={meta.name + ' · 查看页面'} checked={role.grants.some(item => item.pageId === meta.id)}
-						onChange={event => save(event.target.checked ? [...role.grants, { pageId: meta.id, actions: ['view'] }]
+					<Checkbox aria-label={meta.name + ' · 查看页面'} checked={role.grants.some(item => item.pageId === meta.id)}
+						onCheckedChange={isChecked => save(isChecked ? [...role.grants, { pageId: meta.id, actions: ['view'] }]
 							: role.grants.filter(item => item.pageId !== meta.id))} />
 					{meta.menuGroup && meta.menuGroup + ' / '}{meta.name}
 					{!!tables.length && <small> · {tables.join('、')}</small>}
@@ -224,8 +226,8 @@ function RoleOrganizations({ access, role, assign, add }: {
 		{guest && <small>未登录访客无需加入组织。这里的设置仅影响使用此角色的成员。</small>}
 		{access.organizations.length ? <div className="grant-options">
 			{access.organizations.map(item => <label key={item.id}>
-				<input type="checkbox" aria-label={item.name + ' · 分配角色'} checked={item.roleIds.includes(role.id)}
-					onChange={event => assign(item, event.target.checked)} />{item.name}
+				<Checkbox aria-label={item.name + ' · 分配角色'} checked={item.roleIds.includes(role.id)}
+					onCheckedChange={isChecked => assign(item, isChecked)} />{item.name}
 			</label>)}
 		</div> : <ActionButton icon="add" variant="ghost" onClick={add}>新增组织</ActionButton>}
 	</section>;
@@ -237,7 +239,7 @@ function ParentOrganization({ organizations, item, change }: {
 }) {
 	const byId = new Map(organizations.map(org => [org.id, org]));
 	const candidates = organizations.filter(org => !organizationPath(byId, org).has(item.id));
-	return <label>上级组织<select aria-label="上级组织" value={item.parentId ?? ''} onChange={event => {
+	return <label>上级组织<NativeSelect aria-label="上级组织" value={item.parentId ?? ''} onChange={event => {
 		const next = { ...item };
 		if (event.target.value) { next.parentId = event.target.value; }
 		else { delete next.parentId; }
@@ -245,7 +247,7 @@ function ParentOrganization({ organizations, item, change }: {
 	}}>
 		<option value="">无上级</option>
 		{candidates.map(org => <option key={org.id} value={org.id}>{org.name}</option>)}
-	</select></label>;
+	</NativeSelect></label>;
 }
 
 /** Copy only deployment commands. The resulting member token never enters the designer. */
@@ -286,13 +288,13 @@ function Members({ access, organization, role, select }: {
 		<p>先发布当前权限配置。在目标应用目录中执行命令，确保 DATA_DIR 指向对应的部署数据库。请妥善保管终端返回的令牌。</p>
 		<div className="access-fields">
 			<label>成员名<Input value={member} placeholder="输入成员名" onChange={event => setMember(event.target.value)} /></label>
-			<label>所属组织<select value={organization?.id ?? ''} onChange={event => select('organizations', event.target.value)}>
+			<label>所属组织<NativeSelect value={organization?.id ?? ''} onChange={event => select('organizations', event.target.value)}>
 				{access.organizations.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
-			</select></label>
-			<label>分配角色<select disabled={!allowed.length} value={assigned?.id ?? ''} onChange={event => select('roles', event.target.value)}>
+			</NativeSelect></label>
+			<label>分配角色<NativeSelect disabled={!allowed.length} value={assigned?.id ?? ''} onChange={event => select('roles', event.target.value)}>
 				<option value="" disabled>请选择角色</option>
 				{allowed.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
-			</select></label>
+			</NativeSelect></label>
 		</div>
 		{member && !valid && <p className="error" role="alert">成员名只能包含文字、数字、短横线和下划线。</p>}
 		{!allowed.length && <small>请在「组织管理」中为组织添加可分配的角色。</small>}
@@ -379,28 +381,26 @@ export function AccessPanel({ app, update }: Pick<Editor, 'app' | 'update'>) {
 			<ActionButton icon="unlock" variant="ghost" onClick={() => setChange({ kind: 'disable' })}>关闭访问控制</ActionButton>
 		</div>
 		<div className="row access-tabs">
-			{(Object.keys(tabs) as (keyof typeof tabs)[]).map(id => <button key={id} aria-pressed={tab === id}
-				onClick={() => { setTab(id); setError(''); }}>{tabs[id]}</button>)}
+			{(Object.keys(tabs) as (keyof typeof tabs)[]).map(id => <Button variant="tool" size="tool" type="button" key={id} aria-pressed={tab === id}
+				onClick={() => { setTab(id); setError(''); }}>{tabs[id]}</Button>)}
 		</div>
 		{tab === 'roles' && <div className="row access-guest">
-			<label>未登录访客<select value={access.publicRoleId ?? ''} onChange={event => {
+			<label>未登录访客<SelectSetter label="未登录访客" value={access.publicRoleId ?? ''} onChange={value => {
 				const next = { ...access };
-				if (event.target.value) { next.publicRoleId = event.target.value; }
+				if (value) { next.publicRoleId = value; }
 				else { delete next.publicRoleId; }
 				commit(next);
-			}}>
-				<option value="">要求登录</option>
-				{roles.map(item => <option key={item.id} value={item.id}
-					disabled={!item.grants.every(publicGrant)}>{item.name}</option>)}
-			</select></label>
+			}} options={[{ value: '', label: '要求登录' }, ...roles.map(item => ({
+				value: item.id, label: item.name, disabled: !item.grants.every(publicGrant)
+			}))]} /></label>
 			<small className="grow">只能选择只读、记录范围为全部的角色。开放页面后，请单独核对该角色的可读字段。</small>
 		</div>}
 		{tab === 'members' ? <Members access={access} organization={organization} role={role} select={select} /> :
 			<div className="access-layout">
 				<div className="access-list">
-					{access[tab].map(item => <button key={item.id} aria-pressed={current === item} onClick={() => select(tab, item.id)}>
+					{access[tab].map(item => <Button variant="tool" size="tool" type="button" key={item.id} aria-pressed={current === item} onClick={() => select(tab, item.id)}>
 						<Icon name={tab === 'roles' ? 'person' : 'organization'} />{item.name}
-					</button>)}
+					</Button>)}
 					<ActionButton icon="add" variant="ghost" onClick={() => setChange({ kind: 'add', entity: tab })}>新增{label}</ActionButton>
 				</div>
 				<div className="stack access-detail">
@@ -422,8 +422,8 @@ export function AccessPanel({ app, update }: Pick<Editor, 'app' | 'update'>) {
 							<p>上级组织的成员仅在授权「本组织及下级」时可访问下级记录。每个组织分别分配角色。</p>
 							{!roles.length && <small>请先在「角色权限」中新增角色。</small>}
 							{roles.map(item => <label key={item.id}>
-								<input type="checkbox" checked={organization.roleIds.includes(item.id)}
-									onChange={event => assignRole(organization, item, event.target.checked)} />{item.name}
+								<Checkbox checked={organization.roleIds.includes(item.id)}
+									onCheckedChange={isChecked => assignRole(organization, item, isChecked)} />{item.name}
 							</label>)}
 						</>}
 					</> : <p>请先新增{label}。</p>}

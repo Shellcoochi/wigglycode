@@ -3,6 +3,10 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import { Button } from '../components/ui/button';
+import { Checkbox } from '../components/ui/checkbox';
+import { NativeSelect } from '../components/ui/native-select';
+import { Textarea } from '../components/ui/textarea';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { repeatsRecords, tablePageId, visitPage, type Application, type Table } from '../../../src/application';
 import { applyPageOperations, findNode, type DesignerNode, type PageOperation, type PageSchema } from '../../../src/pageModel';
@@ -20,6 +24,8 @@ import { aggregations } from '../../../src/dashboard';
 import { Input } from '../components/ui/input';
 import { NumberSetter } from '../components/web-designer/setter/number-setter';
 import type { NodePatch } from '../components/web-designer/types';
+import { Switch } from '../components/ui/switch';
+import { SelectSetter } from '../components/web-designer/setter/select-setter';
 import { ActionButton, Dialog, Icon } from './controls';
 import { CardDialog, cardFields, ChangeCardSource, FieldPicker } from './DataCards';
 import { staticContent, type PageEditing } from './PagePalette';
@@ -37,7 +43,7 @@ function PageFont({ page, commit }: { page: PageSchema; commit: (value: PageSche
 	const reader = useRef<FileReader | null>(null);
 	useLayoutEffect(() => () => reader.current?.abort(), [page]);
 	return <>
-		<input hidden type="file" accept=".woff2" ref={input} onChange={event => {
+		<Input hidden type="file" accept=".woff2" ref={input} onChange={event => {
 			const file = event.target.files?.[0];
 			if (!file) { return; }
 			event.target.value = '';
@@ -52,11 +58,11 @@ function PageFont({ page, commit }: { page: PageSchema; commit: (value: PageSche
 			};
 			load.readAsDataURL(file);
 		}} />
-		<ActionButton icon="text-size" onClick={() => input.current!.click()}>{page.meta.font ? '替换页面字体' : '导入页面字体 · WOFF2'}</ActionButton>
-		{page.meta.font && <button onClick={() => {
+		<ActionButton icon="text-size" title="导入页面字体 · WOFF2" onClick={() => input.current!.click()}>{page.meta.font ? '替换页面字体' : '导入字体'}</ActionButton>
+		{page.meta.font && <Button variant="tool" size="tool" type="button" onClick={() => {
 			const { font, ...meta } = page.meta;
 			commit({ ...page, meta });
-		}}>移除页面字体</button>}
+		}}>移除页面字体</Button>}
 		{error && <small role="alert">{error}</small>}
 	</>;
 }
@@ -81,7 +87,7 @@ function RepeatLayers({ editing }: { editing: PageEditing }) {
 				{glyphs.map(glyph => <li key={glyph.id}>图标 · {icons[String(glyph.props!.name)]}</li>)}
 			</ol>
 			{glyphs.length > 0 && <details><summary>可选图标名称 · 放在文字列之后</summary>{Object.values(icons).join('、')}</details>}
-			<textarea aria-label="批量内容" rows={7} value={text} placeholder="按上方列顺序粘贴，列之间用制表符分隔" onChange={event => setText(event.target.value)} />
+			<Textarea aria-label="批量内容" rows={7} value={text} placeholder="按上方列顺序粘贴，列之间用制表符分隔" onChange={event => setText(event.target.value)} />
 			{invalid >= 0 && <small role="alert">第 {invalid + 1} 行{rows[invalid].length > columns
 				? '超过 ' + columns + ' 列' : '的图标名称无效，请查看可选图标名称'}</small>}
 		</Dialog>}
@@ -144,7 +150,7 @@ function SectionContent({ node, page, commit }: { node: DesignerNode; page: Page
 		{open && <Dialog title={'编辑图文 · ' + node.title} confirm="应用修改" disabled={busy || !!error} onConfirm={save} close={() => show(false)}>
 			{pictures.length > 0 && <>
 				<label>{selected.length ? '按点选顺序替换 ' + selected.length + ' 张图片' : '按图层顺序换图，也可先点选下方图片'}
-					<input type="file" multiple disabled={busy} accept={imageTypes.join(',')} onChange={event => {
+					<Input type="file" multiple disabled={busy} accept={imageTypes.join(',')} onChange={event => {
 						const files = Array.from(event.target.files!);
 						event.target.value = '';
 						if (files.length) { void load(files); }
@@ -152,18 +158,18 @@ function SectionContent({ node, page, commit }: { node: DesignerNode; page: Page
 				</label>
 				<div className="section-previews">{pictures.map((item, index) => {
 					const order = selected.indexOf(item.id);
-					return <button type="button" key={item.id} disabled={busy} aria-pressed={order >= 0} title={String(item.props!.alt)}
+					return <Button variant="tool" size="tool" type="button" key={item.id} disabled={busy} aria-pressed={order >= 0} title={String(item.props!.alt)}
 						onClick={() => { setError(''); select(order >= 0 ? selected.filter(id => id !== item.id) : [...selected, item.id]); }}>
 						<img src={images[item.id] ?? String(item.props!.src)} alt={String(item.props!.alt)} />
 						<span>{order >= 0 ? '第 ' + (order + 1) + ' 张' : (images[item.id] ? '✓ ' : '') + (index + 1) + ' ' + item.props!.alt}</span>
-					</button>;
+					</Button>;
 				})}</div>
 				{error && <small role="alert">{error}</small>}
 			</>}
 			{labels.length > 5 && <Input type="search" placeholder="筛选文案或图层名" value={filter} onChange={event => search(event.target.value)} />}
 			<div className="stack" ref={fields}>{labels.map(item => <label key={item.id}
 				style={{ display: (item.title + ' ' + item.props!.children).toLowerCase().includes(filter.toLowerCase()) ? undefined : 'none' }}>{item.title}
-				<textarea rows={String(item.props!.children).length > 24 ? 3 : 1} defaultValue={String(item.props!.children)} />
+				<Textarea rows={String(item.props!.children).length > 24 ? 3 : 1} defaultValue={String(item.props!.children)} />
 			</label>)}</div>
 		</Dialog>}
 	</>;
@@ -189,7 +195,7 @@ function ImageSettings({ node, patch }: { node: DesignerNode; patch: (patch: Nod
 		load.readAsDataURL(file);
 	}
 	return <>
-		<input hidden type="file" ref={input} accept="image/png,image/jpeg,image/webp,image/gif" onChange={event => {
+		<Input hidden type="file" ref={input} accept="image/png,image/jpeg,image/webp,image/gif" onChange={event => {
 			const file = event.target.files?.[0];
 			if (file) { replaceImage(file); }
 			event.target.value = '';
@@ -198,13 +204,13 @@ function ImageSettings({ node, patch }: { node: DesignerNode; patch: (patch: Nod
 		{error && <p role="alert" className="error">{error}</p>}
 		<label>图片说明<Input value={String(props.alt ?? '')} onChange={event => patch({ props: { alt: event.target.value } })} /></label>
 		<div className="site-grid">
-			<label>比例<select value={node.style?.aspectRatio ?? 'auto'} onChange={event => patch({ style: { aspectRatio: event.target.value } })}>
+			<label>比例<NativeSelect value={node.style?.aspectRatio ?? 'auto'} onChange={event => patch({ style: { aspectRatio: event.target.value } })}>
 				<option value="auto">原图</option>{['1 / 1', '4 / 3', '3 / 4', '16 / 9', '16 / 7'].map(ratio =>
 					<option key={ratio} value={ratio}>{ratio.replace(' / ', ' ∶ ')}</option>)}
-			</select></label>
-			<label>适配<select value={String(props.objectFit ?? 'cover')} onChange={event => patch({ props: { objectFit: event.target.value } })}>
+			</NativeSelect></label>
+			<label>适配<NativeSelect value={String(props.objectFit ?? 'cover')} onChange={event => patch({ props: { objectFit: event.target.value } })}>
 				<option value="cover">填满</option><option value="contain">完整</option>
-			</select></label>
+			</NativeSelect></label>
 		</div>
 	</>;
 }
@@ -234,7 +240,7 @@ function ButtonAction({ app, page, node, patch, table, shop }: {
 		if (props.children === node.title) { action.children = title; }
 		patch({ title, props: action }, buttonActions.filter(key => !Object.hasOwn(action, key)));
 	}
-	return <label>点击动作<select aria-label="点击动作" value={selected} onChange={event => {
+	return <label>点击动作<NativeSelect aria-label="点击动作" value={selected} onChange={event => {
 		const value = event.target.value;
 		if (!value) {
 			bind({}, String(props.children));
@@ -269,7 +275,7 @@ function ButtonAction({ app, page, node, patch, table, shop }: {
 			{app.site?.pages.map(item => <option value={item.meta.id} key={item.meta.id}>{item.meta.name}</option>)}
 			{app.pages.map(item => <option value={tablePageId(item.tableId)} key={tablePageId(item.tableId)}>{item.title} · 业务页</option>)}
 		</optgroup>
-	</select></label>;
+	</NativeSelect></label>;
 }
 
 /** Bindings are edited here. The record value displayed in the canvas never enters the design document. */
@@ -289,10 +295,10 @@ function Properties({ app, page, node, patch, table, shop }: {
 		case 'Image': return <ImageSettings node={node} patch={patch} />;
 		case 'TextInput': return <label>输入提示<Input value={String(props.placeholder ?? '')}
 			onChange={event => patch({ props: { placeholder: event.target.value } })} /></label>;
-		case 'Switch': return <label><input type="checkbox" checked={Boolean(props.checked)}
-			onChange={event => patch({ props: { checked: event.target.checked } })} />默认开启</label>;
+		case 'Switch': return <label><Checkbox checked={Boolean(props.checked)}
+			onCheckedChange={isChecked => patch({ props: { checked: isChecked } })} />默认开启</label>;
 		case 'Text': return <>
-			{table && <label>内容来源<select value={String(props['data-field'] ?? '')} onChange={event => {
+			{table && <label>内容来源<NativeSelect value={String(props['data-field'] ?? '')} onChange={event => {
 				const id = event.target.value;
 				if (id) {
 					patch({ title: fieldFor(table, id).label, props: { 'data-field': id }, bindings: { children: undefined } }, ['children']);
@@ -302,27 +308,27 @@ function Properties({ app, page, node, patch, table, shop }: {
 			}}>
 				<option value="">固定文字</option>
 				{cardFields(table).map(field => <option value={field.id} key={field.id}>{table.name} · {field.label}</option>)}
-			</select></label>}
+			</NativeSelect></label>}
 			{props['data-field']
-				? <label><input type="checkbox" checked={!!props['data-label']} onChange={event => patch({ props: { 'data-label': event.target.checked } })} />显示字段名</label>
-				: <label>文字内容<textarea rows={3} value={String(props.children ?? '')} onChange={event => patch({ props: { children: event.target.value } })} /></label>}
+				? <label><Checkbox checked={!!props['data-label']} onCheckedChange={isChecked => patch({ props: { 'data-label': isChecked } })} />显示字段名</label>
+				: <label>文字内容<Textarea rows={3} value={String(props.children ?? '')} onChange={event => patch({ props: { children: event.target.value } })} /></label>}
 			<div className="site-grid">
 				<Spacing label="字号" value={style.fontSize} change={fontSize => patch({ style: { fontSize } })} />
-				<label>字重<select value={style.fontWeight ?? 400} onChange={event => patch({ style: { fontWeight: Number(event.target.value) } })}>
+				<label>字重<NativeSelect value={style.fontWeight ?? 400} onChange={event => patch({ style: { fontWeight: Number(event.target.value) } })}>
 					<option value="400">常规</option><option value="500">中等</option><option value="600">半粗</option><option value="700">加粗</option>
-				</select></label>
-				<label>对齐<select aria-label="文字对齐" value={String(style.textAlign ?? props.align ?? 'left')}
+				</NativeSelect></label>
+				<label>对齐<NativeSelect aria-label="文字对齐" value={String(style.textAlign ?? props.align ?? 'left')}
 					onChange={event => patch({ style: { textAlign: event.target.value } })}>
 					<option value="left">居左</option><option value="center">居中</option><option value="right">居右</option>
-				</select></label>
-				<label>字体<select value={style.fontFamily ? 'serif' : 'system'} onChange={event => patch({
+				</NativeSelect></label>
+				<label>字体<NativeSelect value={style.fontFamily ? 'serif' : 'system'} onChange={event => patch({
 					style: { fontFamily: event.target.value === 'serif' ? '"Songti SC", "Noto Serif CJK SC", serif' : '' }
-				})}><option value="system">系统</option><option value="serif">宋体</option></select></label>
+				})}><option value="system">系统</option><option value="serif">宋体</option></NativeSelect></label>
 			</div>
 			{color('color', '文字颜色', '#1b2b34')}
 			{table && <label className="text-action">
-				<input type="checkbox" checked={!!props['data-detail']} aria-label="点击文字打开当前记录详情"
-					onChange={event => event.target.checked ? patch({ props: { 'data-detail': true } }) : patch({}, ['data-detail'])} />
+				<Checkbox checked={!!props['data-detail']} aria-label="点击文字打开当前记录详情"
+					onCheckedChange={isChecked => isChecked ? patch({ props: { 'data-detail': true } }) : patch({}, ['data-detail'])} />
 				点击文字打开当前记录详情
 			</label>}
 		</>;
@@ -358,8 +364,8 @@ function CardAppearance({ style, patch }: { style: NonNullable<DesignerNode['sty
 		)}</div>
 		<Color label="背景色" value={String(style['--item-background'] ?? '#ffffff')}
 			change={color => patch({ style: { '--item-background': color } })} />
-		<label><input type="checkbox" checked={style['--item-border'] !== '0px'}
-			onChange={event => patch({ style: { '--item-border': event.target.checked ? '1px' : '0px' } })} />显示边框</label>
+		<label><Checkbox checked={style['--item-border'] !== '0px'}
+			onCheckedChange={isChecked => patch({ style: { '--item-border': isChecked ? '1px' : '0px' } })} />显示边框</label>
 	</details>;
 }
 
@@ -371,35 +377,35 @@ function ChartSettings({ node, table, locked, patch }: { node: DesignerNode; tab
 	const measure = props['data-measure'];
 	const numbers = table.fields.filter(field => field.type === 'number');
 	return <>
-		<label>图表类型<select value={String(props['data-chart'])} disabled={locked}
+		<label>图表类型<NativeSelect value={String(props['data-chart'])} disabled={locked}
 			onChange={event => patch({ props: { 'data-chart': event.target.value } })}>
 			<option value="bars">条形图</option><option value="table">汇总表</option>
-		</select></label>
-		<label>分组字段<select value={group} disabled={locked} onChange={event => {
+		</NativeSelect></label>
+		<label>分组字段<NativeSelect value={group} disabled={locked} onChange={event => {
 			const id = event.target.value;
 			patch({ props: { 'data-group': id, ...(id === drill && { 'data-drill': group }) } });
 		}}>
 			{table.fields.map(field => <option key={field.id} value={field.id}>{field.label}</option>)}
-		</select></label>
-		<label>统计方式<select value={String(props['data-operation'])} disabled={locked} onChange={event => {
+		</NativeSelect></label>
+		<label>统计方式<NativeSelect value={String(props['data-operation'])} disabled={locked} onChange={event => {
 			const operation = event.target.value;
 			if (operation === 'count') { patch({ props: { 'data-operation': operation } }, ['data-measure']); }
 			else { patch({ props: { 'data-operation': operation, 'data-measure': measure ?? numbers[0].id } }); }
 		}}>
 			{Object.entries(aggregations).map(([id, name]) => <option key={id} value={id} disabled={id !== 'count' && !numbers.length}>{name}</option>)}
-		</select></label>
-		{measure && <label>数值字段<select value={String(measure)} disabled={locked}
+		</NativeSelect></label>
+		{measure && <label>数值字段<NativeSelect value={String(measure)} disabled={locked}
 			onChange={event => patch({ props: { 'data-measure': event.target.value } })}>
 			{numbers.map(field => <option key={field.id} value={field.id}>{field.label}</option>)}
-		</select></label>}
+		</NativeSelect></label>}
 		{!numbers.length && <small>在数据表中添加数字字段后，可统计合计、平均值和极值。</small>}
-		<label>点击分组后<select value={drill} disabled={locked} onChange={event => {
+		<label>点击分组后<NativeSelect value={drill} disabled={locked} onChange={event => {
 			if (event.target.value) { patch({ props: { 'data-drill': event.target.value } }); }
 			else { patch({}, ['data-drill']); }
 		}}>
 			<option value="">查看明细</option>
 			{table.fields.filter(field => field.id !== group).map(field => <option key={field.id} value={field.id}>按{field.label}下钻</option>)}
-		</select></label>
+		</NativeSelect></label>
 		<small>选择分组后{drill ? '继续分组，再点一次' : ''}查看该组记录。每层最多 200 组。</small>
 	</>;
 }
@@ -430,20 +436,20 @@ function CollectionSettings({ app, page, node, device, locked, commit, patch, ad
 				<div><small>数据来源</small><strong>{table.name}</strong></div>
 				{!locked && view === 'cards' && <ActionButton icon="refresh" variant="ghost" onClick={() => setReplace('cards')}>重新生成</ActionButton>}
 			</div>
-			: <label>数据表<select disabled={locked} value={table.id} onChange={event => commit(bindCollection(page, node.id, view, choices[event.target.selectedIndex]))}>
+			: <label>数据表<NativeSelect disabled={locked} value={table.id} onChange={event => commit(bindCollection(page, node.id, view, choices[event.target.selectedIndex]))}>
 				{choices.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
-			</select></label>}
-		<label>展示方式<select disabled={locked} value={view} onChange={event => switchView(event.target.value as View)}>
+			</NativeSelect></label>}
+		<label>展示方式<NativeSelect disabled={locked} value={view} onChange={event => switchView(event.target.value as View)}>
 			{Object.entries(collectionViews).map(([id, label]) => <option key={id} value={id} disabled={id === 'shop' && !table.catalog}>{label}</option>)}
-		</select></label>
+		</NativeSelect></label>
 		{cards && <>
 			{!locked && <ChangeCardSource app={app} page={page} node={node} commit={commit} />}
 			<div className="columns-control" role="group" aria-label="每行卡片数">
-				{[0, 1, 2, 3, 4].map(count => <button key={count} type="button"
+				{[0, 1, 2, 3, 4].map(count => <Button variant="tool" size="tool" key={count} type="button"
 					aria-pressed={(node.style?.['--card-columns'] ?? node.props!['data-columns'] ?? 0) === count}
 					onClick={() => setColumns(count)}>
 					{count ? count + ' 列' : '自动'}
-				</button>)}
+				</Button>)}
 			</div>
 			{!locked && <div className="site-grid">
 				<FieldPicker table={table} insert={addField} />
@@ -453,17 +459,17 @@ function CollectionSettings({ app, page, node, device, locked, commit, patch, ad
 			<small>点选任意卡片里的内容即可编辑。每条记录共用同一套排版。</small>
 		</>}
 		{view === 'shop' && <>
-			<label>商品范围<select aria-label="商品范围" value={node.props!['data-favorites'] ? 'favorites' : 'all'}
+			<label>商品范围<NativeSelect aria-label="商品范围" value={node.props!['data-favorites'] ? 'favorites' : 'all'}
 				onChange={event => event.target.value === 'favorites' ? patch({ props: { 'data-favorites': true } }) : patch({}, ['data-favorites'])}>
 				<option value="all">全部在售商品</option><option value="favorites">当前会员的收藏</option>
-			</select></label>
+			</NativeSelect></label>
 			<small>在权限中为会员勾选「下单」后，会员可以加购、收藏并查看自己的收藏。</small>
 		</>}
 		{view === 'chart' && <ChartSettings node={node} table={table} locked={locked} patch={patch} />}
-		{view === 'board' && <label>按字段分组<select disabled={locked} value={String(node.props!['data-group'])}
+		{view === 'board' && <label>按字段分组<NativeSelect disabled={locked} value={String(node.props!['data-group'])}
 			onChange={event => commit(bindCollection(page, node.id, view, table, event.target.value))}>
 			{table.fields.map(field => <option key={field.id} value={field.id}>{field.label}</option>)}
-		</select></label>}
+		</NativeSelect></label>}
 		{replace === 'cards' && <CardDialog app={app} current={table} close={() => setReplace(undefined)} save={source => {
 			commit(bindCollection(page, node.id, 'cards', source.table, undefined, source.fields));
 			setReplace(undefined);
@@ -490,12 +496,12 @@ function MoveParent({ editing, move }: { editing: PageEditing; move: (destinatio
 		setChoices(allowed);
 	}
 	return <label className="move-parent">移到
-		<select aria-label="移到容器" value={parent.id} onFocus={inspect} onBlur={() => setChoices(undefined)} onChange={event => {
+		<NativeSelect aria-label="移到容器" value={parent.id} onFocus={inspect} onBlur={() => setChoices(undefined)} onChange={event => {
 			const destination = targets[event.target.selectedIndex];
 			move(destination);
 		}}>
 			{targets.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}
-		</select>
+		</NativeSelect>
 	</label>;
 }
 
@@ -538,7 +544,7 @@ export function SiteInspector({ editing, device, openPalette, column, setMode, a
 		<div className="style-scope">
 			{device === 'desktop' ? '基础样式 · 所有宽度' : <>
 				<span>{device === 'tablet' ? '平板及手机 ≤ 880' : '手机 ≤ 640'} px</span>
-				{overrides ? <button onClick={() => commit(changeLayout(page, target.id, device))}>恢复继承</button>
+				{overrides ? <Button variant="tool" size="tool" type="button" onClick={() => commit(changeLayout(page, target.id, device))}>恢复继承</Button>
 					: <span>{device === 'mobile' && target.breakpoints?.tablet ? '继承平板' : '继承基础'}</span>}
 			</>}
 		</div>
@@ -547,16 +553,16 @@ export function SiteInspector({ editing, device, openPalette, column, setMode, a
 			{target.isContainer && !scope.owner && !card && !part && <SectionContent key={'content:' + target.id} node={target} page={page} commit={commit} />}
 			{!scope.locked && (target.isContainer || target.componentName === 'Button') &&
 				<div className="gradient-swatches">渐变
-					{Object.entries(gradients).map(([name, value]) => <button key={name} title={name + '渐变'}
+					{Object.entries(gradients).map(([name, value]) => <Button variant="tool" size="tool" type="button" key={name} title={name + '渐变'}
 						aria-pressed={styled.style.backgroundImage === value} style={{ backgroundImage: value }}
 						onClick={() => patch({ style: { backgroundImage: value } })} />)}
-					<button title="清除渐变" onClick={() => patch({ style: { backgroundImage: undefined } })}>×</button>
+					<Button variant="tool" size="tool" type="button" title="清除渐变" onClick={() => patch({ style: { backgroundImage: undefined } })}>×</Button>
 				</div>}
 			{!scope.locked && <AdvancedStyle key={target.id + device} page={page} node={target} commit={commit} device={device} />}
 		</div>
-		{card && card !== node && <button className="card-context" onClick={() => select(card.id)}>
+		{card && card !== node && <Button variant="tool" size="tool" type="button" className="card-context" onClick={() => select(card.id)}>
 			<Icon name="arrow-left" /><span>{table!.name} · 全部卡片</span>
-		</button>}
+		</Button>}
 		{node && <section key={node.id}>
 			<div className="row">
 				<ActionButton icon="arrow-left" variant="ghost" title="返回上层" onClick={() => select(parent === root ? undefined : parent.id)} />
@@ -598,50 +604,48 @@ export function SiteInspector({ editing, device, openPalette, column, setMode, a
 			{!management && <SharedPanel editing={editing} />}
 		</section>}
 		{!node && <section>
-			<ActionButton icon="add" onClick={openPalette}>插入组件</ActionButton>
-			{!binding && <PageFont page={page} commit={commit} />}
+			<div className="page-quick"><ActionButton icon="add" onClick={openPalette}>插入组件</ActionButton>
+			{!binding && <PageFont page={page} commit={commit} />}</div>
+			<h3>页面外观</h3>
 			<Color label="页面背景" value={String(styled.style.backgroundColor ?? '#ffffff')} change={backgroundColor => patch({ style: { backgroundColor } })} />
-			{!binding && <label className="text-action"><input type="checkbox"
+			{!binding && <label className="inspector-toggle">全宽画布<Switch aria-label="全宽画布"
 				checked={!String(root.props?.className ?? '').split(/\s+/).includes('site-section')}
-				onChange={event => {
+				onCheckedChange={checked => {
 					const names = new Set(String(root.props?.className ?? '').split(/\s+/).filter(Boolean));
-					if (event.target.checked) { names.delete('site-section'); } else { names.add('site-section'); }
+					if (checked) { names.delete('site-section'); } else { names.add('site-section'); }
 					patch({ props: { className: [...names].join(' ') } });
-				}} />全宽画布</label>}
-			{binding && <label className="text-action"><input type="checkbox" checked={!binding.hideNavigation} onChange={event => {
-				const pages = app.pages.map(item => item === binding ? { ...item, hideNavigation: !event.target.checked } : item);
+				}} /></label>}
+			{binding && <label className="inspector-toggle">显示默认导航<Switch aria-label="显示默认导航" checked={!binding.hideNavigation} onCheckedChange={checked => {
+				const pages = app.pages.map(item => item === binding ? { ...item, hideNavigation: !checked } : item);
 				update({ ...app, pages });
-			}} />显示默认导航</label>}
-			{!binding && site && <label>当前页面页头<select aria-label="当前页面页头" value={page.meta.header ?? 'shared'}
-				onChange={event => commit({ ...page, meta: { ...page.meta, header: event.target.value as 'hidden' | 'shared' } })}>
-				<option value="shared">使用共享页头</option><option value="hidden">无导航专题页</option>
-			</select></label>}
+			}} /></label>}
+			{!binding && site && <label>当前页面页头<SelectSetter label="当前页面页头" value={page.meta.header ?? 'shared'}
+				onChange={header => commit({ ...page, meta: { ...page.meta, header } })}
+				options={[{ value: 'shared', label: '使用共享页头' }, { value: 'hidden', label: '无导航专题页' }]} /></label>}
 			<LayoutSettings node={styled} change={style => patch({ style })} />
 			{!binding && site && <>
 				{page.meta.header !== 'hidden' && <>
 					<h3>共享页头</h3>
-					<label><input type="checkbox" checked={!!site.header?.sidebar} onChange={event => changeHeader({ sidebar: event.target.checked })} />侧栏与顶部工具栏</label>
+					<label className="inspector-toggle">侧栏与顶部工具栏<Switch checked={!!site.header?.sidebar} onCheckedChange={sidebar => changeHeader({ sidebar })} /></label>
 					{site.header?.sidebar && <>
 						<label>菜单分组<Input value={page.meta.menuGroup ?? ''} placeholder="留空为一级入口" onChange={event => commit({ ...page, meta: { ...page.meta, menuGroup: event.target.value } })} /></label>
-						<label>菜单图标<select value={page.meta.menuIcon ?? ''} onChange={event => commit({ ...page, meta: { ...page.meta, menuIcon: event.target.value || undefined } })}>
-							<option value="">默认</option>{Object.entries(icons).map(([name, label]) => <option value={name} key={name}>{label}</option>)}
-						</select></label>
+						<label>菜单图标<SelectSetter label="菜单图标" value={page.meta.menuIcon ?? ''} onChange={value => commit({ ...page, meta: { ...page.meta, menuIcon: value || undefined } })}
+							options={[{ value: '', label: '默认' }, ...Object.entries(icons).map(([value, label]) => ({ value, label }))]} /></label>
 						<label>菜单文字<Input value={page.meta.menuLabel ?? ''} placeholder={page.meta.name} onChange={event => commit({ ...page, meta: { ...page.meta, menuLabel: event.target.value } })} /></label>
-						<label>入口位置<select value={page.meta.menuSlot ?? 'main'} onChange={event => commit({ ...page, meta: { ...page.meta, menuSlot: event.target.value as PageSchema['meta']['menuSlot'] } })}>
-							<option value="main">侧栏</option><option value="quick">快捷新增</option><option value="account">头像菜单</option>
-							<option value="alerts">侧栏和通知</option><option value="inbox">侧栏和消息</option><option value="appearance">侧栏和外观</option>
-						</select></label>
+						<label>入口位置<SelectSetter label="入口位置" value={page.meta.menuSlot ?? 'main'} onChange={menuSlot => commit({ ...page, meta: { ...page.meta, menuSlot } })}
+							options={[{ value: 'main', label: '侧栏' }, { value: 'quick', label: '快捷新增' }, { value: 'account', label: '头像菜单' },
+								{ value: 'alerts', label: '侧栏和通知' }, { value: 'inbox', label: '侧栏和消息' }, { value: 'appearance', label: '侧栏和外观' }]} /></label>
 						<label>头像名称<Input value={site.header.userLabel ?? ''} onChange={event => changeHeader({ userLabel: event.target.value })} /></label>
 						<label>身份说明<Input value={site.header.userRole ?? ''} onChange={event => changeHeader({ userRole: event.target.value })} /></label>
 					</>}
 					<label>品牌名称<Input value={site.header?.brand ?? ''} placeholder={app.name} onChange={event => changeHeader({ brand: event.target.value })} /></label>
 					<Color label="页头背景" value={site.header?.background ?? '#ffffff'} change={background => changeHeader({ background })} />
 					<Color label="导航文字" value={site.header?.foreground ?? '#1b2b34'} change={foreground => changeHeader({ foreground })} />
-					<label><input type="checkbox" checked={!!site.header?.sticky} onChange={event => changeHeader({ sticky: event.target.checked })} />滚动时固定页头</label>
+					<label className="inspector-toggle">滚动时固定页头<Switch checked={!!site.header?.sticky} onCheckedChange={sticky => changeHeader({ sticky })} /></label>
 			</>}
 			<h3>全站外观</h3>
 			<Color label="主题色" value={site.accent} change={accent => changeSite({ accent })} />
-			<label>页脚文字<textarea rows={2} value={site.footer} onChange={event => changeSite({ footer: event.target.value })} /></label>
+			<label>页脚文字<Textarea rows={2} value={site.footer} onChange={event => changeSite({ footer: event.target.value })} /></label>
 			</>}
 		</section>}
 	</div>;

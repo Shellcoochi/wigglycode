@@ -11,7 +11,7 @@ import { workspace } from './workspaceFixture.mjs';
 /** Use only visible palette items and inspectors. IDs below come from the rendered selection. */
 export async function buildSpaces(t) {
 	const editor = await workspace(t, emptyApp());
-	const { window, click, find, edit, choose, draft, canvas, hit } = editor;
+	const { pickOption, window, click, find, edit, choose, draft, canvas, hit } = editor;
 	const press = element => window.simulate(() => element.click());
 	const label = name => [...find('.site-inspector').querySelectorAll('label')].find(item => item.textContent.startsWith(name));
 	const set = (name, value) => edit(label(name).querySelector('input'), String(value));
@@ -39,8 +39,8 @@ export async function buildSpaces(t) {
 	};
 	await create('修改应用名称', '栖岸空间');
 	await create('添加页面', '预约中心');
-	await choose(find('[aria-label="当前页面页头"]'), 'hidden');
-	await press(label('全宽画布').querySelector('input'));
+	await pickOption('当前页面页头', '无导航专题页');
+	await press(label('全宽画布').querySelector('[role="switch"]'));
 	await color('页面背景', 'f3f5f9');
 	await set('内边距', 0);
 	await set('间距', 0);
@@ -50,9 +50,9 @@ export async function buildSpaces(t) {
 	const header = id();
 	await set('内边距', 24);
 	await color('背景色', '162b47');
-	await choose(label('水平分布').querySelector('select'), 'space-between');
+	await pickOption('水平分布', '两端分散');
 	await text('paragraph', '栖岸空间   /   QIAN  STUDIO', 17, 'ffffff');
-	await choose(find('.layout-dimension select'), 'fit-content');
+	await pickOption('宽度', '随内容');
 	await select('root');
 	await material('two');
 	const split = id();
@@ -64,7 +64,7 @@ export async function buildSpaces(t) {
 	await set('最小高度', 680);
 	await color('背景色', 'e6edf4');
 	await click('手机');
-	await choose(find('.layout-dimension select'), '100%');
+	await pickOption('宽度', '填满');
 	await set('最小高度', 0);
 	await click('桌面');
 	await text('heading', '场地预约', 25, '162b47');
@@ -80,7 +80,7 @@ export async function buildSpaces(t) {
 	assert.equal(draft().tables.length, 1);
 	await color('表头背景', 'dcebe9');
 	await color('表头文字', '1a514b');
-	await press(label('斑马纹').querySelector('input'));
+	await press(label('斑马纹').querySelector('[role=checkbox]'));
 	await color('隔行背景', 'f2f9f8');
 	await set('内边距', 0);
 	await click('数据模型');

@@ -3,6 +3,8 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import { Checkbox } from '../components/ui/checkbox';
+import { NativeSelect } from '../components/ui/native-select';
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { Application, Table } from '../../../src/application';
 import type { DesignerNode } from '../../../src/pageModel';
@@ -64,19 +66,19 @@ export function TableAppearance({ app, table, node, patch, initialColumn }: {
 				apply={value => set('--table-actions', value)} />
 		</div>
 		<div className="row">
-			<label><input type="checkbox" checked={stripe !== undefined}
-				onChange={event => set('--table-stripe', event.target.checked ? '#f7f9fa' : undefined)} />斑马纹</label>
-			<label><input type="checkbox" checked={style['--table-rule'] !== '0px'}
-				onChange={event => set('--table-rule', event.target.checked ? undefined : '0px')} />横向分隔线</label>
-			<label><input type="checkbox" checked={style['--table-grid'] === '1px'}
-				onChange={event => set('--table-grid', event.target.checked ? '1px' : undefined)} />竖向分隔线</label>
+			<label><Checkbox checked={stripe !== undefined}
+				onCheckedChange={isChecked => set('--table-stripe', isChecked ? '#f7f9fa' : undefined)} />斑马纹</label>
+			<label><Checkbox checked={style['--table-rule'] !== '0px'}
+				onCheckedChange={isChecked => set('--table-rule', isChecked ? undefined : '0px')} />横向分隔线</label>
+			<label><Checkbox checked={style['--table-grid'] === '1px'}
+				onCheckedChange={isChecked => set('--table-grid', isChecked ? '1px' : undefined)} />竖向分隔线</label>
 		</div>
 		{stripe !== undefined && color('--table-stripe', '隔行背景', '#f7f9fa')}
 		<details ref={settings}>
 			<summary>单列样式</summary>
-			<label>选择数据列<select aria-label="选择数据列" value={column} onChange={event => selectColumn(event.target.value)}>
+			<label>选择数据列<NativeSelect aria-label="选择数据列" value={column} onChange={event => selectColumn(event.target.value)}>
 				{columns.map(id => <option key={id} value={id}>{fieldFor(table, id).label}</option>)}
-			</select></label>
+			</NativeSelect></label>
 			<div className="site-grid">
 				<Length label="列宽" value={style[width]} apply={value => length(width, value)} />
 				<Options label="列对齐" value={style[align] ?? ''} choices={[['', '跟随表格'], ...alignment]}

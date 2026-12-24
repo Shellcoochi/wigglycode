@@ -3,6 +3,9 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import { Button } from '../components/ui/button';
+import { Input } from '../components/ui/input';
+import { NativeSelect } from '../components/ui/native-select';
 import { useEffect, useState } from 'react';
 import type { Application } from '../../../src/application';
 import { inspectComponent, prepareComponent, releaseComponent, type ComponentReview } from '../../../src/componentLibrary';
@@ -84,7 +87,7 @@ function ImportDialog({ editing, close }: { editing: PageEditing; close: () => v
 			locate(owner.meta.id, review!.component.id);
 			close();
 		}}>
-		<label>团队组件包<input type="file" accept=".json" disabled={busy} onChange={event => {
+		<label>团队组件包<Input type="file" accept=".json" disabled={busy} onChange={event => {
 			const file = event.target.files?.[0];
 			if (file) { void read(file); }
 			event.target.value = '';
@@ -105,14 +108,14 @@ function ImportDialog({ editing, close }: { editing: PageEditing; close: () => v
 			</section>
 			{review.links.length > 0 && <small>请核对目标，数据表须有对应的字段标识。导入不会更改权限。</small>}
 			{review.links.map(link => <label key={link.key}>{link.key}
-				<select value={mapping[link.key]} required onChange={event => {
+				<NativeSelect value={mapping[link.key]} required onChange={event => {
 					issue('');
 					propose(undefined);
 					map({ ...mapping, [link.key]: event.target.value });
 				}}>
 					<option value="">{link.options.length ? '选择当前工程的目标' : '请先在当前工程添加数据表'}</option>
 					{link.options.map(item => <option key={item.id} value={item.id}>{item.name} · {item.id}</option>)}
-				</select>
+				</NativeSelect>
 			</label>)}
 		</>}
 		{(stale || error) && <p role="alert" className="issue">{stale ? '设计已改变，请重新选择组件包' : error}</p>}
@@ -123,7 +126,7 @@ function ImportDialog({ editing, close }: { editing: PageEditing; close: () => v
 export function ImportComponent({ editing }: { editing: PageEditing }) {
 	const [open, show] = useState(false);
 	return <>
-		{editing.scope.owner ? <button onClick={() => show(true)}>更新组件</button> :
+		{editing.scope.owner ? <Button variant="tool" size="tool" type="button" onClick={() => show(true)}>更新组件</Button> :
 			<ActionButton icon="package" title="导入组件包" onClick={() => show(true)} />}
 		{open && <ImportDialog editing={editing} close={() => show(false)} />}
 	</>;

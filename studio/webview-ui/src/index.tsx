@@ -12,6 +12,7 @@ import { formId, type Design } from '../../src/forms';
 import { Canvas } from './studio/Canvas';
 import type { PageOperation, PageSchema, ViewMode } from './components/web-designer/types';
 import { PageDocument, type PageProposal } from './pageDocument';
+import { Textarea } from './components/ui/textarea';
 import { ActionButton, Dialog } from './studio/controls';
 import './formEditor.css';
 
@@ -167,7 +168,7 @@ export function FormEditor({ design, page, save, close }: FormEditorProps) {
 			{asking && <Dialog title="AI 调整表单" disabled={!instruction.trim() || generating} confirm={generating ? '正在生成…' : '生成预览'}
 				cancel={generating ? '取消生成' : '取消'} close={cancel} onConfirm={() => void propose()}>
 				<label className="ai-instruction">调整要求
-					<textarea rows={5} autoFocus readOnly={generating} value={instruction} onChange={event => edit(event.target.value)}
+					<Textarea rows={5} autoFocus readOnly={generating} value={instruction} onChange={event => edit(event.target.value)}
 						placeholder="例如，将客户名称移到第一行，为联系电话补充输入提示。" />
 				</label>
 				<small>将发送要求、组件结构、标签和提示文字。应用预览后仍可撤销，保存表单后才会写入工程。</small>

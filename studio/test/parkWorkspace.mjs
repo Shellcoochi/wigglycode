@@ -45,7 +45,7 @@ export async function buildPark(t) {
 			const control = find('[data-form-row="' + index + '"]');
 			await edit(labeled('字段名 ' + (index + 1)), label);
 			await edit(control.querySelector('.form-storage input'), id);
-			if (required) { await press(control.querySelector('input[type="checkbox"]')); }
+			if (required) { await press(control.querySelector('[role=checkbox]')); }
 		}
 		await click('核对数据表');
 		assert.ok(find('.form-review'), find('dialog')?.textContent);
@@ -82,7 +82,7 @@ export async function buildPark(t) {
 	await click('插入按钮');
 	await click('数据卡片');
 	for (const label of find('.card-fields').querySelectorAll('label')) {
-		if (['活动介绍', '内部联络人'].includes(label.textContent)) { await press(label.querySelector('input')); }
+		if (['活动介绍', '内部联络人'].includes(label.textContent)) { await press(label.querySelector('[role=checkbox]')); }
 	}
 	await click('插入卡片');
 	await click('2 列');
@@ -106,7 +106,7 @@ export async function buildPark(t) {
 	await nameDialog('新增组织', '西园');
 	await click('角色权限');
 	const roleId = name => draft().access.roles.find(role => role.name === name).id;
-	await choose(find('.access-guest select'), roleId('访客'));
+	await choose(find('.access-guest [role=combobox]'), roleId('访客'));
 	for (const name of ['访客', '员工', '主管', '运营']) {
 		if (name !== '访客') {
 			await nameDialog('新增角色', name);

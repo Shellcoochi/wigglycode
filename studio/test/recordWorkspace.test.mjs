@@ -11,7 +11,7 @@ import { drag } from './editorFixture.mjs';
 import { workspace } from './workspaceFixture.mjs';
 
 test('从空白搭建场地申请，直接编辑列表画布后仍可新增、查询和重置', async t => {
-	const { window, canvas, hit, find, edit, choose, click, draft } = await workspace(t, emptyApp());
+	const { pickOption, window, canvas, hit, find, edit, choose, click, draft } = await workspace(t, emptyApp());
 	const view = query => canvas().querySelector(query);
 	const drop = (source, target) => window.simulate(() => drag(source, view(target)).drop());
 	const control = label => [...find('.site-inspector').querySelectorAll('label')]
@@ -57,10 +57,10 @@ test('从空白搭建场地申请，直接编辑列表画布后仍可新增、�
 	assert.equal(picker().closest('details').open, true);
 	assert.equal(picker().value, 'venue');
 	await edit(control('列宽'), '180');
-	await choose(control('列对齐'), 'center');
-	await choose(control('操作列'), 'left');
+	await pickOption('列对齐', '居中');
+	await pickOption('操作列', '最左侧');
 	await edit(find('[aria-label="表头背景"]'), '#304368');
-	await window.simulate(() => find('.table-appearance input[type="checkbox"]').click());
+	await window.simulate(() => find('.table-appearance [role=checkbox]').click());
 	assert.equal(style('width-venue'), '180px');
 	assert.equal(style('align-venue'), 'center');
 	assert.equal(style('align-subject'), '');

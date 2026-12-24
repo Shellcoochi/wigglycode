@@ -15,6 +15,7 @@ import { FormEditor } from './index';
 import { ModelSettings } from './studio/ModelSettings';
 import { CodePanel } from './studio/CodePanel';
 import { ChoosePage, TargetDialog } from './studio/DesktopDialogs';
+import { Button } from './components/ui/button';
 import { Input } from './components/ui/input';
 import { DesignChanges, InstructionDialog, ProposalPreview, type AIState, type Proposal } from './studio/AI';
 import { Services } from './studio/Bindings';
@@ -341,14 +342,14 @@ function Studio() {
 	const go = (index: Tab) => { setTab(index); setPreview(false); };
 	return <div className="studio workbench">
 		{!template && !host.home && <header className="top" inert={busy}>
-			<button className="project" onClick={() => rename(app.name)} title="修改应用名称">
+			<Button variant="tool" size="tool" type="button" className="project" onClick={() => rename(app.name)} title="修改应用名称">
 				<StudioMark />
 				<strong>{app.name}</strong>{dirty && <span className="unsaved" title="有未保存的修改" />}
-			</button>
+			</Button>
 			{!isPreview ? <nav>{(Object.keys(tabs) as (keyof typeof tabs)[]).map(index =>
-				<button key={index} title={!table && (index === 'rules' || index === 'flow') ? '请先在数据模型中创建表' : undefined} disabled={!table && (index === 'rules' || index === 'flow')} aria-current={currentTab === index ? 'page' : undefined} onClick={() => go(index)}>
+				<Button variant="ghost" key={index} title={!table && (index === 'rules' || index === 'flow') ? '请先在数据模型中创建表' : undefined} disabled={!table && (index === 'rules' || index === 'flow')} aria-current={currentTab === index ? 'page' : undefined} onClick={() => go(index)}>
 					<Icon name={tabs[index].icon} />{tabs[index].label}
-				</button>
+				</Button>
 			)}</nav> : <strong>交互预览</strong>}
 			<div className="work-actions">
 				{isPreview ? <>
@@ -376,8 +377,8 @@ function Studio() {
 		</header>}
 		<main inert={busy}>
 			{currentTab === 'data' && <Model app={app} update={update} table={table} select={select} welcome={<>
-				<button onClick={() => go('pages')}><Icon name="layout" /><h2>设计页面</h2><p>创建自由页面或网站</p></button>
-				{host.desktop && <button onClick={() => send('ai')}><Icon name="sparkle" /><h2>用 AI 创建</h2><p>描述业务，确认生成结果</p></button>}
+				<Button variant="tool" size="tool" type="button" onClick={() => go('pages')}><Icon name="layout" /><h2>设计页面</h2><p>创建自由页面或网站</p></Button>
+				{host.desktop && <Button variant="tool" size="tool" type="button" onClick={() => send('ai')}><Icon name="sparkle" /><h2>用 AI 创建</h2><p>描述业务，确认生成结果</p></Button>}
 			</>} />}
 			{currentTab === 'flow' && <Workflows {...editor} scopeRef={scopeRef} onAccess={() => go('access')} />}
 			{currentTab === 'rules' && <Services {...editor} />}

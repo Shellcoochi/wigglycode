@@ -3,6 +3,8 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import { Checkbox } from '../components/ui/checkbox';
+import { NativeSelect } from '../components/ui/native-select';
 import { useState } from 'react';
 import { tablePageId, validateApplication, type Table } from '../../../src/application';
 import { participants } from '../../../src/workflow';
@@ -54,21 +56,21 @@ export function PublicationSettings({ app, table, update, onAccess }: Pick<Edito
 		{open && <Dialog title="内容发布" close={() => show(false)} confirm={remove ? '移除发布规则' : '保存发布规则'}
 			danger={remove} disabled={!remove && (!author || !reviewer)} onConfirm={save}>
 			{!remove && <>
-				<label>编辑角色<select aria-label="编辑角色" value={author} onChange={event => setAuthor(event.target.value)}>
+				<label>编辑角色<NativeSelect aria-label="编辑角色" value={author} onChange={event => setAuthor(event.target.value)}>
 					<option value="">选择能新增和编辑本人记录的角色</option>
 					{roles.map(role => <option key={role.id} value={role.id}>{role.name}</option>)}
-				</select></label>
-				<label>初审角色<select aria-label="初审角色" value={first} onChange={event => setFirst(event.target.value)}>
+				</NativeSelect></label>
+				<label>初审角色<NativeSelect aria-label="初审角色" value={first} onChange={event => setFirst(event.target.value)}>
 					<option value="">无需初审，直接送审</option>
 					{roles.map(role => <option key={role.id} value={role.id} disabled={role.id === author || role.id === reviewer}>{role.name}</option>)}
-				</select></label>
-				<label>审核角色<select aria-label="审核角色" value={reviewer} onChange={event => setReviewer(event.target.value)}>
+				</NativeSelect></label>
+				<label>审核角色<NativeSelect aria-label="审核角色" value={reviewer} onChange={event => setReviewer(event.target.value)}>
 					<option value="">选择能查看他人记录的角色</option>
 					{roles.map(role => <option key={role.id} value={role.id} disabled={role.id === author}>{role.name}</option>)}
-				</select></label>
+				</NativeSelect></label>
 				<p>两种角色都需能查看完整内容。只有编辑可新增和修改，数据范围须为本人。其他读者仅能看到审核生效的版本。</p>
 			</>}
-			{policy && <label><input type="checkbox" checked={remove} onChange={event => setRemove(event.target.checked)} />移除内容发布规则</label>}
+			{policy && <label><Checkbox checked={remove} onCheckedChange={isChecked => setRemove(isChecked)} />移除内容发布规则</label>}
 			<small>已有数据时，启用或移除发布规则需要迁移稿件，系统会阻止直接覆盖。</small>
 		</Dialog>}
 	</section>;

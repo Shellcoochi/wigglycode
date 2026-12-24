@@ -3,6 +3,7 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import { Button } from "@/components/ui/button";
 import { useState, useCallback, useRef, useEffect, useMemo, type DragEvent, type MouseEvent as ReactMouseEvent, type WheelEvent as ReactWheelEvent } from "react";
 import { DndProvider, useDragDropManager } from "react-dnd";
 import { HTML5Backend } from "react-dnd-html5-backend";
@@ -563,7 +564,7 @@ export default function Designer({ schema, editor, viewMode, preview, blocked }:
                 }} />
               <span className="grow" />
               <ActionButton variant="ghost" title="缩小" icon="minus" disabled={zoom <= 10} onClick={() => zoomFromCenter(-10)} />
-              <button type="button" title="重置视图" className="tabular-nums" onClick={resetViewport}>{zoom}%</button>
+              <Button size="tool" variant="tool" type="button" title="重置视图" className="tabular-nums" onClick={resetViewport}>{zoom}%</Button>
               <ActionButton variant="ghost" title="放大" icon="add" disabled={zoom >= 200} onClick={() => zoomFromCenter(10)} />
             </header>
             <div

@@ -3,6 +3,7 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import { NativeSelect } from '../components/ui/native-select';
 import { javascript } from '@codemirror/lang-javascript';
 import { json } from '@codemirror/lang-json';
 import { EditorState } from '@codemirror/state';
@@ -38,12 +39,12 @@ function RuleSnippet({ app, insert }: { app: Application; insert: (text: string)
 	const [tableId, fieldId] = selected.split('.');
 	const field = app.tables.find(item => item.id === tableId)?.fields.find(item => item.id === fieldId);
 	return <div className="row rule-snippet">
-		<select aria-label="业务函数字段" value={selected} onChange={event => select(event.target.value)}>
+		<NativeSelect aria-label="业务函数字段" value={selected} onChange={event => select(event.target.value)}>
 			<option value="">选择要校验的字段</option>
 			{app.tables.map(table => <optgroup key={table.id} label={table.name}>
 				{table.fields.map(item => <option key={item.id} value={table.id + '.' + item.id}>{table.name} · {item.label}</option>)}
 			</optgroup>)}
-		</select>
+		</NativeSelect>
 		<ActionButton icon="add" disabled={!field} onClick={() => {
 			if (!field) { return; }
 			insert('\nrules.push({ tableId: ' + JSON.stringify(tableId) + ', fieldId: ' + JSON.stringify(field.id) +
@@ -166,10 +167,10 @@ export function CodePanel({ app, file, close }: { app: Application; file: 'desig
 				{error && <p className="error" role="alert">{error}</p>}
 				{source && <div className="row code-path">
 					{source.file === 'generated'
-						? <select aria-label="生成文件" value={source.path} disabled={busy}
+						? <NativeSelect aria-label="生成文件" value={source.path} disabled={busy}
 							onChange={event => leave({ action: 'generated', path: event.target.value })}>
 							{source.files.map(name => <option key={name} value={name}>{name}</option>)}
-						</select>
+						</NativeSelect>
 						: <code>{source.path}</code>}
 					<span className="grow" />
 					<small role="status">{busy ? '处理中…' : !saved ? '只读' : dirty ? '未保存' : saved.revision === null ? '保存后创建模块' : '已保存'}</small>

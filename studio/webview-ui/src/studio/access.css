@@ -19,7 +19,7 @@
 .access-tabs button:hover { color: var(--link); }
 .studio .access-guest { padding: 12px 16px; background: var(--surface); border-radius: 6px; gap: 16px; }
 .studio .access-guest label { display: flex; align-items: center; gap: 12px; }
-.studio .access-guest select { max-width: 160px; }
+.studio .access-guest [role=combobox] { max-width: 160px; }
 .studio .access-guest small { min-width: min(100%, 200px); }
 .access-layout { display: grid; grid-template-columns: minmax(144px, 22%) minmax(0, 1fr); gap: 24px; }
 .access-list { display: flex; flex-direction: column; gap: 4px; }

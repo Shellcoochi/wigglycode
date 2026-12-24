@@ -10,7 +10,7 @@
 .workflow-panel .pass { mask-image: url("lucide-static/icons/circle-check.svg"); }
 
 .studio .workflow-panel { container-type: inline-size; max-width: 920px; }
-.workflow-panel > .row select { max-width: min(240px, 60%); }
+.workflow-panel > .row [role=combobox] { max-width: min(240px, 60%); }
 .studio .workflow-empty { align-self: center; align-items: start; max-width: 490px; margin-top: 12vh; }
 .studio .workflow-empty h2 { font-size: 20px; }
 .studio .workflow-empty > .material-icon { width: 36px; height: 36px; color: var(--link); }
@@ -25,7 +25,7 @@
 .workflow-from small { display: block; margin-top: 3px; }
 .workflow-from .material-icon { color: var(--link); margin-top: 2px; }
 .workflow-paths { display: grid; justify-items: start; padding: 12px 16px; gap: 6px; }
-.workflow-paths > button:not([data-slot]) {
+.workflow-paths > button[data-variant=tool] {
 	width: 100%;
 	display: grid;
 	grid-template-columns: minmax(0, 1fr) 16px minmax(0, 1fr) 16px;
@@ -41,7 +41,7 @@
 .workflow-action small { display: flex; align-items: center; gap: 5px; margin-top: 3px; }
 .studio .workflow-action .material-icon { width: 13px; height: 13px; }
 .workflow-to { justify-self: start; background: var(--tint); color: var(--link); padding: 4px 12px; border-radius: 5px; }
-.studio .workflow-paths [data-slot] { color: var(--link); }
+.studio .workflow-paths [data-slot=button]:not([data-variant=tool]) { color: var(--link); }
 
 .studio .workflow-panel dialog:has(.workflow-steps) { width: min(800px, 94vw); }
 .workflow-setup { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr)); gap: 12px; }

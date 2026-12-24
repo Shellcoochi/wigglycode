@@ -3,6 +3,7 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import { NativeSelect } from '../components/ui/native-select';
 import { useState } from 'react';
 import type { TargetInput } from '../../../src/publish';
 import { Input } from '../components/ui/input';
@@ -18,9 +19,9 @@ export function TargetDialog({ current, finish }: { current: TargetInput; finish
 		if (remote) { finish({ alias: alias.trim(), port: Number(port) }); }
 		else { finish({ directory, port: Number(port) }); }
 	}}>
-		<label>运行位置<select value={remote ? 'ssh' : 'local'} onChange={e => setRemote(e.target.value === 'ssh')}>
+		<label>运行位置<NativeSelect value={remote ? 'ssh' : 'local'} onChange={e => setRemote(e.target.value === 'ssh')}>
 			<option value="local">本机目录</option><option value="ssh">远程服务器（SSH）</option>
-		</select></label>
+		</NativeSelect></label>
 		{remote ? <label>SSH 主机别名<Input required value={alias} onChange={e => setAlias(e.target.value)} />
 			<small>使用本机 SSH 配置中的别名，凭据由系统管理。</small></label>
 			: <label>部署目录<div className="row"><Input required value={directory} onChange={e => setDirectory(e.target.value)} />
@@ -35,8 +36,8 @@ export function TargetDialog({ current, finish }: { current: TargetInput; finish
 export function ChoosePage({ pages, finish }: { pages: { id: string; name: string }[]; finish: (id?: string) => void }) {
 	const [id, select] = useState(pages[0].id);
 	return <Dialog title="复制独立页面到网站" confirm="复制" close={() => finish()} onConfirm={() => finish(id)}>
-		<label>页面<select value={id} onChange={e => select(e.target.value)}>
+		<label>页面<NativeSelect value={id} onChange={e => select(e.target.value)}>
 			{pages.map(page => <option key={page.id} value={page.id}>{page.name}</option>)}
-		</select></label>
+		</NativeSelect></label>
 	</Dialog>;
 }

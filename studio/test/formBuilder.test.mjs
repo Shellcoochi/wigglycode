@@ -24,7 +24,7 @@ test('空白表单拖入字段和重排，核对表结构后一次创建，撤�
 	await edit(find('[aria-label="字段名 2"]'), '开始时间');
 	await window.simulate(() => drag(find('.form-grip'), find('.form-drop')).drop());
 	assert.equal(find('[aria-label="字段名 1"]').value, '开始时间');
-	await window.simulate(() => find('.form-control input[type="checkbox"]').click());
+	await window.simulate(() => find('.form-control [role=checkbox]').click());
 	await click('核对数据表');
 	assert.match(find('.form-review').textContent, /新建「活动登记」.*新增 2 个字段/);
 	assert.equal(draft(), undefined);

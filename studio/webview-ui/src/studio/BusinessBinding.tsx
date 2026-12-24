@@ -3,6 +3,9 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import { Checkbox } from '../components/ui/checkbox';
+import { Input } from '../components/ui/input';
+import { NativeSelect } from '../components/ui/native-select';
 import { useState } from 'react';
 import { defaultPage, validateApplication, type Application, type Field, type Table } from '../../../src/application';
 import { pastedRows } from '../../../src/displayData';
@@ -92,28 +95,28 @@ function BindingForm({ app, save, close, choices, index, select }: Props & { cho
 		close();
 	}}>
 		<div className="business-binding">
-			<label>本地展示<select aria-label="本地展示" value={index} onChange={event => select(Number(event.target.value))}>
+			<label>本地展示<NativeSelect aria-label="本地展示" value={index} onChange={event => select(Number(event.target.value))}>
 				{choices.map(({ page, node }, i) => <option key={i} value={i}>{[page.meta.menuGroup, page.meta.name, node.props!.caption !== page.meta.name && node.props!.caption].filter(Boolean).join(' / ')}</option>)}
-			</select></label>
-			<label>业务来源<select aria-label="业务来源" value={target} onChange={event => { choose(event.target.value); setGroup(''); }}>
+			</NativeSelect></label>
+			<label>业务来源<NativeSelect aria-label="业务来源" value={target} onChange={event => { choose(event.target.value); setGroup(''); }}>
 				<option value="">按表头建表</option>{app.tables.map(table => <option key={table.id} value={table.id}>{table.name}</option>)}
-			</select></label>
+			</NativeSelect></label>
 			{!existing && <>
-				<label>表名<input required aria-label="业务表名称" value={name} onChange={event => rename(event.target.value)} /></label>
-				<label>表标识<input required aria-label="业务表标识" value={id} onChange={event => identify(event.target.value)} /></label>
+				<label>表名<Input required aria-label="业务表名称" value={name} onChange={event => rename(event.target.value)} /></label>
+				<label>表标识<Input required aria-label="业务表标识" value={id} onChange={event => identify(event.target.value)} /></label>
 				<table><thead><tr><th>字段名</th><th>标识</th><th>类型或关联目标</th><th>必填</th><th>唯一</th><th /></tr></thead>
 					<tbody>{fields.map((field, i) => <tr key={i}>
-						<td><input required aria-label={'字段名称 ' + (i + 1)} value={field.label} onChange={event => patch(field, { label: event.target.value })} /></td>
-						<td><input required aria-label={'字段标识 ' + (i + 1)} value={field.id} onChange={event => patch(field, { id: event.target.value })} /></td>
-						<td><select aria-label={'类型 · ' + field.label} value={field.reference ? ':' + field.reference : field.type} onChange={event => {
+						<td><Input required aria-label={'字段名称 ' + (i + 1)} value={field.label} onChange={event => patch(field, { label: event.target.value })} /></td>
+						<td><Input required aria-label={'字段标识 ' + (i + 1)} value={field.id} onChange={event => patch(field, { id: event.target.value })} /></td>
+						<td><NativeSelect aria-label={'类型 · ' + field.label} value={field.reference ? ':' + field.reference : field.type} onChange={event => {
 							const value = event.target.value;
 							patch(field, value.startsWith(':') ? { type: 'reference', reference: value.slice(1) } : { type: value as Field['type'], reference: undefined });
 						}}>
 							{Object.entries(types).filter(([key]) => key !== 'reference').map(([key, title]) => <option key={key} value={key}>{title}</option>)}
 							{app.tables.map(table => <option key={table.id} value={':' + table.id}>关联 · {table.name}</option>)}
-						</select></td>
-						<td><input type="checkbox" aria-label={'必填 · ' + field.label} checked={field.required} onChange={event => patch(field, { required: event.target.checked })} /></td>
-						<td><input type="checkbox" aria-label={'唯一 · ' + field.label} checked={field.unique} onChange={event => patch(field, { unique: event.target.checked })} /></td>
+						</NativeSelect></td>
+						<td><Checkbox aria-label={'必填 · ' + field.label} checked={field.required} onCheckedChange={isChecked => patch(field, { required: isChecked })} /></td>
+						<td><Checkbox aria-label={'唯一 · ' + field.label} checked={field.unique} onCheckedChange={isChecked => patch(field, { unique: isChecked })} /></td>
 						<td><ActionButton icon="trash" title={'移除 · ' + field.label} disabled={fields.length === 1} onClick={() => {
 							setRemoved([...removed, field]);
 							change(fields.filter(item => item !== field));
@@ -128,13 +131,13 @@ function BindingForm({ app, save, close, choices, index, select }: Props & { cho
 				}}>恢复到末尾 · {removed[removed.length - 1].label}</ActionButton>}
 			</>}
 			{existing && <small>复用字段 · {columns.map(field => field.label).join('、')}</small>}
-			<label>显示方式<select aria-label="业务视图" value={view} onChange={event => setView(event.target.value as View)}>
+			<label>显示方式<NativeSelect aria-label="业务视图" value={view} onChange={event => setView(event.target.value as View)}>
 				<option value="table">数据表格</option><option value="cards">数据卡片</option><option value="board">分组看板</option><option value="chart">分类统计</option>
-			</select></label>
-			{(view === 'board' || view === 'chart') && <label>分组依据<select required aria-label="分组依据" value={group} onChange={event => setGroup(event.target.value)}>
+			</NativeSelect></label>
+			{(view === 'board' || view === 'chart') && <label>分组依据<NativeSelect required aria-label="分组依据" value={group} onChange={event => setGroup(event.target.value)}>
 				<option value="">选择字段</option>{columns.map(field => <option key={field.id} value={field.id}>{field.label}</option>)}
-			</select></label>}
-			<label className="row"><input type="checkbox" checked={create} onChange={event => setCreate(event.target.checked)} />显示新增记录按钮</label>
+			</NativeSelect></label>}
+			<label className="row"><Checkbox checked={create} onCheckedChange={isChecked => setCreate(isChecked)} />显示新增记录按钮</label>
 			{paired && <small>同步绑定「{paired.meta.name}」{create || !existing ? '的新增表单与列表' : '为已有记录办理入口'}</small>}
 			<small>用实时记录总数和业务视图替换本地展示。原示例行和手填指标不入库，可整体撤销。授权请在权限面板配置。</small>
 		</div>
@@ -177,19 +180,19 @@ export function BusinessLayout({ app, close, save }: Props) {
 		close();
 	}}>
 		<div className="stack">
-			<label><input type="checkbox" checked={compact} onChange={event => setCompact(event.target.checked)} />
+			<label><Checkbox checked={compact} onCheckedChange={isChecked => setCompact(isChecked)} />
 				压缩 {collections.length} 页独立数据区块的上下内边距至 8 px</label>
 			<h4>进入页面时直接打开新增表单</h4>
 			<small>仅列出有一个独立新增按钮的页面。没有新增权限时不打开，关闭后仍可通过按钮再次录入。</small>
 			{buttons.map(button => <label key={button.page.id}>
-				<input type="checkbox" checked={button.open} onChange={event => setButtons(buttons.map(item =>
-					item === button ? { ...item, open: event.target.checked } : item))} />
+				<Checkbox checked={button.open} onCheckedChange={isChecked => setButtons(buttons.map(item =>
+					item === button ? { ...item, open: isChecked } : item))} />
 				{button.page.name}
 			</label>)}
 			{!!queues.length && <h4>默认筛选初始状态，可在列表清除筛选</h4>}
 			{queues.map(queue => <label key={queue.page.id + '/' + queue.id}>
-				<input type="checkbox" checked={queue.enabled} onChange={event => setQueues(queues.map(item =>
-					item === queue ? { ...item, enabled: event.target.checked } : item))} />
+				<Checkbox checked={queue.enabled} onCheckedChange={isChecked => setQueues(queues.map(item =>
+					item === queue ? { ...item, enabled: isChecked } : item))} />
 				{queue.page.name} · {queue.initial}
 			</label>)}
 		</div>

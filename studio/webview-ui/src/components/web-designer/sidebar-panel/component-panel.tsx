@@ -3,6 +3,7 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import { Button } from "@/components/ui/button";
 import type { ComponentTemplate } from "../types";
 import materials, { nativeComponentDragMimeType } from "../material";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../../ui/tabs";
@@ -121,7 +122,7 @@ const DraggableComponentItem: React.FC<{
   onInsert: () => void;
 }> = ({ template, title, subtitle, onInsert }) => {
   return (
-    <button
+    <Button size="tool" variant="tool"
       type="button"
       draggable
       onDragStart={event => {
@@ -165,7 +166,7 @@ const DraggableComponentItem: React.FC<{
           </div>
         )}
       </div>
-    </button>
+    </Button>
   );
 };
 

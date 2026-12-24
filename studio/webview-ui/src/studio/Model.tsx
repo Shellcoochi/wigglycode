@@ -3,6 +3,9 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import { Button } from '../components/ui/button';
+import { Checkbox } from '../components/ui/checkbox';
+import { NativeSelect } from '../components/ui/native-select';
 import { useRef, useState, type PointerEvent, type ReactNode } from 'react';
 import { appendField, changeColumnField, defaultPage, referencesFor, renameField, setFieldLabel, tableGrants, type Application, type Field, type Table } from '../../../src/application';
 import { productTable } from '../../../src/starters';
@@ -80,13 +83,13 @@ function CatalogSettings({ app, table, enabled, toggle, mapping, change }: {
 		: table?.workflow ? '商品表不能同时使用审批流程。'
 			: table && (!names.length || quantities.length < 2) ? '需要一个必填单行文本字段、两个必填且非唯一的数字字段。' : '';
 	function binding(key: keyof Catalog, title: string, fields: Field[]) {
-		return <label>{title}<select required value={mapping[key]} onChange={event => change({ ...mapping, [key]: event.target.value })}>
+		return <label>{title}<NativeSelect required value={mapping[key]} onChange={event => change({ ...mapping, [key]: event.target.value })}>
 			<option value="" disabled>选择字段</option>
 			{fields.map(item => <option value={item.id} key={item.id}>{item.label} · {item.id}</option>)}
-		</select></label>;
+		</NativeSelect></label>;
 	}
 	return <aside className="stack">
-		<label><input type="checkbox" disabled={!!unavailable} checked={enabled} onChange={event => toggle(event.target.checked)} />设为商品表</label>
+		<label><Checkbox disabled={!!unavailable} checked={enabled} onCheckedChange={isChecked => toggle(isChecked)} />设为商品表</label>
 		{unavailable && <small>{unavailable}</small>}
 		{enabled && (table ? <>
 			{binding('nameField', '商品名称', names)}
@@ -116,13 +119,13 @@ export function FieldConstraints({ field, access, change }: {
 	field: Field; access: boolean; change: (patch: Partial<Field>) => void
 }) {
 	return <>
-		{field.type === 'text' && <label><input type="checkbox" checked={!!field.mobile}
-			onChange={event => change({ mobile: event.target.checked || undefined })} />中国大陆手机号</label>}
+		{field.type === 'text' && <label><Checkbox checked={!!field.mobile}
+			onCheckedChange={isChecked => change({ mobile: isChecked || undefined })} />中国大陆手机号</label>}
 		{field.type === 'number' && <div className="pair">{(['minimum', 'maximum'] as const).map(key =>
 			<label key={key}>{key === 'minimum' ? '最小值' : '最大值'}<Input type="number" step="any" value={field[key] ?? ''}
 				onChange={event => change({ [key]: event.target.value === '' ? undefined : event.target.valueAsNumber })} /></label>)}</div>}
-		{access && field.unique && ['text', 'number'].includes(field.type) && <label><input type="checkbox" checked={!!field.organizationUnique}
-			onChange={event => change({ organizationUnique: event.target.checked || undefined })} />仅组织内唯一</label>}
+		{access && field.unique && ['text', 'number'].includes(field.type) && <label><Checkbox checked={!!field.organizationUnique}
+			onCheckedChange={isChecked => change({ organizationUnique: isChecked || undefined })} />仅组织内唯一</label>}
 	</>;
 }
 
@@ -217,8 +220,8 @@ export function ModelDialog({ app, action, commit, close }: {
 		{(!table || action.kind === 'rename') && <CatalogSettings app={app} table={table} enabled={catalog} toggle={setCatalog} mapping={mapping} change={setMapping} />}
 		{catalog && (!table || action.kind === 'rename') && <label>样例商品名（仅预览）<Input aria-label="样例商品名" value={names}
 			placeholder="最多三个，用逗号分隔" onChange={event => setNames(event.target.value)} /></label>}
-		{catalog && (!table || action.kind === 'rename') && <label><input type="checkbox" checked={shipping}
-			onChange={event => setShipping(event.target.checked)} />实物配送，结算时必填收货信息</label>}
+		{catalog && (!table || action.kind === 'rename') && <label><Checkbox checked={shipping}
+			onCheckedChange={isChecked => setShipping(isChecked)} />实物配送，结算时必填收货信息</label>}
 		{!table && !catalog && <><small>主键 ID 和创建时间由系统生成。添加第一个业务字段后即可创建页面和接口。</small><h3>首个字段</h3></>}
 		{(action.kind === 'field' || !table && !catalog) && <>
 			<div className="pair">
@@ -226,7 +229,7 @@ export function ModelDialog({ app, action, commit, close }: {
 				<label>字段标识<Input required value={field.id} onChange={e => setField({ ...field, id: e.target.value })} /></label>
 			</div>
 			<small>标识以字母开头，可包含数字和下划线。保留默认标识即可开始使用。</small>
-			<label>数据类型<select value={field.type} onChange={e => {
+			<label>数据类型<NativeSelect value={field.type} onChange={e => {
 				const type = e.target.value as Field['type'];
 				const next = { ...field, type };
 				if (type !== 'text') { delete next.multiline; }
@@ -243,17 +246,17 @@ export function ModelDialog({ app, action, commit, close }: {
 				setField(next);
 			}}>
 				{Object.entries(types).map(([value, label]) => <option key={value} value={value} disabled={value === 'reference' && !app.tables.length}>{label}</option>)}
-			</select></label>
-			{field.type === 'reference' && <label>关联到<select value={field.reference} onChange={e => setField({ ...field, reference: e.target.value })}>
+			</NativeSelect></label>
+			{field.type === 'reference' && <label>关联到<NativeSelect value={field.reference} onChange={e => setField({ ...field, reference: e.target.value })}>
 				{app.tables.map(t => <option value={t.id} key={t.id}>{t.name} · ID</option>)}
-			</select></label>}
+			</NativeSelect></label>}
 			<div className="row">
-				<label><input type="checkbox" checked={field.required} onChange={e => setField({ ...field, required: e.target.checked })} />必填</label>
-				<label><input type="checkbox" disabled={active} checked={field.unique} onChange={e => setField(patchField(field, { unique: e.target.checked }))} />唯一</label>
-				{field.type === 'text' && <label><input type="checkbox" checked={!!field.multiline} onChange={e => setField({ ...field, multiline: e.target.checked })} />多行文本</label>}
-				{field.type === 'boolean' && <label><input type="checkbox" checked={active} onChange={e => {
-					setActive(e.target.checked);
-					if (e.target.checked) { setField({ ...field, unique: false }); }
+				<label><Checkbox checked={field.required} onCheckedChange={isChecked => setField({ ...field, required: isChecked })} />必填</label>
+				<label><Checkbox disabled={active} checked={field.unique} onCheckedChange={isChecked => setField(patchField(field, { unique: isChecked }))} />唯一</label>
+				{field.type === 'text' && <label><Checkbox checked={!!field.multiline} onCheckedChange={isChecked => setField({ ...field, multiline: isChecked })} />多行文本</label>}
+				{field.type === 'boolean' && <label><Checkbox checked={active} onCheckedChange={isChecked => {
+					setActive(isChecked);
+					if (isChecked) { setField({ ...field, unique: false }); }
 				}} />作为启用状态</label>}
 			</div>
 			<FieldConstraints field={field} access={!!app.access} change={patch => setField(patchField(field, patch))} />
@@ -315,9 +318,9 @@ export function Model({ app, table, select, update, welcome }: Pick<Editor, 'app
 			<h1>数据模型</h1>
 			<p>需要收集或管理数据时，在这里创建数据表。每张表都带有列表、表单和读写接口。</p>
 			<div className="starts">
-				<button onClick={() => setAction({ kind: 'create' })}>
+				<Button variant="tool" size="tool" type="button" onClick={() => setAction({ kind: 'create' })}>
 					<Icon name="database" /><h2>新建数据表</h2><p>设计第一张数据表</p>
-				</button>
+				</Button>
 				{welcome}
 			</div>
 		</section> : <div className="model-layout">
@@ -334,7 +337,7 @@ export function Model({ app, table, select, update, welcome }: Pick<Editor, 'app
 						<Links tables={tables} />
 						{tables.map(t => <article key={t.id} data-table={t.id} className={table.id === t.id ? 'selected' : ''}
 							style={{ left: t.x, top: t.y, width: cardWidth }} onClick={() => select(t.id)}>
-							<button className="table-title" style={{ height: headerHeight }} title="拖动调整布局"
+							<Button variant="tool" size="tool" type="button" className="table-title" style={{ height: headerHeight }} title="拖动调整布局"
 								onPointerDown={e => {
 									if (e.button !== 0) { return; }
 									e.currentTarget.setPointerCapture(e.pointerId);
@@ -357,15 +360,15 @@ export function Model({ app, table, select, update, welcome }: Pick<Editor, 'app
 									setMoving(undefined);
 								}}>
 								<Icon name="table" /><strong>{t.name}</strong><code>{t.id}</code>
-							</button>
+							</Button>
 							<div className="db-row system" style={{ height: rowHeight }}><Icon name="key" />ID<small>主键</small></div>
-							{t.fields.map(f => <button key={f.id} className="db-row" style={{ height: rowHeight }} title={f.label + ' · ' + f.id}
+							{t.fields.map(f => <Button variant="tool" size="tool" type="button" key={f.id} className="db-row" style={{ height: rowHeight }} title={f.label + ' · ' + f.id}
 								onClick={() => setAction({ kind: 'field', table: t, field: f })}>
 								{f.type === 'reference' && <Icon name="link" />}
 								<span>{f.label}</span>{f.required && <b>*</b>}
 								{f.unique && <em>唯一</em>}
 								<small>{t.activeFieldId === f.id ? '启用状态' : types[f.type]}</small>
-							</button>)}
+							</Button>)}
 							<div className="db-row system" style={{ height: rowHeight }}>创建时间<small>系统</small></div>
 						</article>)}
 					</div>
@@ -386,9 +389,9 @@ export function Model({ app, table, select, update, welcome }: Pick<Editor, 'app
 					<ActionButton icon="add" onClick={() => setAction({ kind: 'field', table })}>添加字段</ActionButton>
 				</div>
 				<div>{table.fields.map(f => <div className="row property" key={f.id}>
-					<button className="grow" onClick={() => setAction({ kind: 'field', table, field: f })}>
+					<Button variant="tool" size="tool" type="button" className="grow" onClick={() => setAction({ kind: 'field', table, field: f })}>
 						{f.label}<code>{f.id}</code>
-					</button>
+					</Button>
 					<small>{types[f.type]}</small>
 					<ActionButton icon="trash" title={'删除字段 ' + f.label} disabled={table.fields.length === 1} variant="ghost" onClick={() => setAction({ kind: 'drop', table, field: f })} />
 				</div>)}</div>
@@ -396,9 +399,9 @@ export function Model({ app, table, select, update, welcome }: Pick<Editor, 'app
 				{!app.tables.some(t => t.fields.some(f => f.reference && (t.id === table.id || f.reference === table.id))) &&
 					<small>添加「关联表」类型的字段，将记录关联到另一张表的主键。</small>}
 				{app.tables.flatMap(t => t.fields.filter(f => f.reference && (t.id === table.id || f.reference === table.id)).map(f =>
-					<button key={t.id + '.' + f.id} className="relation" onClick={() => setAction({ kind: 'field', table: t, field: f })}>
+					<Button variant="tool" size="tool" type="button" key={t.id + '.' + f.id} className="relation" onClick={() => setAction({ kind: 'field', table: t, field: f })}>
 						{t.name} · {f.label} → {app.tables.find(item => item.id === f.reference)!.name} · ID
-					</button>
+					</Button>
 				))}
 			</section>
 		</div>}

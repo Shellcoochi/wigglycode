@@ -19,7 +19,7 @@
 .studio .material-icon.layers { mask-image: url("lucide-static/icons/layers.svg"); }
 
 /* Design controls live outside the application document. Keep chrome quiet around the canvas. */
-.studio.workbench { --rail: clamp(206px, 16vw, 246px); --props: clamp(262px, 21vw, 312px); }
+.studio.workbench { --rail: clamp(222px, 17vw, 268px); --props: clamp(268px, 21vw, 320px); }
 .studio.workbench .top {
 	display: flex;
 	gap: 16px;
@@ -32,7 +32,7 @@
 .workbench .project svg { flex: none; }
 .workbench .project .unsaved { width: 6px; height: 6px; border-radius: 50%; background: var(--link); flex: none; }
 .studio.workbench nav { display: flex; align-items: stretch; gap: 18px; padding: 0; border: none; }
-.studio.workbench nav button { height: 54px; padding: 0 3px; gap: 6px; white-space: nowrap; }
+.studio.workbench nav button { height: 54px; padding: 0 3px; font-size: 13px; gap: 6px; white-space: nowrap; }
 .studio.workbench nav button[aria-current] { color: var(--link); font-weight: 600; border-color: var(--link); }
 .work-actions, .page-options, .devices, .choice-list button {
 	display: flex;
@@ -49,10 +49,25 @@
 .page-workspace[data-collapsed=true] { grid-template-columns: minmax(0,1fr) var(--props); }
 .page-workspace[data-expanded=true] { grid-template-columns: minmax(0,1fr); }
 .page-rail, .page-inspector { min-height: 0; overflow: auto; }
-.page-sidebar { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--line); }
-.page-rail { display: flex; flex-direction: column; flex: 1; padding: 0 10px; }
-/* Keep the insertion point and component search visible when a page has a long layer tree. */
-.page-palette { display: flex; flex-direction: column; gap: 8px; padding: 12px 10px 0; border-top: 1px solid var(--line); max-height: 52%; }
+/* Each rail has its own scroll area. Keep tabs, search and page operations reachable on large projects. */
+.page-sidebar { display: flex; flex-direction: column; gap: 0; min-height: 0; min-width: 0; border-right: 1px solid var(--line); background: var(--background); }
+.page-sidebar > [data-slot=tabs-list] { width: auto; height: 35px; margin: 10px 10px 0; flex: none; background: var(--surface); }
+.page-sidebar [role=tab] { font-size: 12px; padding: 0 4px; gap: 5px; color: var(--quiet); cursor: pointer; }
+.page-sidebar [role=tab] .material-icon { width: 14px; height: 14px; }
+.page-sidebar [role=tab][data-state=active] { background: var(--background); color: var(--link); box-shadow: var(--elevation); }
+.page-sidebar > [role=tabpanel][data-state=inactive] { display: none; }
+.page-rail, .component-rail { display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; }
+.page-rail { padding: 0 10px; }
+.studio .page-rail > .palette-search { flex: none; margin-bottom: 8px; }
+.page-links { overflow-y: auto; min-height: 72px; flex: 1; }
+.studio .page-links [data-slot=button] { justify-content: flex-start; font-weight: 400; font-size: 13px; }
+.studio .page-links .page-caption { display: grid; min-width: 0; gap: 2px; }
+.studio .page-caption small { font-size: 11px; overflow: hidden; text-overflow: ellipsis; }
+.studio .page-links button:has(.page-caption small) { height: auto; }
+.page-links button > .material-icon { flex: none; }
+.rail-data { display: grid; grid-template-columns: repeat(auto-fit, minmax(94px,1fr)); gap: 2px; padding-block: 6px; border-top: 1px solid var(--line); }
+.studio .rail-data [data-slot=button] { padding-inline: 3px; gap: 5px; }
+.page-palette { display: flex; flex-direction: column; min-height: 0; gap: 10px; padding: 14px 10px 0; }
 .page-palette small { display: block; color: var(--quiet); font-size: 11px; overflow-wrap: anywhere; }
 .page-palette > small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex-shrink: 0; }
 .studio .palette-heading { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 13px; color: var(--link); }
@@ -60,7 +75,7 @@
 .binding-tabs button { font-size: 12px; padding: 6px 0; border-radius: 4px; }
 .binding-tabs + .site-inspector .inspector-heading { position: static; }
 .studio .page-rail .layer-entry [data-page-node] { min-height: 29px; padding-block: 5px; }
-.studio .page-rail .layer-tree { margin-top: 4px; padding-top: 10px; }
+.studio .page-rail .layer-tree { margin-top: 4px; padding-top: 10px; border-top: none; }
 .studio .page-rail .layer-tree h3 { margin: 0 0 6px 7px; }
 .palette-tools { display: flex; gap: 6px; align-items: center; }
 .component-review { display: grid; gap: 8px; border-radius: 8px; background: var(--tint); padding: 12px; overflow-wrap: anywhere; }
@@ -73,14 +88,14 @@
 .studio .palette-results h3 { font-size: 12px; margin: 4px 0 8px; overflow-wrap: anywhere; }
 .palette-results section + section { margin-top: 14px; }
 .palette-grid { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 6px; }
-.studio .palette-grid button { padding-inline: 7px; gap: 5px; font-size: 12px; justify-content: start; min-height: 34px; }
+.studio .palette-grid button { width: 100%; min-width: 0; padding: 10px 4px; gap: 6px; font-size: 12px; flex-direction: column; min-height: 60px; white-space: normal; }
 .studio .palette-grid [draggable=true] { cursor: grab; }
 .studio .palette-grid button:active { cursor: grabbing; }
-.palette-grid button > span { overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
+.palette-grid button > span { max-width: 100%; overflow-wrap: anywhere; pointer-events: none; }
 .palette-grid button:only-child { grid-column: 1/-1; }
 .palette-grid .material-icon { color: var(--link); flex-shrink: 0; }
 .page-inspector { border-left: 1px solid var(--line); }
-.studio .rail-heading { min-height: 47px; padding-left: 7px; }
+.studio .rail-heading { min-height: 44px; padding-left: 7px; flex-shrink: 0; }
 .studio :is(.rail-heading, .record-inspector) h2 { font-size: 13px; }
 .studio .page-rail :is(.page-links button, .layer-list button) {
 	display: flex;
@@ -97,11 +112,11 @@
 .page-links button:hover, .start-options button:hover { background: var(--accent); }
 .page-links button[aria-current], .page-links button[aria-current] .material-icon { color: var(--link); }
 .page-links button[aria-current] { background: var(--tint); font-weight: 550; }
-.page-options { justify-content: space-between; padding: 4px 0; }
+.page-options { justify-content: space-between; padding: 6px 0; border-top: 1px solid var(--line); }
 .layer-tree { margin-top: 16px; padding: 16px 0; border-top: 1px solid var(--line); }
 .layer-tree h3 { padding: 0 8px 8px; color: var(--quiet); font-size: 12px; }
 .layer-list .layer-list { margin-left: 12px; border-left: 1px solid var(--line); }
-.studio .page-rail .layer-list button { padding: 5px 6px; min-height: 28px; }
+.studio .page-rail .layer-list button { justify-content: flex-start; padding: 5px 6px; min-height: 28px; }
 .layer-list .material-icon { width: 14px; height: 14px; }
 .layer-tree > small { display: block; padding-inline: 8px; }
 .layer-tree > [role=status] { color: var(--destructive); }
@@ -269,33 +284,27 @@
 	.studio.workbench .top { padding-block: 6px; }
 	.studio.workbench nav { order: 3; width: 100%; justify-content: space-evenly; }
 	.studio.workbench nav button { height: 32px; }
-	.studio.workbench .page-workspace:not([data-expanded=true]) { grid-template-columns: minmax(0, 1fr) var(--props); grid-template-rows: auto minmax(0, 1fr); }
-	.page-sidebar { display: contents; }
-	.page-workspace:has(.page-palette) .canvas-area { grid-column: 1; grid-row: 2; }
-	.page-palette { grid-column: 2; grid-row: 2; max-height: 39%; border-left: 1px solid var(--line); }
-	.page-workspace:has(.page-palette) .page-inspector { grid-column: 2; grid-row: 2; margin-top: 0; height: 61%; align-self: end; border-top: 1px solid var(--line); }
-	.studio.workbench .page-rail { grid-column: 1/-1; flex-direction: row; align-items: center; border-bottom: 1px solid var(--line); }
-	.studio.workbench .page-rail :is(.page-links, .rail-bottom) { display: flex; flex-shrink: 0; border: none; padding: 0; margin: 0; }
-	.studio.workbench .page-rail button { white-space: nowrap; }
-	.page-rail .layer-tree, .rail-heading h2, .canvas-tools > small { display: none; }
-	.studio.workbench .page-workspace[data-collapsed=true]:not([data-expanded=true]) { grid-template-rows: minmax(0, 1fr); }
+	.canvas-tools > small { display: none; }
+	.studio.workbench { --rail: 208px; --props: 246px; }
+	.studio .page-sidebar [role=tab] .material-icon { display: none; }
+	.studio .rail-data { grid-template-columns: 1fr; }
 	.work-start { grid-column: 1/-1; }
 }
-@media (max-width: 650px) {
+@media (max-width: 760px) {
 	.start-options { grid-template-columns: repeat(2,minmax(0,1fr)); }
-	.studio.workbench .page-workspace:not([data-expanded=true]) { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(315px,1fr) minmax(190px, 40%); }
-	.studio.workbench .page-workspace[data-collapsed=true]:not([data-expanded=true]) { grid-template-rows: minmax(315px,1fr) minmax(190px, 40%); }
+	.studio.workbench .page-workspace:not([data-expanded=true]) { grid-template-columns: minmax(166px, 40%) minmax(220px, 1fr); grid-template-rows: minmax(230px,1fr) minmax(230px, 45%); overflow: auto; }
+	.studio.workbench .page-workspace[data-collapsed=true]:not([data-expanded=true]) { grid-template-columns: minmax(0, 1fr); }
 	.studio.workbench .work-actions { flex-wrap: wrap; }
-	.page-inspector { border-top: 1px solid var(--line); border-left: none; }
-	.page-workspace:has(.page-palette) .page-inspector { grid-row: 3; grid-column: 1; margin-left: 45%; height: 100%; }
-	.page-palette { grid-row: 3; grid-column: 1; max-height: 100%; width: 45%; }
+	.page-workspace:not([data-expanded=true]) .canvas-area { grid-column: 1/-1; grid-row: 1; }
+	.page-inspector, .page-sidebar { border-top: 1px solid var(--line); }
+	.page-inspector { border-left: none; }
 	.palette-grid { grid-template-columns: 1fr; }
 }
 .studio dialog:has(.batch-pages) { width: min(1000px,95vw); }
 .batch-pages { max-height: 44vh; overflow: auto; }
 .batch-pages > div { display: grid; grid-template-columns: 1.25fr 1fr 90px 1.6fr 1.1fr 100px 28px; gap: 6px; min-width: 740px; align-items: center; padding: 4px 0; }
 .batch-pages > div:first-child { position: sticky; top: 0; background: var(--background); }
-.studio .batch-pages :is(input,select), .page-rail > input[type=search] { width: 100%; min-width: 0; border: 1px solid var(--line); border-radius: 6px; padding: 6px; }
+.studio .batch-pages :is(input,select) { width: 100%; min-width: 0; border: 1px solid var(--line); border-radius: 6px; padding: 6px; }
 .page-links small { color: var(--quiet); }
 
 .studio dialog:has(.contents-search) { width: min(1040px,96vw); }

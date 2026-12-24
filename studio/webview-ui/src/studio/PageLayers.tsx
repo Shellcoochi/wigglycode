@@ -3,6 +3,7 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import { Button } from '../components/ui/button';
 import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent } from 'react';
 import { repeatsRecords } from '../../../src/application';
 import { findNode, type DesignerNode, type PageSchema } from '../../../src/pageModel';
@@ -92,15 +93,18 @@ export function PageLayers({ page, drag, selected, pick, move }: LayerProps) {
 	function children(parent: DesignerNode) {
 		return <ul className="layer-list">{parent.children?.map((node, index) => {
 			const collapsed = folded.has(node.id);
+			// Multiple data blocks share a component title. Show the authored caption to disambiguate them.
+			const caption = node.componentName === 'DisplayData' && node.props?.caption;
+			const title = node.slot ?? node.shared?.name ?? (typeof caption === 'string' && caption || node.title || node.componentName);
 			const icon = node.shared || node.instanceOf ? 'symbol-class' : repeatsRecords(node) ? 'layout' : node.props?.['data-field'] ? 'database'
 				: node.props?.['data-record-part'] === 'table' || node.props?.['data-view'] === 'table' ? 'table'
 					: node.props?.['data-record-part'] === 'filters' ? 'search'
 						: node.isContainer ? 'layers' : node.componentName === 'Button' ? 'link' : 'symbol-file';
 			return <li key={node.id}>
 				<div className="layer-entry" data-drop={target?.id === node.id ? target.position : undefined}>
-					{!!node.children?.length && <button className="layer-caret" aria-label={(collapsed ? '展开' : '收起') + node.title}
-						aria-expanded={!collapsed} onClick={() => toggle(node)}><Icon name="chevron-down" /></button>}
-					<button draggable data-page-node={node.id} title={node.title + ' · 拖动或按 Alt + 方向键移动'}
+					{!!node.children?.length && <Button variant="tool" size="tool" type="button" className="layer-caret" aria-label={(collapsed ? '展开' : '收起') + node.title}
+						aria-expanded={!collapsed} onClick={() => toggle(node)}><Icon name="chevron-down" /></Button>}
+					<Button variant="tool" size="tool" type="button" draggable data-page-node={node.id} title={title + ' · 拖动或按 Alt + 方向键移动'}
 						aria-pressed={selected === node.id} onClick={() => pick(node.id)}
 						onKeyDown={event => reorder(event, node, parent, index)}
 						onDragStart={event => {
@@ -125,8 +129,8 @@ export function PageLayers({ page, drag, selected, pick, move }: LayerProps) {
 							place(drag.source, targetAt(event, node));
 							drag.end();
 						}}>
-						<Icon name={icon} /><span>{node.slot ?? node.shared?.name ?? (node.title || node.componentName)}</span>
-					</button>
+						<Icon name={icon} /><span>{title}</span>
+					</Button>
 				</div>
 				{!collapsed && !!node.children?.length && children(node)}
 			</li>;

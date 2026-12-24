@@ -80,7 +80,7 @@ test('从空白应用显式分配组织，成员令牌沿用所选组织，撤�
 	const { click, edit, choose, toggle, policy, find, field, window } = await fixture(t, emptyApp());
 	await click('启用访问控制');
 	const guest = policy().roles[0];
-	await choose(find('.access-guest select'), guest.id);
+	await choose(find('.access-guest [role=combobox]'), guest.id);
 	await toggle('默认组织 · 分配角色');
 	assert.match(find('.role-organizations').textContent, /未登录访客无需加入组织/);
 	assert.doesNotMatch(find('.role-organizations').textContent, /无法签发/);
@@ -95,7 +95,7 @@ test('从空白应用显式分配组织，成员令牌沿用所选组织，撤�
 	await edit(find('dialog input'), '主管');
 	await click('确定');
 	const manager = policy().roles[1];
-	assert.equal(field('运营部 · 分配角色').checked, false);
+	assert.equal((field('运营部 · 分配角色').getAttribute('aria-checked') === 'true'), false);
 	assert.match(find('.role-organizations').textContent, /未分配组织/);
 	await toggle('运营部 · 分配角色');
 	const department = policy().organizations[1];
@@ -107,9 +107,9 @@ test('从空白应用显式分配组织，成员令牌沿用所选组织，撤�
 	assert.ok(find('.access-command code').textContent.endsWith('--member 王主管 ' + department.id + ' ' + manager.id));
 
 	await click('组织管理');
-	await window.simulate(() => find('.access-detail input[type="checkbox"]:checked').click());
+	await window.simulate(() => find('.access-detail [role=checkbox][aria-checked=true]').click());
 	await click('角色权限');
-	assert.equal(field('运营部 · 分配角色').checked, false);
+	assert.equal((field('运营部 · 分配角色').getAttribute('aria-checked') === 'true'), false);
 	assert.equal(policy().publicRoleId, guest.id);
 	assert.deepEqual(policy().roles, [guest, manager]);
 });
@@ -129,7 +129,7 @@ test('页面、数据、管理页及导出独立设置，调整字段保留记�
 	await toggle('联系电话 · 可读');
 	assert.equal(field('联系电话 · 可写').disabled, true);
 	await toggle('联系电话 · 可读');
-	assert.equal(field('联系电话 · 可写').checked, false);
+	assert.equal((field('联系电话 · 可写').getAttribute('aria-checked') === 'true'), false);
 	assert.equal(field('启用 · 可写'), null);
 	await toggle('客户编号 · 可写');
 	assert.equal(field('客户 · 新增').disabled, true);
@@ -142,7 +142,7 @@ test('页面、数据、管理页及导出独立设置，调整字段保留记�
 	assert.deepEqual(grant().actions, ['view', 'export', 'update', 'create']);
 	assert.equal(grant().scope, 'subtree');
 	assert.deepEqual(grant().writeFields, ['name', 'code']);
-	assert.equal(field('首页 · 查看页面').checked, true);
+	assert.equal((field('首页 · 查看页面').getAttribute('aria-checked') === 'true'), true);
 });
 
 test('公开角色只能按字段查看数据，关联表仅在关联字段可见时必需', async t => {
@@ -160,7 +160,7 @@ test('公开角色只能按字段查看数据，关联表仅在关联字段可�
 	await toggle('客户 · 可读');
 	await toggle('客户 · 查看数据');
 	assert.match(find('.access-detail [role="alert"]').textContent, /先授权查看客户/);
-	assert.equal(field('客户 · 查看数据').checked, true);
+	assert.equal((field('客户 · 查看数据').getAttribute('aria-checked') === 'true'), true);
 	await toggle('客户 · 可读');
 	await toggle('客户 · 查看数据');
 	assert.equal(find('.access-detail [role="alert"]'), null);

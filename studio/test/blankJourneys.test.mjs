@@ -86,10 +86,10 @@ async function blank(t, name, page, background) {
 			await edit(labeled('字段名 ' + (i + 1)), caption);
 			await edit(row.querySelector('.form-storage input'), key);
 			if (kind === '关联记录') { await choose(row.querySelector('select'), reference); }
-			if (constraint !== '选填') { await press(row.querySelector('input[type=checkbox]')); }
-			if (check === 'mobile') { await press(row.querySelectorAll('input[type=checkbox]')[1]); }
+			if (constraint !== '选填') { await press(row.querySelector('[role=checkbox]')); }
+			if (check === 'mobile') { await press(row.querySelectorAll('[role=checkbox]')[1]); }
 			if (check === 'positive') { await edit(row.querySelector('input[type=number]'), '0.01'); }
-			if (constraint === '唯一') { await press(row.querySelector('.form-storage input[type=checkbox]')); }
+			if (constraint === '唯一') { await press(row.querySelector('.form-storage [role=checkbox]')); }
 		}
 		await click('核对数据表');
 		assert.ok(find('.form-review'), find('dialog')?.textContent);
@@ -103,7 +103,7 @@ async function blank(t, name, page, background) {
 		await dialog('重命名组织', east);
 		await dialog('新增组织', west);
 		await click('角色权限');
-		if (guest) { await choose(find('.access-guest select'), roleId('访客')); }
+		if (guest) { await choose(find('.access-guest [role=combobox]'), roleId('访客')); }
 	}
 	async function grant(name, pages, tables, branches = [0, 1]) {
 		const { roles, organizations } = draft().access;
@@ -111,7 +111,7 @@ async function blank(t, name, page, background) {
 			if (roles.length === 1 && roles[0].name === '访客' && !draft().access.publicRoleId) { await dialog('重命名角色', name); }
 			else { await dialog('新增角色', name); }
 			for (const [i, org] of organizations.entries()) {
-				if (labeled(org.name + ' · 分配角色').checked !== branches.includes(i)) { await toggle(org.name + ' · 分配角色'); }
+				if ((labeled(org.name + ' · 分配角色').getAttribute('aria-checked') === 'true') !== branches.includes(i)) { await toggle(org.name + ' · 分配角色'); }
 			}
 		}
 		for (const name of pages) { await toggle(name + ' · 查看页面'); }
@@ -138,7 +138,7 @@ async function blank(t, name, page, background) {
 			await choose(step.querySelector('select'), roleId(role));
 			await press(step.querySelector('summary'));
 			await choose(step.querySelector('[aria-label="处理人范围"]'), scope);
-			if (action === '交付') { await press(step.querySelector('details input[type=checkbox]')); }
+			if (action === '交付') { await press(step.querySelector('details [role=checkbox]')); }
 			if (field) { await choose(step.querySelector('[aria-label="' + field + ' · 填写要求"]'), 'required'); }
 		}
 		await confirm();
@@ -165,7 +165,7 @@ test('园区服务门户 · 重复批准被拒，冲突申请保留在待审批'
 	await e.choose(e.find('[aria-label="选择业务表单"]'), 'bookings');
 	await e.click('编辑流程');
 	const control = name => [...e.find('dialog').querySelectorAll('label')].find(item => item.textContent.startsWith(name));
-	await e.window.simulate(() => control('预约防冲突').querySelector('input').click());
+	await e.window.simulate(() => control('预约防冲突').querySelector('[role=checkbox]').click());
 	for (const [label, value] of [['预约资源', 'room'], ['开始时间', 'startsAt'], ['占用状态', '已批准']]) {
 		await e.choose(control(label).querySelector('select'), value);
 	}
@@ -359,7 +359,7 @@ test('数据中台 · 两种物料来源、冲突回滚与批次重跑', async t
 	await e.click('数据模型');
 	await e.click('物料编码 · sku');
 	const unique = [...e.find('dialog').querySelectorAll('label')].find(item => item.textContent === '仅组织内唯一');
-	await e.press(unique.querySelector('input'));
+	await e.press(unique.querySelector('[role=checkbox]'));
 	await e.confirm();
 	await e.click('权限');
 	await e.grant('维护员', ['归集概况'], [['物料', 'organization', '打开管理页', '新增', '编辑']]);
@@ -469,7 +469,7 @@ test('CMS · 编辑修稿、异地审校隔离、读者版本与撤稿', async t
 	await e.click('本周报道');
 	await e.click('数据卡片');
 	const body = [...e.find('.card-fields').querySelectorAll('label')].find(item => item.textContent === '正文');
-	if (body.querySelector('input').checked) { await e.press(body.querySelector('input')); }
+	if (body.querySelector('[role=checkbox]').getAttribute('aria-checked') === 'true') { await e.press(body.querySelector('[role=checkbox]')); }
 	await e.click('插入卡片');
 	await e.click('1 列');
 	await e.access('总社', '南站', true);
@@ -519,7 +519,7 @@ test('后台管理 · 供应商准入、关联合同、停用与采购查阅', a
 	await e.click('添加字段');
 	await e.edit(e.find('dialog input[placeholder="例如 客户编号"]'), '准入有效');
 	await e.choose(e.find('dialog select'), 'boolean');
-	await e.press([...e.find('dialog').querySelectorAll('label')].find(label => label.textContent === '作为启用状态').querySelector('input'));
+	await e.press([...e.find('dialog').querySelectorAll('label')].find(label => label.textContent === '作为启用状态').querySelector('[role=checkbox]'));
 	await e.confirm();
 	await e.click('页面设计');
 	await e.form('采购合同', 'contracts', [['title', '合同名称'], ['supplier', '签约单位', '关联记录', '必填', 'vendors'], ['total', '合同总额', '数字']]);
@@ -563,9 +563,9 @@ test('购物商城 · 会员收藏与下单、店员履约和退款回库', asyn
 	await e.access('读者会', '门店', true);
 	await e.click('数据模型');
 	await e.click('编辑表');
-	await e.press(e.find('dialog aside input[type=checkbox]'));
+	await e.press(e.find('dialog aside [role=checkbox]'));
 	await e.edit(e.labeled('样例商品名'), '竹纸本，旅行手账，方格便笺');
-	await e.press([...e.find('dialog').querySelectorAll('label')].find(item => item.textContent.startsWith('实物配送')).querySelector('input'));
+	await e.press([...e.find('dialog').querySelectorAll('label')].find(item => item.textContent.startsWith('实物配送')).querySelector('[role=checkbox]'));
 	for (const [i, key] of ['name', 'price', 'stock'].entries()) { await e.choose(e.find('dialog aside').querySelectorAll('select')[i], key); }
 	await e.confirm();
 	await e.click('页面设计');

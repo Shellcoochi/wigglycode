@@ -3,6 +3,8 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import { Button } from '../components/ui/button';
+import { NativeSelect } from '../components/ui/native-select';
 import { useState } from 'react';
 import { validateApplication, type Application, type Field, type Table } from '../../../src/application';
 import { compatibleFields, lookupMatches, type FormLookup } from '../../../src/formEvents';
@@ -47,12 +49,12 @@ function LookupEditor({ sources, inputs, existing, save, close, app }: {
 	});
 	return <Dialog title="回填与跨表校验" confirm="应用规则" close={close} onConfirm={() => save(draft)}
 		disabled={!draft.assign.length && !draft.checks.length}>
-		<label>输入值匹配<select value={selected} aria-label="输入值匹配" onChange={event => {
+		<label>输入值匹配<NativeSelect value={selected} aria-label="输入值匹配" onChange={event => {
 			const { tableId, field, match } = sources[event.target.selectedIndex];
 			setDraft({ tableId, field, match, assign: [], checks: [] });
 		}}>
 			{sources.map((item, index) => <option key={index} value={index}>{item.label}</option>)}
-		</select></label>
+		</NativeSelect></label>
 		<small>输入完成后按唯一值查找。切换匹配条件会清空本次编辑中的映射和校验。</small>
 		<div className="event-step stack">
 			<div className="row"><strong className="grow">匹配后回填</strong>
@@ -61,14 +63,14 @@ function LookupEditor({ sources, inputs, existing, save, close, app }: {
 				})}>添加回填</ActionButton>
 			</div>
 			{draft.assign.map((item, index) => <div key={index} className="row">
-				<select className="grow" aria-label="回填映射" value={options.findIndex(pair => pair.target.id === item.target && pair.from.id === item.source)}
+				<NativeSelect className="grow" aria-label="回填映射" value={options.findIndex(pair => pair.target.id === item.target && pair.from.id === item.source)}
 					onChange={event => {
 						const { from, target } = options[event.target.selectedIndex];
 						setDraft({ ...draft, assign: draft.assign.map((entry, i) => index === i ? { source: from.id, target: target.id } : entry) });
 					}}>
 					{options.map(({ name, target }, i) => <option key={i} value={i}
 						disabled={draft.assign.some((entry, k) => k !== index && entry.target === target.id)}>{name}</option>)}
-				</select>
+				</NativeSelect>
 				<ActionButton icon="trash" variant="ghost" title="删除回填" onClick={() =>
 					setDraft({ ...draft, assign: draft.assign.filter((_, i) => index !== i) })} />
 			</div>)}
@@ -85,16 +87,16 @@ function LookupEditor({ sources, inputs, existing, save, close, app }: {
 				const field = inputs.find(item => item.id === check.field)!;
 				return <div key={index} className="stack">
 					<div className="row">
-						<select className="grow" aria-label="校验字段" value={pairs.findIndex(pair => pair.target.id === check.field && pair.from.id === check.source)}
+						<NativeSelect className="grow" aria-label="校验字段" value={pairs.findIndex(pair => pair.target.id === check.field && pair.from.id === check.source)}
 							onChange={event => {
 								const { target, from } = pairs[event.target.selectedIndex];
 								modify(index, { field: target.id, source: from.id, operator: target.type === 'number' ? check.operator : 'eq' });
 							}}>
 							{pairs.map(({ target, from }, i) => <option key={i} value={i}>{target.label} 与 {source.name} · {from.label}</option>)}
-						</select>
-						<select aria-label="比较方式" value={check.operator} onChange={event => modify(index, { operator: event.target.value as RuleCheck['operator'] })}>
+						</NativeSelect>
+						<NativeSelect aria-label="比较方式" value={check.operator} onChange={event => modify(index, { operator: event.target.value as RuleCheck['operator'] })}>
 							{Object.entries(operators).map(([id, name]) => <option key={id} value={id} disabled={field.type !== 'number' && id !== 'eq'}>{name}</option>)}
-						</select>
+						</NativeSelect>
 						<ActionButton icon="trash" variant="ghost" title="删除校验" onClick={() =>
 							setDraft({ ...draft, checks: draft.checks.filter((_, i) => i !== index) })} />
 					</div>
@@ -111,9 +113,9 @@ function AfterSave({ success, save, close }: { success?: Success; save: (value: 
 	const [action, setAction] = useState<Success['action']>(success?.action ?? 'close');
 	const [message, setMessage] = useState(success?.message ?? '');
 	return <Dialog title="保存成功后" close={close} confirm="确定" onConfirm={() => save({ action, message })}>
-		<label>下一步<select aria-label="保存成功后" value={action} onChange={event => setAction(event.target.value as Success['action'])}>
+		<label>下一步<NativeSelect aria-label="保存成功后" value={action} onChange={event => setAction(event.target.value as Success['action'])}>
 			{Object.entries(outcomes).map(([key, label]) => <option value={key} key={key}>{label}</option>)}
-		</select></label>
+		</NativeSelect></label>
 		{action === 'again' && <small>新增后清空表单，编辑后关闭表单。</small>}
 		<label>成功提示<Input value={message} placeholder="留空使用默认提示" onChange={event => setMessage(event.target.value)} /></label>
 	</Dialog>;
@@ -140,10 +142,10 @@ export function FormEvents({ app, table, update }: Pick<Editor, 'app' | 'update'
 		</div>
 		{!sources.length && <small>请先在另一张表设置唯一的文本或数字字段，或在表单中添加关联选择。</small>}
 		{lookups.map((rule, index) => <div className="row property" key={index}>
-			<button className="grow" onClick={() => setEditing(index)}>
+			<Button variant="tool" size="tool" type="button" className="grow" onClick={() => setEditing(index)}>
 				{fieldFor(table, rule.field).label} → {tableFor(app, rule.tableId).name}
 				<small>回填 {rule.assign.length} 项 · 校验 {rule.checks.length} 项</small>
-			</button>
+			</Button>
 			<ActionButton icon="trash" title="删除规则" variant="ghost" onClick={() => {
 				try { apply({ ...table.form!, lookups: lookups.filter((_, i) => i !== index) }); }
 				catch (error) { setIssue(error.message); }

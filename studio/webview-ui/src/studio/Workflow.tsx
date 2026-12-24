@@ -3,6 +3,10 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import { Button } from '../components/ui/button';
+import { Checkbox } from '../components/ui/checkbox';
+import { SelectSetter } from '../components/web-designer/setter/select-setter';
+import { NativeSelect } from '../components/ui/native-select';
 import { useLayoutEffect, useState } from 'react';
 import type { DesignScope } from '../../../src/designScope';
 import { readableFields, requiredWorkflowFields, writableFields, type Grant } from '../../../src/access';
@@ -89,13 +93,13 @@ function StepSettings({ table, fieldId, step, grant, patch, focused }: {
 	return <details className="workflow-settings" open={focused}>
 		<summary>处理人范围与填写项 <small>{handlers[handler]} · 填写 {fields.length} 项 · 必填 {mandatory.length} 项</small></summary>
 		<div className="row">
-			<label>处理人范围<select aria-label="处理人范围" value={handler} onChange={event => patch({ handler: event.target.value as Transition['handler'], assignment: undefined })}>
+			<label>处理人范围<NativeSelect aria-label="处理人范围" value={handler} onChange={event => patch({ handler: event.target.value as Transition['handler'], assignment: undefined })}>
 				{Object.entries(handlers).map(([value, name]) => <option key={value} value={value}>{name}</option>)}
-			</select></label>
+			</NativeSelect></label>
 			<small>处理人须同时满足执行角色和记录范围。</small>
 		</div>
-		{handler === 'organization' && <label><input type="checkbox" checked={!!step.assignment}
-			onChange={event => patch({ assignment: event.target.checked || undefined })} />办理前领单，可指派或转交给同组织同角色成员</label>}
+		{handler === 'organization' && <label><Checkbox checked={!!step.assignment}
+			onCheckedChange={isChecked => patch({ assignment: isChecked || undefined })} />办理前领单，可指派或转交给同组织同角色成员</label>}
 		{!grant ? <small>选择执行角色后，可配置此操作要填写的字段。</small> : <>
 			<div className="workflow-fields">
 				{columns.map(({ id, label, required: fixed }) => {
@@ -104,12 +108,12 @@ function StepSettings({ table, fieldId, step, grant, patch, focused }: {
 					const mode = !selected ? 'none' : fixed || required.includes(id) ? 'required' : 'optional';
 					return <label key={id}>
 						<span>{label}{!permitted && (selected ? <small className="error">请取消填写或更换角色</small> : <small>无读写权限</small>)}</span>
-						<select aria-label={label + ' · 填写要求'} value={mode}
+						<NativeSelect aria-label={label + ' · 填写要求'} value={mode}
 							disabled={!permitted && !selected} onChange={event => change(id, event.target.value)}>
 							<option value="none">不填写</option>
 							{!fixed && <option value="optional" disabled={!permitted}>选填</option>}
 							<option value="required" disabled={!permitted}>必填</option>
-						</select>
+						</NativeSelect>
 					</label>;
 				})}
 			</div>
@@ -205,11 +209,11 @@ function WorkflowDialog({ app, table, update, edit, close }: Props & { edit: Edi
 				if (!flow && steps[0]?.from === initial) { patch(0, { from: value }); }
 				setInitial(value);
 			}} /></label>
-			<label>状态字段<select disabled={!!flow} value={fieldId} onChange={event => setFieldId(event.target.value)}>
+			<label>状态字段<NativeSelect disabled={!!flow} value={fieldId} onChange={event => setFieldId(event.target.value)}>
 				{!flow && <option value={freshId}>新建专用字段</option>}
 				{eligible.map(field => <option key={field.id} value={field.id}
 					disabled={nodeOnly.includes(field.id) || used.has(field.id) || dependencies.has(field.id)}>{field.label} · {field.id}</option>)}
-			</select></label>
+			</NativeSelect></label>
 			{fieldId === freshId && <label>字段名称<Input required value={label} onChange={event => setLabel(event.target.value)} /></label>}
 		</div>
 		<small>{flow
@@ -217,13 +221,13 @@ function WorkflowDialog({ app, table, update, edit, close }: Props & { edit: Edi
 			: '状态由流程维护，显示在列表和筛选项中。复用已有字段会保留其值，并从编辑表单中移除此字段。'}</small>
 		{fieldId === freshId && <small>新状态字段仅授权流转处理人和可编辑、停用此表记录的角色查看。</small>}
 		{roles.some(role => role.missing) && <small>灰色角色缺少字段读取权限，请先到「权限」中勾选相应字段。</small>}
-		<label><input type="checkbox" checked={!!reservation} onChange={event => setReservation(event.target.checked
+		<label><Checkbox checked={!!reservation} onCheckedChange={isChecked => setReservation(isChecked
 			? { resource: '', start: '', state: '' } : undefined)} />预约防冲突</label>
 		{reservation && <section className="stack">
 			<small>同一资源仅在占用状态下排他。结束时间可留空，此时按开始时刻判重。请选择必填字段。</small>
 			{(['resource', 'start', 'end'] as const).map(key => <label key={key}>
 				{{ resource: '预约资源', start: '开始时间', end: '结束时间' }[key]}
-				<select required={key !== 'end'} value={reservation[key] ?? ''} onChange={event => {
+				<NativeSelect required={key !== 'end'} value={reservation[key] ?? ''} onChange={event => {
 					const next = { ...reservation, [key]: event.target.value };
 					if (!next.end) { delete next.end; }
 					setReservation(next);
@@ -231,20 +235,20 @@ function WorkflowDialog({ app, table, update, edit, close }: Props & { edit: Edi
 					<option value="">请选择</option>
 					{table.fields.filter(item => item.required && (key === 'resource' ? ['text', 'reference'].includes(item.type) : item.type === 'datetime'))
 						.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
-				</select>
+				</NativeSelect>
 			</label>)}
-			<label>占用状态<select required value={reservation.state} onChange={event => setReservation({ ...reservation, state: event.target.value })}>
+			<label>占用状态<NativeSelect required value={reservation.state} onChange={event => setReservation({ ...reservation, state: event.target.value })}>
 				<option value="">请选择</option>
 				{[...states].filter(state => state !== initial).map(state => <option key={state}>{state}</option>)}
-			</select></label>
+			</NativeSelect></label>
 		</section>}
 		{optional.length > 0 && <details className="workflow-settings">
 			<summary>仅流程可填 <small>已选 {nodeOnly.length} 项</small></summary>
 			<small>勾选后，保存流程时从普通新增和编辑表单移除控件，保留数据列。请在下方指定允许填写的操作。</small>
 			<div className="workflow-fields">
 				{optional.map(({ id, label }) => <label key={id}>
-					<input type="checkbox" aria-label={label + ' · 仅流程可填'} checked={nodeOnly.includes(id)}
-						disabled={dependencies.has(id)} onChange={event => setNodeOnly(event.target.checked
+					<Checkbox aria-label={label + ' · 仅流程可填'} checked={nodeOnly.includes(id)}
+						disabled={dependencies.has(id)} onCheckedChange={isChecked => setNodeOnly(isChecked
 							? [...nodeOnly, id] : nodeOnly.filter(key => key !== id))} />
 					<span>{label}{dependencies.has(id) ? <small>先移除对应表单事件</small>
 						: nodeOnly.includes(id) && !used.has(id) && <small>还没有操作填写此项</small>}</span>
@@ -260,12 +264,12 @@ function WorkflowDialog({ app, table, update, edit, close }: Props & { edit: Edi
 					onChange={event => patch(index, { name: event.target.value })} /></label>
 				<label>到哪个状态<Input required list="workflow-states" placeholder="如 待审批" value={step.to}
 					onChange={event => patch(index, { to: event.target.value })} /></label>
-				<label>执行角色<select required value={step.roleId} onChange={event => patch(index, { roleId: event.target.value })}>
+				<label>执行角色<NativeSelect required value={step.roleId} onChange={event => patch(index, { roleId: event.target.value })}>
 					<option disabled value="">选择成员角色</option>
 					{roles.map(role => <option key={role.id} value={role.id} disabled={!!role.missing}>
 						{role.name}{role.missing && ' · 需可读' + role.missing}
 					</option>)}
-				</select></label>
+				</NativeSelect></label>
 				<ActionButton icon="trash" variant="ghost" title={'删除第 ' + (index + 1) + ' 条流转'} disabled={steps.length === 1}
 					onClick={() => setSteps(steps.filter(item => item !== step))} />
 				<StepSettings table={table} step={step} fieldId={fieldId} grant={roles.find(role => role.id === step.roleId)?.grant}
@@ -298,7 +302,7 @@ function Diagram({ app, table, open }: Pick<Props, 'app' | 'table'> & { open: (e
 				</div>
 			</div>
 			<div className="workflow-paths">
-				{outgoing.get(state)?.map(step => <button key={step.id} title={'编辑「' + step.name + '」'}
+				{outgoing.get(state)?.map(step => <Button variant="tool" size="tool" type="button" key={step.id} title={'编辑「' + step.name + '」'}
 					onClick={() => open({ kind: 'edit', focus: step.id })}>
 					<span className="workflow-action">
 						<strong>{step.name}</strong>
@@ -309,7 +313,7 @@ function Diagram({ app, table, open }: Pick<Props, 'app' | 'table'> & { open: (e
 						}).join('、')}</small>}
 					</span>
 					<Icon name="arrow-right" /><span className="workflow-to">{step.to}</span><Icon name="edit" />
-				</button>)}
+				</Button>)}
 				<ActionButton icon="add" variant="ghost" title={'从「' + state + '」添加流转'} onClick={() => open({ kind: 'add', from: state })}>添加流转</ActionButton>
 			</div>
 		</div>)}
@@ -329,9 +333,8 @@ export function Workflows({ app, update, onAccess, scopeRef }: Editor & { onAcce
 	return <section className="content stack workflow-panel">
 		<div className="row">
 			<h2>业务流程</h2>
-			<select aria-label="选择业务表单" value={table.id} onChange={event => select(event.target.value)}>
-				{app.pages.map(page => <option key={page.tableId} value={page.tableId}>{page.title}</option>)}
-			</select>
+			<SelectSetter label="选择业务表单" value={table.id} onChange={select}
+				options={app.pages.map(page => ({ value: page.tableId, label: page.title }))} />
 			<span className="grow" />
 			{flow && <>
 				<ActionButton variant="ghost" icon="trash" onClick={() => open({ kind: 'remove' })}>移除流程</ActionButton>

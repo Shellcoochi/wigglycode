@@ -3,6 +3,8 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import { Checkbox } from '../components/ui/checkbox';
+import { NativeSelect } from '../components/ui/native-select';
 import { useMemo, useState, type DragEvent } from 'react';
 import { appendField, defaultPage, editableField, tableGrants, validateApplication, type Application, type Field, type Table } from '../../../src/application';
 import { formDependencies } from '../../../src/formEvents';
@@ -172,10 +174,10 @@ export function FormBuilder({ app, table, close, commit }: {
 		disabled={!fields.length} onConfirm={() => setReview(planForm(app, target, name, id, fields))}>
 		<div className="form-builder stack" onDragEnd={end}>
 			<div className="row form-destination">
-				{!table && app.tables.length > 0 && <label>保存到<select value={target?.id ?? ''} onChange={event => choose(event.target.value)}>
+				{!table && app.tables.length > 0 && <label>保存到<NativeSelect value={target?.id ?? ''} onChange={event => choose(event.target.value)}>
 					<option value="">新建数据表</option>
 					{app.tables.map(item => <option key={item.id} value={item.id}>复用「{item.name}」</option>)}
-				</select></label>}
+				</NativeSelect></label>}
 				{target ? <div className="grow">
 					<h3>{pageFor(app, target).title}</h3>
 					<small>移除控件会保留原字段。{hasCreators && '新增字段请先设为选填，配置新增权限后可再设为必填。'}</small>
@@ -213,8 +215,8 @@ export function FormBuilder({ app, table, close, commit }: {
 								{created ? <Input className="grow" autoFocus required aria-label={'字段名 ' + (index + 1)} value={field.label}
 									placeholder="输入字段名称" onChange={event => edit(item, { label: event.target.value })} />
 									: <strong className="grow">{field.label}</strong>}
-								<label><input type="checkbox" checked={field.required} disabled={!created || hasCreators && !field.required}
-									onChange={event => edit(item, { required: event.target.checked })} />必填</label>
+								<label><Checkbox checked={field.required} disabled={!created || hasCreators && !field.required}
+									onCheckedChange={isChecked => edit(item, { required: isChecked })} />必填</label>
 								<div className="form-move">
 									<ActionButton icon="chevron-up" title={'上移控件 ' + label} variant="ghost" disabled={!index} onClick={() => move(index, index - 1)} />
 									<ActionButton icon="chevron-down" title={'下移控件 ' + label} variant="ghost" disabled={index === fields.length - 1} onClick={() => move(index, index + 1)} />
@@ -225,11 +227,11 @@ export function FormBuilder({ app, table, close, commit }: {
 							{created && <FieldConstraints field={field} access={!!app.access} change={patch => edit(item, patch)} />}
 							{created ? <div className="row form-storage">
 								<label>字段标识<Input required value={field.id} onChange={event => edit(item, { id: event.target.value })} /></label>
-								{field.type === 'reference' && <label>关联到<select required value={field.reference} onChange={event => edit(item, { reference: event.target.value })}>
+								{field.type === 'reference' && <label>关联到<NativeSelect required value={field.reference} onChange={event => edit(item, { reference: event.target.value })}>
 									<option value="" disabled>选择数据表</option>
 									{app.tables.map(parent => <option key={parent.id} value={parent.id}>{parent.name}</option>)}
-								</select></label>}
-								<label><input type="checkbox" checked={field.unique} onChange={event => edit(item, { unique: event.target.checked })} />唯一</label>
+								</NativeSelect></label>}
+								<label><Checkbox checked={field.unique} onCheckedChange={isChecked => edit(item, { unique: isChecked })} />唯一</label>
 							</div> : <small className="form-storage">已有字段 · {field.id}{bound && ' · 表单事件引用'}</small>}
 						</div>;
 					})}

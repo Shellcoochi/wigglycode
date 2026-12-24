@@ -38,26 +38,25 @@ const bundle = buildSync({
 
 /** Read the incremental patches sent to the actual workspace, including explicit clears. */
 test('切换嵌套网格、自由定位和尺寸模式只修改相应属性', async t => {
-	const { window, click, find, choose, edit } = setupEditor(t, {}, bundle, '');
+	const { pickOption, window, click, find, choose, edit } = setupEditor(t, {}, bundle, '');
 	const edits = [];
 	const node = { id: 'inner', isContainer: true, props: { direction: 'col' }, style: { paddingBlock: 'clamp(12px, 5vw, 60px)' } };
 	await window.renderLayout(node, patch => edits.push(structuredClone(patch)));
 	const control = label => [...window.document.querySelectorAll('label')].find(item => item.firstChild.textContent === label);
 	await click('网格');
 	assert.deepEqual(edits.at(-1), { display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' });
-	const columns = control('网格列数').querySelector('select');
-	await choose(columns, [...columns.options].find(item => item.textContent === '4 列').value);
+	await pickOption('网格列数', '4 列');
 	assert.equal(edits.at(-1).gridTemplateColumns, 'repeat(4, minmax(0, 1fr))');
 	await click('横向排列');
-	await choose(control('换行').querySelector('select'), 'wrap');
+	await pickOption('换行', '自动换行');
 	assert.deepEqual(edits.at(-1), { flexWrap: 'wrap' });
-	await choose(control('水平分布').querySelector('select'), 'space-between');
+	await pickOption('水平分布', '两端分散');
 	assert.deepEqual(edits.at(-1), { justifyContent: 'space-between' });
 	await click('网格');
 	assert.equal(edits.at(-1).gridTemplateColumns, 'repeat(4, minmax(0, 1fr))');
 	await edit(find('.layout-dimension input'), '157');
 	assert.deepEqual(edits.at(-1), { width: 157 });
-	await choose(control('宽度').querySelector('select'), '100%');
+	await pickOption('宽度', '填满');
 	assert.deepEqual(edits.at(-1), { width: '100%' });
 	await edit(control('最小高度').querySelector('input'), '28');
 	assert.deepEqual(edits.at(-1), { minHeight: 28 });

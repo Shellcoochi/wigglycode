@@ -3,7 +3,10 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import { Button } from '../components/ui/button';
 import type { DesignerNode } from '../../../src/pageModel';
+import { useRef } from 'react';
+import { SelectSetter } from '../components/web-designer/setter/select-setter';
 import { Color } from './Color';
 import { NumberSetter } from '../components/web-designer/setter/number-setter';
 import { pixels } from './layoutHandles';
@@ -39,10 +42,8 @@ export function Options({ label, value, choices, apply }: {
 	apply: (value: string) => void;
 }) {
 	return <label>{label}
-		<select value={value} onChange={event => apply(event.target.value)}>
-			{!choices.some(([id]) => id === value) && <option value={value} disabled>{value}</option>}
-			{choices.map(([id, name]) => <option value={id} key={id}>{name}</option>)}
-		</select>
+		<SelectSetter label={label} value={value} placeholder={String(value)} onChange={apply}
+			options={choices.map(([value, label]) => ({ value, label }))} />
 	</label>;
 }
 
@@ -56,20 +57,25 @@ function Dimension({ style, change, axis }: Settings & { axis: 'width' | 'height
 		if (style.flex) { patch.flex = '0 1 auto'; }
 		change(patch);
 	}
-	return <div className="layout-dimension">
+	const dimension = useRef<HTMLDivElement>(null);
+	const focusLength = useRef(false);
+	return <div className="layout-dimension" ref={dimension}>
 		<label>{label}
-			<select value={mode} onChange={event => {
-				const select = event.currentTarget;
-				if (select.value === 'px') {
-					// A fixed size is only authored once a length is entered.
-					select.closest('.layout-dimension')!.querySelector('input')!.focus();
-				} else { resize(select.value); }
-			}}>
-				{!sizing.some(([id]) => id === mode) && mode !== 'px' && mode !== '100vh' && <option disabled value={mode}>{mode}</option>}
-				{sizing.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
-				{axis === 'height' && <option value="100vh">一屏</option>}
-				<option value="px">固定</option>
-			</select>
+			<SelectSetter label={label} value={mode} placeholder={String(mode)}
+				options={[...sizing.map(([value, label]) => ({ value, label })),
+					...axis === 'height' ? [{ value: '100vh', label: '一屏' }] : [], { value: 'px', label: '固定' }]}
+				onChange={value => {
+					if (value === 'px') { focusLength.current = true; }
+					else { resize(value); }
+				}}
+				onCloseAutoFocus={event => {
+					// Wait for the modal list to release focus before moving to the numeric input.
+					if (focusLength.current) {
+						focusLength.current = false;
+						event.preventDefault();
+						dimension.current?.querySelector('input')?.focus();
+					}
+				}} />
 		</label>
 		<label><span className="layout-unit">{label}像素值</span>
 			<NumberSetter min={0} value={pixels(value) ?? ''} placeholder="输入固定值"
@@ -91,14 +97,14 @@ function Arrangement({ node, style, change }: Settings & { node: DesignerNode })
 	return <>
 		<div className="layout-modes" role="group" aria-label="内容排列">
 			{([['column', '纵向排列'], ['row', '横向排列'], ['grid', '网格']] as const).map(([id, title]) =>
-				<button type="button" key={id} aria-pressed={mode === id} onClick={() => {
+				<Button variant="tool" size="tool" type="button" key={id} aria-pressed={mode === id} onClick={() => {
 					if (mode === id) { return; }
 					if (id === 'grid') {
 						change({ display: 'grid', gridTemplateColumns: style.gridTemplateColumns ?? columns(2) });
 					} else {
 						change({ display: 'flex', flexDirection: id });
 					}
-				}}>{title}</button>)}
+				}}>{title}</Button>)}
 		</div>
 		<div className="site-grid">
 			{grid ? <Options label="网格列数" value={style.gridTemplateColumns ?? 'none'}
@@ -147,26 +153,26 @@ function Position({ style, change, active }: Settings & Selection) {
 	] as const;
 	return <>
 		<div className="layout-modes" role="group" aria-label="定位方式">
-			<button type="button" aria-pressed={!absolute} onClick={() => {
+			<Button variant="tool" size="tool" type="button" aria-pressed={!absolute} onClick={() => {
 				if (absolute) { change({ position: undefined, top: undefined, right: undefined, bottom: undefined, left: undefined, zIndex: undefined }); }
-			}}>跟随布局</button>
-			<button type="button" aria-pressed={absolute} onClick={() => {
+			}}>跟随布局</Button>
+			<Button variant="tool" size="tool" type="button" aria-pressed={absolute} onClick={() => {
 				if (absolute) { return; }
 				const { left, top } = active?.current ? insets(active.current) : { left: 0, top: 0 };
 				change({ position: 'absolute', left, top });
-			}}>自由定位</button>
+			}}>自由定位</Button>
 		</div>
 		{absolute && <>
 			<small>拖动吸附，Alt 暂停。方向键微调 1 px，按住 Shift 移动 10 px。</small>
 			<div className="layout-modes" role="group" aria-label="锚点">
 				{anchors.map(([horizontal, vertical, title]) =>
-					<button type="button" key={title} aria-pressed={horizontal === x && vertical === y} onClick={() => {
+					<Button variant="tool" size="tool" type="button" key={title} aria-pressed={horizontal === x && vertical === y} onClick={() => {
 						if (horizontal === x && vertical === y) { return; }
 						const distances = active?.current && insets(active.current);
 						change({ [x]: undefined, [y]: undefined,
 							[horizontal]: distances ? distances[horizontal] : style[x],
 							[vertical]: distances ? distances[vertical] : style[y] });
-					}}>{title}</button>)}
+					}}>{title}</Button>)}
 			</div>
 			<div className="site-grid">
 				<Length label={x === 'left' ? '距左' : '距右'} value={style[x]} signed apply={offset => change({ [x]: offset ?? 0 })} />

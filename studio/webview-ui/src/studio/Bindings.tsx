@@ -3,6 +3,9 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import { Checkbox } from '../components/ui/checkbox';
+import { NativeSelect } from '../components/ui/native-select';
+import { Textarea } from '../components/ui/textarea';
 import { useRef, useState } from 'react';
 import { DisplayExpressionError, displayFields, editableField, renderDisplay, type AppPage, type Application, type Rule, type Table } from '../../../src/application';
 import { formDependencies } from '../../../src/formEvents';
@@ -44,16 +47,16 @@ function RuleEditor({ app, update, selected, close }: Pick<Editor, 'app' | 'upda
 	};
 	return <Dialog title={selected ? '编辑写入规则' : '新建写入规则'} confirm="确定" onConfirm={save} close={close}>
 		<p>仅在新增记录或更改关联时检查。补充已有记录的其他内容不会触发这项规则。</p>
-		<label>查询 · 关联记录<select value={index} onChange={e => {
+		<label>查询 · 关联记录<NativeSelect value={index} onChange={e => {
 			const next = Number(e.target.value);
 			setIndex(next);
 			setState(choices[next].parent.activeFieldId ?? choices[next].states[0].id);
 		}}>{choices.map((choice, i) =>
 			<option key={i} value={i}>{choice.table.name} · {choice.field.label} → {choice.parent.name} · ID</option>
-		)}</select></label>
-		<label>条件 · {parent.name}的以下字段为真时放行<select value={state} onChange={e => setState(e.target.value)}>
+		)}</NativeSelect></label>
+		<label>条件 · {parent.name}的以下字段为真时放行<NativeSelect value={state} onChange={e => setState(e.target.value)}>
 			{states.map(f => <option key={f.id} value={f.id}>{f.label} · {f.id}</option>)}
-		</select></label>
+		</NativeSelect></label>
 		<aside>写入 · {table.name}<code>/api/{table.id}</code></aside>
 		<label>返回 · 条件不满足时拒绝写入并提示<Input required value={message} onChange={e => setMessage(e.target.value)} /></label>
 	</Dialog>;
@@ -143,7 +146,7 @@ function DisplayEditor({ table, page, save, close }: {
 			)}
 		</div>
 		<label className="display-expression">表达式
-			<textarea ref={input} rows={3} spellCheck={false} value={display} aria-invalid={!!error}
+			<Textarea ref={input} rows={3} spellCheck={false} value={display} aria-invalid={!!error}
 				aria-describedby={error ? 'expression-error' : undefined} onChange={e => setDisplay(e.target.value)} />
 		</label>
 		{error ? <div className="row">
@@ -164,10 +167,10 @@ function DisplayEditor({ table, page, save, close }: {
 					const change = (next: Value) => setValues({ ...values, [field.id]: next });
 					return <label key={field.id}>
 						<span>{field.label} <code>{field.id}</code></span>
-						{field.type === 'boolean' ? <select value={value} onChange={e => change(e.target.value === 'true')}>
+						{field.type === 'boolean' ? <NativeSelect value={value} onChange={e => change(e.target.value === 'true')}>
 							<option value="true">是 · true</option>
 							<option value="false">否 · false</option>
-						</select> : <Input value={value} type={numeric ? 'number' : 'text'} step={numeric ? 'any' : undefined}
+						</NativeSelect> : <Input value={value} type={numeric ? 'number' : 'text'} step={numeric ? 'any' : undefined}
 							onChange={e => change(e.target.value)}
 							onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); } }} />}
 					</label>;
@@ -210,9 +213,9 @@ export function Pages({ app, update, send, table, mode, editFields }: Editor & {
 					const f = options.find(item => item.id === id)!;
 					const checked = bound.includes(id);
 					return <div key={id} className="row property">
-						<label className="grow"><input type="checkbox" checked={checked}
+						<label className="grow"><Checkbox checked={checked}
 							disabled={mode === 'fields' && (f.required || requiredByEvents.has(id)) || mode === 'columns' && checked && bound.length === 1}
-							onChange={() => patch({ [mode]: checked ? bound.filter(item => item !== id) : [...bound, id] })} />
+							onCheckedChange={() => patch({ [mode]: checked ? bound.filter(item => item !== id) : [...bound, id] })} />
 							{f.label}{f.required && mode === 'fields' && ' *'}
 							{mode === 'fields' && requiredByEvents.has(id) && <small>事件引用</small>}
 						</label>
@@ -239,9 +242,9 @@ export function Pages({ app, update, send, table, mode, editFields }: Editor & {
 		<section className="stack">
 			<h3>提交行为</h3>
 				<label><Switch checked={page.refresh} onCheckedChange={refresh => patch({ refresh })} />提交成功后刷新列表</label>
-				<label>请求失败时<select value={page.errorMode ?? 'inline'} onChange={e => patch({ errorMode: e.target.value as AppPage['errorMode'] })}>
+				<label>请求失败时<NativeSelect value={page.errorMode ?? 'inline'} onChange={e => patch({ errorMode: e.target.value as AppPage['errorMode'] })}>
 					<option value="inline">在页面内显示错误</option><option value="toast">弹出错误提示</option>
-				</select></label>
+				</NativeSelect></label>
 		</section>
 		<details>
 			<summary>数据接口</summary>

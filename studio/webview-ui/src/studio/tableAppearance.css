@@ -4,7 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 .table-appearance { display: grid; gap: 10px; min-width: 0; }
-.studio .table-appearance .row:has(input[type="checkbox"]) { justify-content: space-between; gap: 3px; }
+.studio .table-appearance .row:has([role=checkbox]) { justify-content: space-between; gap: 3px; }
 .table-appearance details { min-width: 0; border-top: 1px solid var(--line); padding-top: 10px; }
 .table-appearance summary { font-weight: 550; }
 .table-appearance details > :not(summary) { margin-top: 8px; }

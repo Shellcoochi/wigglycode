@@ -3,6 +3,9 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import { Checkbox } from '../components/ui/checkbox';
+import { Input } from '../components/ui/input';
+import { NativeSelect } from '../components/ui/native-select';
 import { useMemo, useRef, useState } from 'react';
 import { changeLayout, copyLayout, layoutStyle, type Device } from '../../../src/pageLayout';
 import type { DesignerNode, PageSchema } from '../../../src/pageModel';
@@ -93,8 +96,8 @@ function WidthEditor({ page, node, commit, close, device }: StyleProps & { close
 		<div className="width-editor" ref={cells}>
 			<div className="width-head">
 				<div className="row">
-					<input type="search" aria-label="查找样式" placeholder="查找字号、间距、背景…" value={filter} onChange={e => setFilter(e.target.value)} />
-					<label><input type="checkbox" checked={onlySet} onChange={e => setOnlySet(e.target.checked)} />已有样式</label>
+					<Input type="search" aria-label="查找样式" placeholder="查找字号、间距、背景…" value={filter} onChange={e => setFilter(e.target.value)} />
+					<label><Checkbox checked={onlySet} onCheckedChange={isChecked => setOnlySet(isChecked)} />已有样式</label>
 				</div>
 				<small>长度默认 px。浅色提示为继承值，填入新值可单独设置该宽度。清空已设值会移除该样式。</small>
 				<div className="width-row"><strong>属性</strong>{devices.map(width => <strong key={width} data-current={device === width}>{widths[width]}</strong>)}</div>
@@ -107,7 +110,7 @@ function WidthEditor({ page, node, commit, close, device }: StyleProps & { close
 						<span title={key}>{label}</span>
 						{devices.map((width, index) => {
 							const value = (width === 'desktop' ? node.style : node.breakpoints?.[width])?.[key];
-							return <input key={width} name={width + '-' + key} aria-label={widths[width] + ' · ' + label}
+							return <Input key={width} name={width + '-' + key} aria-label={widths[width] + ' · ' + label}
 								placeholder={value === null ? '已清除' : String(inherited[index][key] ?? '') || '自动'} value={draft[width]?.[key] ?? value ?? ''}
 								onChange={event => {
 									const input = event.target.value;
@@ -162,13 +165,13 @@ export function AdvancedStyle(props: StyleProps) {
 	return <>
 		<ActionButton icon="layout" onClick={() => show(true)}>精细样式</ActionButton>
 		{sources.length > 0 && <div className="style-sources">
-			<input type="search" aria-label="筛选样式来源" placeholder="搜图层、文字、字号或颜色" value={query} onChange={event => search(event.target.value)} />
-			<select aria-label="套用同类样式" disabled={!matches.length} value="" onChange={event => {
+			<Input type="search" aria-label="筛选样式来源" placeholder="搜图层、文字、字号或颜色" value={query} onChange={event => search(event.target.value)} />
+			<NativeSelect aria-label="套用同类样式" disabled={!matches.length} value="" onChange={event => {
 				commit(copyLayout(page, node.id, event.target.value));
 			}}>
 				<option disabled value="">{matches.length ? '套用同类样式 · 含平板和手机' : '没有匹配的样式'}</option>
 				{matches.map(({ node, name }) => <option key={node.id} value={node.id}>{name}</option>)}
-			</select>
+			</NativeSelect>
 		</div>}
 		{open && <WidthEditor {...props} close={() => show(false)} />}
 	</>;

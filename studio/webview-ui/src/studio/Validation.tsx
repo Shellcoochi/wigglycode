@@ -3,6 +3,8 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import { SelectSetter } from '../components/web-designer/setter/select-setter';
+import { Textarea } from '../components/ui/textarea';
 import { useState } from 'react';
 import type { Application, Table } from '../../../src/application';
 import { ActionButton, TablePicker, type Editor } from './controls';
@@ -58,16 +60,15 @@ export function Validation({ app, send, sample }: Pick<Editor, 'app' | 'send'> &
 				<div className="stack">
 					<div className="row">
 						<TablePicker app={app} table={table} select={id => { select(id); setOperation('create'); }} />
-						<select aria-label="写入操作" value={operation} onChange={e => setOperation(e.target.value)}>
-							<option value="create">新增</option><option value="update">编辑</option>
-							{table.activeFieldId && <><option value="disable">停用</option><option value="enable">重新启用</option></>}
-							{table.workflow?.transitions.map(step =>
-								<option key={step.id} value={'transition:' + step.id}>流程 · {step.name}</option>)}
-						</select>
+						<SelectSetter label="写入操作" value={operation} onChange={setOperation} options={[
+							{ value: 'create', label: '新增' }, { value: 'update', label: '编辑' },
+							...table.activeFieldId ? [{ value: 'disable', label: '停用' }, { value: 'enable', label: '重新启用' }] : [],
+							...table.workflow?.transitions.map(step => ({ value: 'transition:' + step.id, label: '流程 · ' + step.name })) ?? []
+						]} />
 						<span className="grow" />
 						<ActionButton icon="undo" variant="ghost" onClick={() => setExamples({ ...examples, [key]: example(app, table, operation, sample(table)) })}>重置样例</ActionButton>
 					</div>
-					<label>校验输入<textarea rows={10} spellCheck={false} aria-invalid={!!error} value={input}
+					<label>校验输入<Textarea rows={10} spellCheck={false} aria-invalid={!!error} value={input}
 						onChange={e => setExamples({ ...examples, [key]: e.target.value })} /></label>
 					{error && <p role="alert" className="issue">{error}</p>}
 					<small>使用虚构数据。仅执行已保存的本地模块，不启动应用服务。可在业务函数或 validate 内设置断点。</small>

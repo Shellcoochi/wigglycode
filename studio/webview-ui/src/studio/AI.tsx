@@ -3,6 +3,8 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import { NativeSelect } from '../components/ui/native-select';
+import { Textarea } from '../components/ui/textarea';
 import { resolveScope, type DesignScope } from '../../../src/designScope';
 import { pageCount, tablePageId, type Application, type Field } from '../../../src/application';
 import type { DesignerNode } from '../../../src/pageModel';
@@ -51,20 +53,20 @@ export function InstructionDialog({ app, instruction, edit, state, scope, focus,
 			<ActionButton icon="settings-gear" variant="ghost" disabled={generating} onClick={configure}>配置模型</ActionButton>
 		</div>
 		<label>编辑范围
-			<select aria-label="编辑范围" value={key(scope)} disabled={generating}
+			<NativeSelect aria-label="编辑范围" value={key(scope)} disabled={generating}
 				onChange={event => selectScope(options[event.target.selectedIndex])}>
 				{options.map(item => <option key={key(item)} value={key(item)}>
 					{item.kind === 'page' ? (focus && 'pageId' in focus && focus.pageId === item.pageId ? '当前页' : '页面') + ' · ' +
 						app.site!.pages.find(page => page.meta.id === item.pageId)!.meta.name : resolveScope(app, item).title}
 				</option>)}
-			</select>
+			</NativeSelect>
 			<small>{selected ? '只改选中组件及子项。修改主组件会影响其他实例时，需改选整个应用。'
 				: scope.kind === 'table' ? '包括这张表的字段、管理页、表单事件、流程操作和来源映射。'
 				: scope.kind === 'page' ? '只改此页的内容、布局和交互。跨页联动或新建表时请选择整个应用。'
 				: '可新建表和页面，或联动修改多个对象。角色、发布和审批授权须手动配置。'}</small>
 		</label>
 		<label className="ai-instruction">开发需求
-			<textarea autoFocus rows={6} required readOnly={generating} value={instruction} onChange={e => edit(e.target.value)}
+			<Textarea autoFocus rows={6} required readOnly={generating} value={instruction} onChange={e => edit(e.target.value)}
 				placeholder={selected ? '例如，把这张卡片的手机端间距改成 12 像素，保持桌面端不变。'
 					: scope.kind === 'table' ? '例如，保存后打开详情，提示“已保存”，保留原有表单回填。'
 					: pageCount(app)

@@ -3,6 +3,7 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import { Button } from '../components/ui/button';
 import { useState } from 'react';
 import { visitPage } from '../../../src/application';
 import { replaceComponent } from '../../../src/componentLibrary';
@@ -78,22 +79,22 @@ export function SharedPanel({ editing }: { editing: PageEditing }) {
 			{instances.length ? <>
 				<small>将同步到 {instances.length} 个实例 · {[...new Set(linked)].join('、')}</small>
 				<div className="instance-list">{instances.map(({ page, node }, index) =>
-					<button key={page.meta.id + '/' + node.id} onClick={() => locate(page.meta.id, node.id)}>
+					<Button variant="tool" size="tool" type="button" key={page.meta.id + '/' + node.id} onClick={() => locate(page.meta.id, node.id)}>
 						{page.meta.name} · 实例 {index + 1}
-					</button>)}</div>
+					</Button>)}</div>
 			</> : <small>从其他页面的组件库插入实例</small>}
 			{node === owner && <div className="instance-actions">
-				<button onClick={() => show('export')}>导出组件包</button>
+				<Button variant="tool" size="tool" type="button" onClick={() => show('export')}>导出组件包</Button>
 				{owner.shared.release && <ImportComponent editing={editing} />}
-				<button onClick={() => show('remove')}>取消共享</button>
+				<Button variant="tool" size="tool" type="button" onClick={() => show('remove')}>取消共享</Button>
 			</div>}
 			{dialog === 'export' && <ExportComponent node={owner} save={change} close={close} />}
 			{node.slot && <>
 				<small>插槽 · {node.slot}</small>
-				{!editing.removalIssue && <button onClick={() => change({ ...node, slot: undefined })}>移除插槽</button>}
+				{!editing.removalIssue && <Button variant="tool" size="tool" type="button" onClick={() => change({ ...node, slot: undefined })}>移除插槽</Button>}
 			</>}
 			{node !== owner && node.isContainer && !node.props?.['data-collection'] && !slot && !containsSlot &&
-				<button onClick={() => show('slot')}>设为插槽</button>}
+				<Button variant="tool" size="tool" type="button" onClick={() => show('slot')}>设为插槽</Button>}
 			{naming}
 			{dialog === 'remove' && <Dialog title="取消共享" close={close} confirm="转为独立副本" onConfirm={stopSharing}>
 				主组件和 {instances.length} 个实例将分别保留当前内容，之后可独立编辑。
@@ -107,13 +108,13 @@ export function SharedPanel({ editing }: { editing: PageEditing }) {
 		<strong><Icon name="symbol-class" />实例 · {main.node.shared!.name}</strong>
 		<small>{slot?.customSlot ? '独立插槽 · ' + slot.slot : '本地修改仅影响此实例，结构跟随主组件。'}</small>
 		<div className="instance-actions">
-			<button onClick={() => locate(main.page.meta.id, main.node.id)}>编辑主组件</button>
-			<button onClick={() => show('reset')}>恢复实例</button>
-			<button onClick={() => change(independent(owner))}>解除关联</button>
+			<Button variant="tool" size="tool" type="button" onClick={() => locate(main.page.meta.id, main.node.id)}>编辑主组件</Button>
+			<Button variant="tool" size="tool" type="button" onClick={() => show('reset')}>恢复实例</Button>
+			<Button variant="tool" size="tool" type="button" onClick={() => change(independent(owner))}>解除关联</Button>
 		</div>
-		{slot === node && (slot.customSlot ? <button onClick={() => show('restore')}>恢复插槽</button>
-			: <button onClick={() => change({ ...node, customSlot: true })}>独立编辑插槽</button>)}
-		{slot && slot !== node && <button onClick={() => select(slot.id)}>选择插槽 · {slot.slot}</button>}
+		{slot === node && (slot.customSlot ? <Button variant="tool" size="tool" type="button" onClick={() => show('restore')}>恢复插槽</Button>
+			: <Button variant="tool" size="tool" type="button" onClick={() => change({ ...node, customSlot: true })}>独立编辑插槽</Button>)}
+		{slot && slot !== node && <Button variant="tool" size="tool" type="button" onClick={() => select(slot.id)}>选择插槽 · {slot.slot}</Button>}
 		{dialog === 'restore' && <Dialog title="恢复插槽" confirm="恢复默认内容" danger close={close} onConfirm={() => {
 			const original = findNode(node.id, [reset()])!;
 			change({ ...node, children: original.children, customSlot: undefined });

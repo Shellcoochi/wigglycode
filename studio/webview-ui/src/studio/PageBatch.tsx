@@ -3,6 +3,10 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import { Button } from '../components/ui/button';
+import { Input } from '../components/ui/input';
+import { NativeSelect } from '../components/ui/native-select';
+import { Textarea } from '../components/ui/textarea';
 import { useState } from 'react';
 import { pastedRows, workspaces, readDisplay } from '../../../src/displayData';
 import { blankSitePage, sitePage } from '../../../src/site';
@@ -81,7 +85,7 @@ export function PageBatch({ app, close, save }: { app: Application; close: () =>
 	const count = rows.length + rows.filter(row => ['records', 'cards'].includes(row.layout) && row.entry.trim()).length;
 	return <Dialog title="成组建页" confirm={'创建 ' + count + ' 页'} disabled={!rows.length || !!error} close={close} onConfirm={() => save(buildPages(rows, app))}>
 		<p>逐行填写，或粘贴表格的多行内容。列表和卡片可同时创建关联的录入页，自动加入快捷新增。</p>
-		<textarea rows={2} placeholder="按下方列顺序粘贴，不含表头。也可以只粘贴一列页面名称。" aria-label="粘贴页面清单"
+		<Textarea rows={2} placeholder="按下方列顺序粘贴，不含表头。也可以只粘贴一列页面名称。" aria-label="粘贴页面清单"
 			onChange={event => {
 				warn('');
 				try {
@@ -99,21 +103,21 @@ export function PageBatch({ app, close, save }: { app: Application; close: () =>
 		<div className="batch-pages">
 			<div><b>页面名称</b><b>分组</b><b>布局</b><b>字段（逗号分隔）</b><b>关联录入页</b><b>入口</b></div>
 			{rows.map((row, i) => <div key={i}>
-				<input aria-label="页面名称" value={row.name} onChange={event => patch(i, { name: event.target.value })} />
-				<input aria-label="分组" list="batch-groups" value={row.group} onChange={event => patch(i, { group: event.target.value })} />
-				<select aria-label="布局" value={row.layout} onChange={event => patch(i, { layout: event.target.value as Row['layout'] })}>
+				<Input aria-label="页面名称" value={row.name} onChange={event => patch(i, { name: event.target.value })} />
+				<Input aria-label="分组" list="batch-groups" value={row.group} onChange={event => patch(i, { group: event.target.value })} />
+				<NativeSelect aria-label="布局" value={row.layout} onChange={event => patch(i, { layout: event.target.value as Row['layout'] })}>
 					{Object.entries(layouts).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-				</select>
-				<input aria-label="字段" placeholder="名称，状态" disabled={row.layout === 'blank'} value={row.fields} onChange={event => patch(i, { fields: event.target.value })} />
-				<input aria-label="关联录入页" disabled={!['records', 'cards'].includes(row.layout)} value={row.entry} onChange={event => patch(i, { entry: event.target.value })} />
-				<select aria-label="入口" value={row.slot} onChange={event => patch(i, { slot: event.target.value as Row['slot'] })}>
+				</NativeSelect>
+				<Input aria-label="字段" placeholder="名称，状态" disabled={row.layout === 'blank'} value={row.fields} onChange={event => patch(i, { fields: event.target.value })} />
+				<Input aria-label="关联录入页" disabled={!['records', 'cards'].includes(row.layout)} value={row.entry} onChange={event => patch(i, { entry: event.target.value })} />
+				<NativeSelect aria-label="入口" value={row.slot} onChange={event => patch(i, { slot: event.target.value as Row['slot'] })}>
 					{Object.entries(slots).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-				</select>
-				<button type="button" title="移除此行" onClick={() => set(rows.filter((_, j) => i !== j))}>×</button>
+				</NativeSelect>
+				<Button variant="tool" size="tool" type="button" title="移除此行" onClick={() => set(rows.filter((_, j) => i !== j))}>×</Button>
 			</div>)}
 		</div>
 		<datalist id="batch-groups">{[...new Set([...(app.site?.pages.map(page => page.meta.menuGroup) ?? []), ...rows.map(row => row.group)])].filter(Boolean).map(name => <option key={name} value={name} />)}</datalist>
-		<button type="button" onClick={() => set([...rows, { ...initial, group: rows.at(-1)?.group ?? '' }])}>＋ 添加一行</button>
+		<Button variant="tool" size="tool" type="button" onClick={() => set([...rows, { ...initial, group: rows.at(-1)?.group ?? '' }])}>＋ 添加一行</Button>
 		<small>开启共享侧栏。日历首列为日期，次列为事件。会话需联系人、消息和回复三列。本地数据仅在当前预览内保留。</small>
 		{app.access && <small>新页面需在角色权限中授权。</small>}
 	</Dialog>;

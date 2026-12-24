@@ -40,24 +40,40 @@ export function setupEditor(t, bridge, bundle, stylesheet, url) {
 	window.IS_REACT_ACT_ENVIRONMENT = true;
 	window.CSS = { escape: id => id };
 	window.structuredClone = structuredClone;
-	window.ResizeObserver = class { observe() {} disconnect() {} };
+	window.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
 	window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
 	window.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
 	window.HTMLDialogElement.prototype.close = function () { this.open = false; };
 	window.wiggly = bridge;
 	window.eval(bundle.outputFiles[0].text);
 	const find = query => window.document.querySelector(query);
-	const button = title => [...window.document.querySelectorAll('button')].find(button => button.textContent === title || button.title === title);
+	const button = title => [...window.document.querySelectorAll('button:not([role=combobox])')].find(button => button.textContent === title || button.title === title);
 	const edit = (element, value) => window.simulate(() => {
 		Object.getOwnPropertyDescriptor(Object.getPrototypeOf(element), 'value').set.call(element, value);
 		element.dispatchEvent(new window.Event('input', { bubbles: true }));
 	});
 	const click = title => window.simulate(() => button(title).click());
-	const choose = (element, value) => window.simulate(() => {
-		element.value = value;
-		element.dispatchEvent(new window.Event('change', { bubbles: true }));
-	});
-	return { window, find, button, edit, click, choose };
+	function choose(element, value) {
+		if (element.getAttribute('role') === 'combobox') {
+			return pick(element, item => item.dataset.value === value);
+		}
+		return window.simulate(() => {
+			element.value = value;
+			element.dispatchEvent(new window.Event('change', { bubbles: true }));
+		});
+	}
+	/** Exercise the Radix portal through the same keyboard events used by the inspector. */
+	async function pickOption(label, text) {
+		const trigger = find('[role="combobox"][aria-label="' + label + '"]');
+		return pick(trigger, item => item.textContent === text);
+	}
+	async function pick(trigger, match) {
+		const enter = element => window.simulate(() => element.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true })));
+		await enter(trigger);
+		const option = [...window.document.querySelectorAll('[role="option"]')].find(match);
+		await enter(option);
+	}
+	return { window, find, button, edit, click, choose, pickOption };
 }
 
 /** Model the browser drag store across documents. The payload is readable only during drop. */

@@ -1,46 +1,25 @@
-import React from "react";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { BaseSetterProps } from "./types";
-
-interface SelectOption {
-  label: string;
-  value: string | number;
-}
+import type { ComponentProps } from 'react';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import type { BaseSetterProps } from './types';
 
 interface SelectSetterProps extends BaseSetterProps {
-  placeholder?: string;
-  options?: SelectOption[];
+	label?: string;
+	placeholder?: string;
+	options?: { label: string; value: string | number; disabled?: boolean }[];
+	onCloseAutoFocus?: ComponentProps<typeof SelectContent>['onCloseAutoFocus'];
 }
 
-export const SelectSetter: React.FC<SelectSetterProps> = ({
-  value,
-  onChange,
-  placeholder = "请选择",
-  options = [],
-  disabled,
-}) => {
-  return (
-    <Select
-      value={value ? String(value) : ""}
-      onValueChange={onChange}
-      disabled={disabled}
-    >
-      <SelectTrigger className="w-full">
-        <SelectValue placeholder={placeholder} />
-      </SelectTrigger>
-      <SelectContent>
-        {options.map((opt) => (
-          <SelectItem key={opt.value} value={String(opt.value)}>
-            {opt.label}
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
-  );
-};
+/** Radix reserves the empty string for clearing. Prefix option keys so inherited styles can use an explicit empty value. */
+export function SelectSetter({ label, value, onChange, placeholder = '请选择', options = [], disabled, onCloseAutoFocus }: SelectSetterProps) {
+	const selected = options.find(option => String(option.value) === String(value));
+	return <Select value={selected ? ':' + selected.value : ''} onValueChange={key => onChange(key.slice(1))} disabled={disabled}>
+		<SelectTrigger aria-label={label} size="sm" className="w-full">
+			<SelectValue placeholder={placeholder} />
+		</SelectTrigger>
+		<SelectContent onCloseAutoFocus={onCloseAutoFocus}>
+			{options.map(option => <SelectItem data-value={option.value} key={option.value} value={':' + option.value} disabled={option.disabled}>
+				{option.label}
+			</SelectItem>)}
+		</SelectContent>
+	</Select>;
+}
