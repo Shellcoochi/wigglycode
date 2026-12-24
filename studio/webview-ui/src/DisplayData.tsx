@@ -120,7 +120,7 @@ export function DisplayData({ kind, dataset, destination, text, hint, caption, s
 	const [index, select] = useState(0);
 	const current = Math.min(index, sheets.length - 1);
 	return <div data-renderer-id={id} className={'page-display display-' + kind} style={style}>
-		{Object.hasOwn(workspaces, kind) ? <DataWorkspace sheet={sheets[0]} kind={kind} caption={caption} source={dataset || id} target={destination || ''} />
+		{Object.hasOwn(workspaces, kind) ? <DataWorkspace key={text} sheet={sheets[0]} kind={kind} caption={caption} source={dataset || id} target={destination || ''} />
 			: kind === 'table' ? <SearchTable key={text} {...sheets[0]} hint={hint} title={caption} subtitle={subtitle} /> : kind === 'feed' ? <Feed title={caption} key={text} {...sheets[0]} /> : <>
 			<Controls title={caption}>{sheets.length > 1 && <select aria-label="切换数据组" value={current} onChange={event => select(Number(event.target.value))}>
 				{sheets.map(({ header }, i) => <option key={i} value={i}>{header[0]}</option>)}

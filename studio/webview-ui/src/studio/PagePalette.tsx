@@ -79,7 +79,15 @@ export function pageEditing({ app, update }: Pick<Editor, 'app' | 'update'>, pag
 			update({ ...source, pages });
 		} else {
 			const website = source.site!;
-			update({ ...source, site: { ...website, pages: website.pages.map(item => item.meta.id === next.meta.id ? next : item) } });
+			// Only explicitly paired sheets share seed rows. A layout change must never overwrite another page.
+			const sheet = node?.props?.linkedSheet && findNode(node.id, next.components)?.props;
+			const pages = website.pages.map(item => {
+				if (item.meta.id === next.meta.id) { return next; }
+				if (!sheet || sheet.text === node!.props!.text) { return item; }
+				const peer = item.components[0].children?.find(child => child.props?.linkedSheet && child.props.dataset === sheet.dataset);
+				return peer ? applyPageOperations(item, [{ type: 'update', id: peer.id, patch: { props: { text: sheet.text } } }]) : item;
+			});
+			update({ ...source, site: { ...website, pages } });
 		}
 	}
 

@@ -44,6 +44,7 @@ function DisplayForm({ node, save, close, pages }: {
 	const [kind, choose] = useState(node.props!.kind as Display);
 	const [caption, setCaption] = useState(String(node.props!.caption));
 	const [subtitle, setSubtitle] = useState(node.props!.subtitle === true);
+	const linked = node.props!.linkedSheet === true;
 	const [dataset, setDataset] = useState(String(node.props!.dataset ?? ''));
 	const [destination, setDestination] = useState(String(node.props!.destination ?? ''));
 	const [text, edit] = useState(String(node.props!.text));
@@ -54,13 +55,14 @@ function DisplayForm({ node, save, close, pages }: {
 		close();
 	}}>
 		<label>展示标题<input aria-label="展示标题" value={caption} onChange={event => setCaption(event.target.value)} /></label>
-		<label>展示形式<select aria-label="展示形式" value={kind} onChange={event => choose(event.target.value as Display)}>
+		<label>展示形式<select aria-label="展示形式" disabled={linked} value={kind} onChange={event => choose(event.target.value as Display)}>
 			{Object.entries(displays).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
 		</select></label>
 		{kind === 'table' && <label>搜索提示<input aria-label="搜索提示" value={hint} onChange={event => setHint(event.target.value)} /></label>}
 		{kind === 'table' && <label className="text-action"><input type="checkbox" checked={subtitle} onChange={event => setSubtitle(event.target.checked)} />第二列显示为首列副标题</label>}
 		{Object.hasOwn(workspaces, kind) && <>
-			<label>本地数据集名称<input value={dataset} onChange={event => setDataset(event.target.value)} /></label>
+			{linked ? <small>字段和初始记录会同步到配对页面，撤销可同时恢复。</small> :
+				<label>本地数据集名称<input value={dataset} onChange={event => setDataset(event.target.value)} /></label>}
 			{kind === 'entry' && <label>保存后前往<select value={destination} onChange={event => setDestination(event.target.value)}>
 				<option value="">停留在当前页</option>{pages.map(page => <option key={page.meta.id} value={page.meta.id}>{page.meta.name}</option>)}
 			</select></label>}

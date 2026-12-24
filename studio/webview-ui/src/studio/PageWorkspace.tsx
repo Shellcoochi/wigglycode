@@ -17,6 +17,7 @@ import { contentStudio, dataHub, expenseApproval, salesBoard, storefront, venueB
 import { host } from './host';
 import { Input } from '../components/ui/input';
 import { Canvas, type CardOccurrence } from './Canvas';
+import { PageBatch } from './PageBatch';
 import { Pages, type BindingMode } from './Bindings';
 import { FormBuilder } from './FormBuilder';
 import { ModelDialog } from './Model';
@@ -38,12 +39,14 @@ const sizes = { desktop: 1120, tablet: 768, mobile: 390 };
 type PageStart = 'form' | 'data' | 'import' | 'portal';
 
 /** New pages share one root. Starting with data simply inserts editable components. */
-function NewPage({ close, add, app, start }: {
-	close: () => void; add: (page: PageSchema) => void; app: Application; start: (type: PageStart) => void;
+function NewPage({ close, add, app, start, batch }: {
+	batch: (site: NonNullable<Application['site']>) => void; close: () => void; add: (page: PageSchema) => void; app: Application; start: (type: PageStart) => void;
 }) {
 	const [name, setName] = useState('');
+	const [bulk, setBulk] = useState(false);
 	const [kind, setKind] = useState<'blank' | 'cards' | 'board'>('blank');
 	const [source, setSource] = useState(() => app.tables.length ? initialCards(app, app.tables[0]) : undefined);
+	if (bulk) { return <PageBatch app={app} save={batch} close={() => setBulk(false)} />; }
 	return <Dialog title="添加页面" confirm="创建页面" close={close} disabled={kind === 'cards' && !source!.fields.length} onConfirm={() => {
 		if (kind === 'cards') {
 			add(cardPage(name.trim(), source!.table, source!.fields));
@@ -60,6 +63,7 @@ function NewPage({ close, add, app, start }: {
 	}}>
 		<label>页面名称<Input autoFocus required value={name} placeholder="例如 首页、产品中心、关于我们" onChange={e => setName(e.target.value)} /></label>
 		<div className="row choice-list">
+			<button type="button" onClick={() => setBulk(true)}><Icon name="layers" />成组建页</button>
 			<button type="button" aria-pressed={kind === 'blank'} onClick={() => setKind('blank')}><Icon name="browser" />自由页面</button>
 			{source && <button type="button" aria-pressed={kind === 'cards'} onClick={() => setKind('cards')}><Icon name="layout" />数据卡片</button>}
 			{source && <button type="button" aria-pressed={kind === 'board'} onClick={() => setKind('board')}><Icon name="dashboard" />数据看板</button>}
@@ -148,9 +152,10 @@ export function PageWorkspace({ app, update, send, scopeRef, base, layouts, temp
 	const role = preview && !template ? app.access?.roles.find(item => item.id === identity?.roleId) : undefined;
 	const visible = template ?? app;
 	const site = visible.site;
+	const [pageFilter, filterPages] = useState('');
 	const items = [
-		...(site?.pages.map((page, index) => ({ id: page.meta.id, title: page.meta.name, icon: index === 0 ? 'home' : 'browser' })) ?? []),
-		...visible.pages.map(page => ({ id: tablePageId(page.tableId), title: page.title, icon: 'table' }))
+		...(site?.pages.map((page, index) => ({ id: page.meta.id, title: page.meta.name, group: page.meta.menuGroup, icon: index === 0 ? 'home' : 'browser' })) ?? []),
+		...visible.pages.map(page => ({ id: tablePageId(page.tableId), title: page.title, group: undefined, icon: 'table' }))
 	];
 	const current = items.find(item => item.id === (template ? templatePage : route)) ?? items[0];
 	const [actor, setActor] = useState('');
@@ -251,6 +256,7 @@ export function PageWorkspace({ app, update, send, scopeRef, base, layouts, temp
 		else { pick(undefined); }
 	}
 	function add(next: PageSchema) {
+		filterPages('');
 		const website = app.site ?? { pages: [], accent: '#136e65', footer: '' };
 		update({ ...app, site: { ...website, pages: [...website.pages, next] } });
 		navigate(next.meta.id);
@@ -295,8 +301,9 @@ export function PageWorkspace({ app, update, send, scopeRef, base, layouts, temp
 				<div className="row rail-heading"><h2 className="grow">页面</h2>
 					<ActionButton icon="add" variant="ghost" onClick={() => show('add')}>添加页面</ActionButton>
 				</div>
-				<div className="page-links">{items.map(item => <button key={item.id} aria-current={item === current ? 'page' : undefined} onClick={() => navigate(item.id)}>
-					<Icon name={item.icon} /><span>{item.title}</span>
+				{items.length > 1 && <Input type="search" placeholder="搜索页面或分组" aria-label="搜索页面或分组" value={pageFilter} onChange={event => filterPages(event.target.value)} />}
+				<div className="page-links">{items.filter(item => items.length === 1 || [item.group, item.title].join(' ').toLowerCase().includes(pageFilter.trim().toLowerCase())).map(item => <button key={item.id} aria-current={item === current ? 'page' : undefined} onClick={() => navigate(item.id)}>
+					<Icon name={item.icon} /><span>{item.group && <small>{item.group} / </small>}{item.title}</span>
 				</button>)}</div>
 				<div className="page-options">
 					<ActionButton icon="link" variant="ghost" title="设置页面路径" onClick={() => {
@@ -420,7 +427,14 @@ export function PageWorkspace({ app, update, send, scopeRef, base, layouts, temp
 				editFields={() => show('fields')} /> : editing && <SiteInspector device={device} key={current.id}
 				editing={editing} active={active} openPalette={openPalette} column={selected ? selection?.column : undefined} setMode={setMode} />}
 		</div>}
-		{dialog === 'add' && <NewPage app={app} close={() => show(undefined)} add={add} start={start} />}
+		{dialog === 'add' && <NewPage app={app} close={() => show(undefined)} add={add} start={start} batch={website => {
+			const next = validateApplication({ ...app, site: website });
+			update(next);
+			filterPages('');
+			navigate(website.pages[app.site?.pages.length ?? 0].meta.id);
+			setSelection(undefined);
+			show(undefined);
+		}} />}
 		{(dialog === 'form' || dialog === 'fields') && <FormBuilder app={app} table={dialog === 'fields' ? table : undefined}
 			close={() => show(undefined)} commit={(next, id) => {
 				const pageId = tablePageId(id);

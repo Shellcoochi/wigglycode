@@ -82,7 +82,7 @@ export function readDisplay(kind: Display, text: string) {
 	return sheets.map((sheet, index) => {
 		const [header, ...rows] = pastedRows(sheet);
 		const where = '第 ' + (index + 1) + ' 组';
-		if (!rows.length || header.length < 2) { throw new Error(where + ' 需要表头和至少一行两列数据'); }
+		if (!header || header.length < 2 || (!rows.length && !Object.hasOwn(workspaces, kind))) { throw new Error(where + ' 需要表头和至少一行两列数据'); }
 		if (kind === 'conversation' && header.length !== 3) { throw new Error('会话需要联系人、消息、回复三列'); }
 		if (kind === 'feed' && header.length !== 4) { throw new Error('分类动态按分类、标题、内容、时间四列粘贴'); }
 		if ((kind === 'ring' || kind === 'horizontal') && header.length !== 2) { throw new Error('请粘贴分类和数值两列'); }

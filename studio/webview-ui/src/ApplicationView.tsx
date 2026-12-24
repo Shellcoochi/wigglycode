@@ -464,7 +464,8 @@ export function ApplicationView({ app, forms, preview, navigation, records: supp
 	}
 	if (site?.header?.sidebar && content && content.meta.header !== 'hidden') {
 		return <div ref={frame} className="site" style={theme}>
-			<SiteShell site={site} active={content.meta} navigate={selectPage} controls={controls}
+			{/* Keep local records across routes but isolate preview sessions from design and other identities. */}
+			<SiteShell key={mode + '/' + (preview?.identity?.id ?? '')} site={site} active={content.meta} navigate={selectPage} controls={controls}
 				identity={session && 'member' in session ? session.member.name : undefined} designing={mode === 'design'}>
 				{body}
 			</SiteShell>

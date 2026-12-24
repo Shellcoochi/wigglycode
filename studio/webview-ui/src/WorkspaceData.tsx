@@ -29,7 +29,7 @@ export function DataWorkspace({ sheet, kind, caption, source, target }: {
 	const [filter, search] = useState('');
 	const [selected, select] = useState<number>();
 	const [saved, confirm] = useState(false);
-	const [month, changeMonth] = useState(() => new Date(sheet.rows[0][0] + 'T12:00:00'));
+	const [month, changeMonth] = useState(() => kind === 'calendar' && sheet.rows.length ? new Date(sheet.rows[0][0] + 'T12:00:00') : new Date());
 	const { header } = sheet;
 	const rows = context && Object.hasOwn(context.changes, source) ? context.changes[source] : local;
 	const [sort, order] = useState({ column: -1, direction: 1 });
@@ -69,7 +69,7 @@ export function DataWorkspace({ sheet, kind, caption, source, target }: {
 		</div>
 		{saved && <p role="status">Saved in this preview</p>}
 		{kind === 'preferences' ? form(0) : kind === 'entry' ? form(rows.length) : selected !== undefined ? form(selected) :
-			kind === 'conversation' ? <div className="sheet-conversation">
+			kind === 'conversation' && !rows.length ? <p>暂无会话</p> : kind === 'conversation' ? <div className="sheet-conversation">
 				<div>{visible.map(({ row, index }) => <button key={index} aria-pressed={thread === index} onClick={() => selectThread(index)}>{row[0]}</button>)}</div>
 				<div><strong>{rows[thread][0]}</strong><p>{rows[thread][1]}</p>
 					{rows[thread][2]?.split('\n').map((line, i) => <p key={i} className="sheet-reply">{line}</p>)}
