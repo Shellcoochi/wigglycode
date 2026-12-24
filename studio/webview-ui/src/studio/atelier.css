@@ -376,3 +376,35 @@ html.studio-theme .studio.dialog-host [data-slot=dialog-overlay] { background: #
 .studio .material-icon.align-top { mask-image: url("lucide-static/icons/align-vertical-justify-start.svg"); }
 .studio .material-icon.align-middle { mask-image: url("lucide-static/icons/align-vertical-justify-center.svg"); }
 .studio .material-icon.align-bottom { mask-image: url("lucide-static/icons/align-vertical-justify-end.svg"); }
+
+.studio .material-icon.layer-locked { mask-image: url("lucide-static/icons/lock-keyhole.svg"); }
+.studio .material-icon.layer-unlocked { mask-image: url("lucide-static/icons/lock-open.svg"); }
+.studio .page-rail .layer-entry .layer-lock[data-slot=button] {
+	width: 24px; height: 24px; min-height: 24px; flex: none; padding: 4px; justify-content: center; color: var(--quiet);
+}
+.studio .page-rail .layer-entry [data-page-node] { flex: 1; }
+.layer-entry [draggable=false][data-page-node] { cursor: not-allowed; }
+.layer-entry:not(:hover,:focus-within) [draggable=true][aria-pressed=false] + .layer-lock { opacity: .38; }
+.studio .locked-inspector { padding: 24px 16px; display: grid; gap: 12px; text-align: center; justify-items: center; }
+.locked-inspector > .material-icon { justify-self: center; color: var(--quiet); width: 22px; height: 22px; }
+
+/* A long breadcrumb must not widen the canvas grid underneath a docked inspector. */
+.studio .canvas-area { grid-template-columns: minmax(0, 1fr); }
+.canvas-status { min-width: 0; }
+.canvas-zoom { flex: none; }
+@container (max-width: 360px) {
+	.canvas-status { flex-wrap: wrap; }
+	.canvas-status .selection-path { width: 100%; padding-block: 0; }
+	.canvas-zoom { width: 100%; justify-content: center; border-left: none; padding-inline: 0; overflow-x: auto; }
+}
+@container (max-width: 270px) {
+	.studio .canvas-zoom [data-slot=button][data-size=icon-sm] { width: 22px; padding: 2px; }
+	.studio .canvas-zoom select[data-slot=native-select] { width: 92px; }
+	.canvas-zoom { justify-content: safe center; }
+	.canvas-tools { overflow-x: auto; }
+}
+/* List, filter and form editors scroll in the inspector itself. Keep both tool rows reachable. */
+@media (min-width: 761px) {
+	.page-inspector > .dock-bar { position: sticky; top: 0; z-index: 3; }
+	.page-inspector > .binding-tabs { top: 27px; }
+}

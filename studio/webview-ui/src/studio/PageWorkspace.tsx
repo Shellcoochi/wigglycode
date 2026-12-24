@@ -33,6 +33,7 @@ import { FormBuilder } from './FormBuilder';
 import { ModelDialog } from './Model';
 import { SiteInspector } from './SiteInspector';
 import { CardFields, initialCards } from './DataCards';
+import { lockOwners, type LayerLocks } from './layerLocks';
 import { Alignment } from './Alignment';
 import { PageLayers } from './PageLayers';
 import { PagePalette, pageEditing, type PageEditing } from './PagePalette';
@@ -102,6 +103,7 @@ export interface CanvasLayout {
 	collapsed?: boolean;
 	inspectorHidden?: boolean;
 	focused?: boolean;
+	locks?: LayerLocks;
 	rulers?: boolean;
 	guides?: Record<string, Guide[]>;
 	railDock?: DockPosition;
@@ -135,6 +137,7 @@ interface Bookmark {
 	occurrence?: CardOccurrence;
 }
 
+const emptyGuides: Guide[] = [];
 const zoomSteps = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2];
 
 /** Follow design ancestors, not DOM parents, so repeated rows only contribute a single item scope. */
@@ -217,7 +220,7 @@ export function PageWorkspace({ layout, setLayout, app, update, openModel, send,
 	const [guideEditor, editGuides] = useState(false);
 	const guideKey = viewKey + '/' + device;
 	const guides = {
-		lines: layout.guides?.[guideKey] ?? [],
+		lines: layout.guides?.[guideKey] ?? emptyGuides,
 		change: (lines: Guide[]) => setLayout({ ...layout, rulers: true, guides: { ...layout.guides, [guideKey]: lines } })
 	};
 	const [hand, setHand] = useState(false);
@@ -242,6 +245,17 @@ export function PageWorkspace({ layout, setLayout, app, update, openModel, send,
 	const table = visible.tables.find(item => tablePageId(item.id) === current?.id);
 	// A route owns its selection. The local page schema ID can coincide with a website page ID.
 	const documentPage = useMemo(() => table ? recordLayout(pageFor(visible, table), table) : page, [visible, page, table]);
+	const locked = useMemo(() => documentPage && current ? lockOwners(documentPage, layout.locks?.get(current.id) ?? []) : new Map<string, string>(),
+		[documentPage, current?.id, layout.locks]);
+	/** Nested locks stay independent. Only the owner can release an inherited lock. */
+	function toggleLock(id: string) {
+		const locks = new Map(layout.locks);
+		const ids = locks.get(current.id) ?? [];
+		const next = ids.includes(id) ? ids.filter(item => item !== id) : [...ids, id];
+		if (next.length) { locks.set(current.id, next); } else { locks.delete(current.id); }
+		setLayout({ ...layout, locks });
+		pick(id);
+	}
 	const selected = selection && current?.id === selection.pageId && documentPage ? findNode(selection.id, documentPage.components)?.id : undefined;
 	const drag = useMemo(() => new PageDrag(), [current?.id]);
 	const search = useRef<HTMLInputElement>(null);
@@ -266,6 +280,7 @@ export function PageWorkspace({ layout, setLayout, app, update, openModel, send,
 	}
 	const additional = editing?.node ? selection?.additional?.filter(id => editing.parent.children!.some(item => item.id === id)) : undefined;
 	const multiple = !!additional?.length;
+	const lock = selected && (locked.get(selected) ?? additional?.map(id => locked.get(id)).find(Boolean));
 	function pick(id?: string, field?: string, extend = false) {
 		setMode();
 		if (extend && editing?.node && id && editing.parent.children!.some(child => child.id === id)) {
@@ -321,7 +336,7 @@ export function PageWorkspace({ layout, setLayout, app, update, openModel, send,
 	}, [app, navigate]);
 	/** Toolbar commands and shortcuts use the same checks for slots, shared components and bound lists. */
 	function editSelection(event: KeyboardEvent) {
-		if (multiple || hand || !editing || mode || event.defaultPrevented || event.isComposing || event.altKey || event.shiftKey ||
+		if (lock || multiple || hand || !editing || mode || event.defaultPrevented || event.isComposing || event.altKey || event.shiftKey ||
 			document.querySelector('dialog[open]') || (event.target as Element).closest?.('input,textarea,select,[contenteditable=true]')) { return; }
 		const command = event.metaKey || event.ctrlKey;
 		const action = command && event.key.toLowerCase() === 'd' ? editing.duplicate
@@ -357,6 +372,7 @@ export function PageWorkspace({ layout, setLayout, app, update, openModel, send,
 	}
 	/** Both drop surfaces use the model's final index, after the old sibling has been removed. */
 	function moveNode(id: string, parentId: string, index: number) {
+		if (locked.has(id) || locked.has(parentId)) { return; }
 		editing!.commit(applyPageOperations(editing!.page, [{ type: 'move', id, parentId, index }]));
 		pick(id);
 	}
@@ -470,7 +486,7 @@ export function PageWorkspace({ layout, setLayout, app, update, openModel, send,
 			</TabsContent>
 			{editing && <>
 				<TabsContent forceMount value="layers" className="page-rail">
-					<PageLayers additional={additional} drag={drag} key={current.id} page={editing.page} selected={selected} pick={pick} move={moveNode} />
+					<PageLayers locked={locked} toggleLock={toggleLock} additional={additional} drag={drag} key={current.id} page={editing.page} selected={selected} pick={pick} move={moveNode} />
 				</TabsContent>
 				<TabsContent forceMount value="components" className="component-rail">
 					<PagePalette key={current.id} editing={editing} drag={drag} search={search} />
@@ -520,9 +536,9 @@ export function PageWorkspace({ layout, setLayout, app, update, openModel, send,
 				<div className="artboard" style={{ width: expanded || !zoom ? viewport : viewport * zoom, maxWidth: zoom && !expanded ? 'none' : '100%' }}>
 					{!template && layouts?.error ? <p role="alert">{layouts.error}</p> : !design ? <p>正在加载页面…</p>
 						: 'error' in design ? <p role="alert">{design.error}</p>
-							: <Canvas {...design} additional={additional} guides={layout.rulers && !expanded ? guides : undefined} hand={hand && !expanded} onScale={setRenderedScale} drag={drag} shortcut={event => { shortcut(event); editSelection(event); }} viewport={viewport} pageId={viewing?.id ?? ''} role={role} actor={viewer}
+							: <Canvas {...design} locked={locked} additional={additional} guides={layout.rulers && !expanded ? guides : undefined} hand={hand && !expanded} onScale={setRenderedScale} drag={drag} shortcut={event => { shortcut(event); editSelection(event); }} viewport={viewport} pageId={viewing?.id ?? ''} role={role} actor={viewer}
 								selectPage={template ? setTemplatePage : role ? pageId => setIdentity({ roleId: role.id, pageId }) : navigate} selectedId={selected}
-								resize={editing?.node && !multiple ? style => editing.commit(changeLayout(editing.page, editing.node!.id, device, style)) : undefined}
+								resize={editing?.node && !multiple && !lock ? style => editing.commit(changeLayout(editing.page, editing.node!.id, device, style)) : undefined}
 								selectNode={pick} tools={{ openPalette, active, writeText: (id, children) => editing!.commit(
 									applyPageOperations(editing!.page, [{ type: 'update', id, patch: { props: { children } } }])
 								)} } occurrence={occurrence} setOccurrence={setOccurrence} documentPage={mode === 'fields' ? undefined : editing?.page} moveNode={editing ? moveNode : undefined}
@@ -602,7 +618,12 @@ export function PageWorkspace({ layout, setLayout, app, update, openModel, send,
 				</div>
 			</div>}
 			{table && mode ? <Pages key={table.id} app={app} update={update} send={send} table={table} mode={mode}
-				editFields={() => show('fields')} />  : editing && multiple ? <Alignment key={JSON.stringify([selected, additional])} editing={editing} ids={additional} device={device} active={active} />
+				editFields={() => show('fields')} /> : editing && lock ? <section className="locked-inspector">
+				<Icon name="layer-locked" /><h3>{findNode(lock, editing.page.components)!.title} · 已锁定</h3>
+				<small>本次工作区会话中，此图层及其子层不可编辑。</small>
+				<ActionButton icon="layer-unlocked" onClick={() => toggleLock(lock)}>解除锁定</ActionButton>
+				<ActionButton icon="close" variant="ghost" onClick={() => pick()}>取消选择</ActionButton>
+			</section> : editing && multiple ? <Alignment key={JSON.stringify([selected, additional])} editing={editing} ids={additional} device={device} active={active} />
 				: editing && <SiteInspector device={device} key={current.id}
 				editing={editing} active={active} openPalette={openPalette} column={selected ? selection?.column : undefined} setMode={setMode} />}
 		</div>}

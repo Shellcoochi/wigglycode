@@ -31,6 +31,7 @@ export type CanvasProps = Design & {
 	selectPage: (id: string) => void;
 	selectedId?: string;
 	additional?: string[];
+	locked?: Map<string, string>;
 	documentPage?: PageSchema;
 	tools?: {
 		openPalette: () => void;
@@ -88,7 +89,7 @@ function PanSurface({ frame }: { frame: HTMLIFrameElement }) {
  * Mount the exported client inside an empty document. Its CSS, viewport units and media
  * queries use the artboard dimensions. No application script or server is loaded here.
  */
-export function Canvas({ app, forms, role, actor, viewport, onScale, hand, guides, pageId, selectPage, selectedId, additional, documentPage: page, tools, selectNode, moveNode, resize, occurrence, setOccurrence, drag, shortcut, preview, emptyPreview, form, closeForm, exitPreview }: CanvasProps) {
+export function Canvas({ app, forms, role, actor, viewport, onScale, hand, guides, pageId, selectPage, selectedId, additional, locked, documentPage: page, tools, selectNode, moveNode, resize, occurrence, setOccurrence, drag, shortcut, preview, emptyPreview, form, closeForm, exitPreview }: CanvasProps) {
 	const frame = useRef<HTMLIFrameElement>(null);
 	const [body, setBody] = useState<HTMLElement>();
 	const movable = !!moveNode;
@@ -164,6 +165,8 @@ export function Canvas({ app, forms, role, actor, viewport, onScale, hand, guide
 			[data-editable] .site-content [draggable=true] { cursor: grab; user-select: none; }
 			[data-editable] .site-content [data-repeated] { outline: 1px dashed #457ed9; outline-offset: -1px; }
 			[data-editable] .site-content [data-hover] { outline: 1px solid #457ed9; outline-offset: -1px; }
+			[data-editable] .site-content [data-layer-locked] { cursor: not-allowed; }
+			[data-editable] .site-content [data-layer-locked][data-selected] { outline: 2px dashed #bf7912; }
 			[data-editable] .site-content [data-selected] { outline: 2px solid #276bef; outline-offset: -2px; }
 			[data-editable] .drop-guide {
 				position: fixed; z-index: 1000; pointer-events: none; color: #276bef;
@@ -215,7 +218,8 @@ export function Canvas({ app, forms, role, actor, viewport, onScale, hand, guide
 			const matches: HTMLElement[] = [];
 			for (const element of content.querySelectorAll<HTMLElement>('[data-renderer-id]')) {
 				const id = element.dataset.rendererId;
-				if (movable && id !== 'root') { element.draggable = true; }
+				element.toggleAttribute('data-layer-locked', !!locked?.has(id!));
+				if (movable && id !== 'root') { element.draggable = !locked?.has(id!); }
 				if (!element.hasChildNodes() && id !== 'root') {
 					const item = findNode(id!, page!.components)!;
 					if (item.isContainer && !item.props?.['data-collection']) { element.dataset.insert = '＋ 添加组件'; }
@@ -248,9 +252,10 @@ export function Canvas({ app, forms, role, actor, viewport, onScale, hand, guide
 				element.removeAttribute('data-insert');
 				element.removeAttribute('data-selected');
 				element.removeAttribute('data-repeated');
+				element.removeAttribute('data-layer-locked');
 			}
 		};
-	}, [body, page, pageId, preview, selectedId, occurrence, movable, resizable, viewport, selectedElement, lines, additional]);
+	}, [body, page, pageId, preview, selectedId, occurrence, movable, resizable, viewport, selectedElement, lines, additional, locked]);
 
 	const place = useEffectEvent((source: PageSource, parentId: string, index: number, row?: string) => {
 		const card = findCard(page!, parentId);
@@ -292,13 +297,13 @@ export function Canvas({ app, forms, role, actor, viewport, onScale, hand, guide
 			const card = findCard(page!, id);
 			if (row && card) { setOccurrence?.({ page: pageId, card: card.id, row }); }
 			choose(id, (event.target as Element).closest<HTMLElement>('[data-column]')?.dataset.column, event.shiftKey);
-			if (element.matches('[data-insert]:empty, [data-renderer-id="root"]:empty')) { insertHere(); }
+			if (!element.hasAttribute('data-layer-locked') && element.matches('[data-insert]:empty, [data-renderer-id="root"]:empty')) { insertHere(); }
 		}
 		// Keep transient text outside React's material subtree. Only a confirmed plain string enters history.
 		let cancelText: (() => void) | undefined;
 		function editText(event: MouseEvent) {
 			const element = hit(event);
-			if (!element) { return; }
+			if (!element || element.hasAttribute('data-layer-locked')) { return; }
 			const node = findNode(element.dataset.rendererId!, page!.components)!;
 			const text = node.props?.children;
 			if (typeof text !== 'string' || node.bindings?.children ||

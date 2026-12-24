@@ -822,3 +822,80 @@ test('多选以首层为基准，两个同级图层一次对齐和撤销', async
 	await click('撤销');
 	assert.ok(!draft());
 });
+
+test('锁定容器覆盖子层，拒绝快捷键和祖先删除，解锁后可编辑', async t => {
+	const { click, find, window, canvas, draft } = await workspace(t, storefront());
+	const before = draft();
+	await click('锁定 · 品牌介绍');
+	const child = find('[data-page-node="headline"]');
+	await window.simulate(() => child.click());
+	assert.equal(child.draggable, false);
+	assert.equal(canvas().querySelector('[data-renderer-id="headline"]').draggable, false);
+	assert.equal(canvas().querySelector('.layout-handles'), null);
+	assert.match(find('.locked-inspector').textContent, /品牌介绍/);
+	await window.simulate(() => child.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Delete', bubbles: true })));
+	assert.deepEqual(draft(), before);
+	await window.simulate(() => find('[data-page-node="cover"]').click());
+	await click('删除');
+	assert.deepEqual(draft(), before);
+	await click('解锁 · 品牌介绍');
+	await window.simulate(() => child.click());
+	assert.equal(child.draggable, true);
+	assert.ok(find('.site-inspector textarea'));
+});
+
+test('参考线按设备隔离，预览退出后恢复且不写入页面', async t => {
+	const { click, edit, find, draft } = await workspace(t, storefront());
+	const before = draft();
+	await click('管理参考线');
+	await click('添加参考线');
+	await edit(find('[aria-label="位置 1"]'), '320');
+	await click('应用');
+	assert.equal(find('.reference-x').textContent, '320');
+	await click('手机');
+	assert.equal(find('.reference-x'), null);
+	await click('桌面');
+	await click('预览');
+	assert.equal(find('.canvas-rulers'), null);
+	await click('退出预览');
+	assert.equal(find('.reference-x').textContent, '320');
+	assert.deepEqual(draft(), before);
+});
+
+test('拖出面板再靠边换位，标尺松手按文档坐标创建参考线', async t => {
+	const { window, click, find, draft } = await workspace(t, storefront());
+	const before = draft();
+	// Supply the browser geometry and capture API absent in jsdom. React handles every pointer event.
+	const capture = new Map();
+	window.Element.prototype.setPointerCapture = function (id) { capture.set(id, this); };
+	window.Element.prototype.hasPointerCapture = function (id) { return capture.get(id) === this; };
+	const dispatch = (element, type, x, y) => window.simulate(() => {
+		const event = new window.MouseEvent(type, { clientX: x, clientY: y, button: 0, bubbles: true });
+		Object.defineProperty(event, 'pointerId', { value: 1 });
+		element.dispatchEvent(event);
+	});
+	find('.page-workspace').getBoundingClientRect = () => new window.DOMRect(60, 80, 1200, 600);
+	const grip = find('.page-inspector .dock-grip');
+	grip.parentElement.getBoundingClientRect = () => new window.DOMRect(990, 80, 270, 27);
+	await dispatch(grip, 'pointerdown', 1020, 90);
+	await dispatch(grip, 'pointermove', 620, 190);
+	assert.equal(find('.page-inspector').dataset.dock, 'float');
+	assert.equal(find('.page-inspector').style.getPropertyValue('--dock-x'), '530px');
+	await dispatch(grip, 'pointermove', 76, 190);
+	await dispatch(grip, 'pointerup', 76, 190);
+	assert.equal(find('.page-inspector').dataset.dock, 'left');
+	assert.equal(find('.page-sidebar').dataset.dock, 'right');
+	const frame = find('.artboard iframe');
+	Object.defineProperty(frame, 'offsetWidth', { value: 1120 });
+	frame.getBoundingClientRect = () => new window.DOMRect(122, 122, 560, 400);
+	find('.canvas-stage').getBoundingClientRect = () => new window.DOMRect(100, 100, 604, 444);
+	await click('显示标尺与参考线');
+	const ruler = find('.measure-x');
+	ruler.getBoundingClientRect = () => new window.DOMRect(100, 100, 604, 18);
+	await dispatch(ruler, 'pointerdown', 180, 108);
+	await dispatch(ruler, 'pointermove', 222, 108);
+	await dispatch(ruler, 'pointerup', 222, 108);
+	await dispatch(ruler, 'lostpointercapture', 222, 108);
+	assert.equal(find('.reference-x').textContent, '200');
+	assert.deepEqual(draft(), before);
+});

@@ -106,6 +106,7 @@ export function connectPageMoves(body: HTMLElement, page: PageSchema, drag: Page
 	function start(event: DragEvent) {
 		const element = (event.target as Element).closest<HTMLElement>('.site-content [data-renderer-id]');
 		if (!element || !event.dataTransfer) { return; }
+		if (element.hasAttribute('data-layer-locked')) { event.preventDefault(); return; }
 		drag.start(event.dataTransfer, { kind: 'move', id: element.dataset.rendererId! });
 	}
 	const end = () => drag.end();

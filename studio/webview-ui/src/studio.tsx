@@ -22,6 +22,7 @@ import { Services } from './studio/Bindings';
 import { Deployment } from './studio/Deployment';
 import { host, type DocumentState, type Draft } from './studio/host';
 import { currentDraft, recordEdit, stepHistory, workspace, type Workspace } from './studio/editHistory';
+import { checkLayerLocks } from './studio/layerLocks';
 import { PageWorkspace, type CanvasLayout, type Layouts } from './studio/PageWorkspace';
 import { AccessPanel } from './studio/AccessPanel';
 import { Workflows } from './studio/Workflow';
@@ -339,7 +340,10 @@ function Studio() {
 		// The source and all instances enter history together. If an edit would orphan an
 		// instance or delete an occupied slot, keep the current document and report why.
 		let next: Application;
-		try { next = validateApplication(syncShared(app, candidate)); }
+		try {
+			next = validateApplication(syncShared(app, candidate));
+			checkLayerLocks(app, next, layout.locks);
+		}
 		catch (error) {
 			log(items => [{ kind: 'error' as const, message: error.message }, ...items].slice(0, 50));
 			return;

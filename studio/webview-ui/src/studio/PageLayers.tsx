@@ -16,6 +16,8 @@ interface LayerProps {
 	page: PageSchema;
 	drag: PageDrag;
 	selected?: string;
+	locked: Map<string, string>;
+	toggleLock: (id: string) => void;
 	additional?: string[];
 	pick: (id: string | undefined, column?: string, extend?: boolean) => void;
 	move: (id: string, parentId: string, index: number) => void;
@@ -52,7 +54,7 @@ function matchingLayers(root: DesignerNode, query: string) {
 }
 
 /** Keep one tree of design nodes even when the canvas shows several records for each child. */
-export function PageLayers({ page, drag, selected, additional, pick, move }: LayerProps) {
+export function PageLayers({ page, drag, selected, locked, toggleLock, additional, pick, move }: LayerProps) {
 	const [target, mark] = useState<DropResult>();
 	const [folded, fold] = useState<Set<string>>(() => new Set());
 	const [issue, explain] = useState('');
@@ -96,7 +98,7 @@ export function PageLayers({ page, drag, selected, additional, pick, move }: Lay
 	}
 
 	function reorder(event: KeyboardEvent, node: DesignerNode, parent: DesignerNode, index: number) {
-		if (!event.altKey || !event.key.startsWith('Arrow')) { return; }
+		if (locked.has(node.id) || !event.altKey || !event.key.startsWith('Arrow')) { return; }
 		event.preventDefault();
 		const siblings = parent.children!;
 		let destination: DropResult | undefined;
@@ -125,6 +127,7 @@ export function PageLayers({ page, drag, selected, additional, pick, move }: Lay
 		return <ul className="layer-list">{parent.children?.map((node, index) => {
 			const collapsed = folded.has(node.id);
 			const title = layerTitle(node);
+			const owner = locked.get(node.id);
 			const icon = node.shared || node.instanceOf ? 'symbol-class' : repeatsRecords(node) ? 'layout' : node.props?.['data-field'] ? 'database'
 				: node.props?.['data-record-part'] === 'table' || node.props?.['data-view'] === 'table' ? 'table'
 					: node.props?.['data-record-part'] === 'filters' ? 'search'
@@ -133,7 +136,7 @@ export function PageLayers({ page, drag, selected, additional, pick, move }: Lay
 				<div className="layer-entry" data-match={hits.has(node.id)} data-drop={target?.id === node.id ? target.position : undefined}>
 					{!!node.children?.length && <Button variant="tool" size="tool" type="button" className="layer-caret" aria-label={(collapsed ? '展开' : '收起') + node.title}
 						aria-expanded={!collapsed} onClick={() => toggle(node)}><Icon name="chevron-down" /></Button>}
-					<Button variant="tool" size="tool" type="button" draggable data-page-node={node.id} title={title + ' · Shift 多选 · Alt + 方向键移动'}
+					<Button variant="tool" size="tool" type="button" draggable={!owner} data-page-node={node.id} title={title + (owner ? ' · 已锁定' : ' · Shift 多选 · Alt + 方向键移动')}
 						aria-pressed={selected === node.id || !!additional?.includes(node.id)} onClick={event => pick(node.id, undefined, event.shiftKey)}
 						onKeyDown={event => reorder(event, node, parent, index)}
 						onDragStart={event => {
@@ -160,6 +163,9 @@ export function PageLayers({ page, drag, selected, additional, pick, move }: Lay
 						}}>
 						<Icon name={icon} /><span>{title}</span>
 					</Button>
+					<ActionButton className="layer-lock" variant="ghost" icon={owner ? 'layer-locked' : 'layer-unlocked'}
+						disabled={!!owner && owner !== node.id} title={(owner ? owner === node.id ? '解锁' : '上层已锁定' : '锁定') + ' · ' + title}
+						onClick={() => toggleLock(node.id)} />
 				</div>
 				{!collapsed && !!node.children?.length && children(node)}
 			</li>;
