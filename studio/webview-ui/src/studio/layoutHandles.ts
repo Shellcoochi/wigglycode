@@ -3,6 +3,7 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import type { Guide } from './Rulers';
 import type { DesignerNode } from '../../../src/pageModel';
 
 type Style = NonNullable<DesignerNode['style']>;
@@ -85,7 +86,7 @@ function startingBox(target: HTMLElement) {
 
 /** Measure once when dragging starts. Other occurrences of this design node move with it,
  * so they are never alignment targets. All coordinates are local to the unscaled iframe. */
-function snapEdges(target: HTMLElement, box: ReturnType<typeof startingBox>, guides: HTMLElement[]) {
+function snapEdges(target: HTMLElement, box: ReturnType<typeof startingBox>, guides: HTMLElement[], lines: Guide[]) {
 	const parent = target.parentElement!;
 	const view = target.ownerDocument.defaultView!;
 	const { scrollX, scrollY } = view;
@@ -96,8 +97,14 @@ function snapEdges(target: HTMLElement, box: ReturnType<typeof startingBox>, gui
 		if (id && id !== target.dataset.rendererId) { peers.push(sibling.getBoundingClientRect()); }
 	}
 	const visible = peers.filter(rect => rect.width && rect.height);
-	const horizontal = visible.flatMap(rect => [rect.left, rect.right]);
-	const vertical = visible.flatMap(rect => [rect.top, rect.bottom]);
+	const horizontal = visible.flatMap(rect => [rect.left, rect.right, rect.left + rect.width / 2]);
+	const vertical = visible.flatMap(rect => [rect.top, rect.bottom, rect.top + rect.height / 2]);
+
+	// Rulers store page coordinates. DOM rectangles are viewport-relative at gesture start.
+	for (const line of lines) {
+		if (line.axis === 'x') { horizontal.unshift(line.value - scrollX); }
+		else { vertical.unshift(line.value - scrollY); }
+	}
 
 	/** The nearest edge wins independently per axis. A click or a return to the origin is a no-op. */
 	function align(start: number, length: number, delta: number, edges: number[], guide: HTMLElement, bypass: boolean) {
@@ -106,7 +113,7 @@ function snapEdges(target: HTMLElement, box: ReturnType<typeof startingBox>, gui
 		let correction = 5;
 		let matched: number | undefined;
 		for (const edge of edges) {
-			for (const offset of [0, length]) {
+			for (const offset of [0, length, length / 2]) {
 				const distance = edge - (start + offset + delta);
 				if (Math.abs(distance) < Math.abs(correction)) {
 					correction = distance;
@@ -181,7 +188,7 @@ const arrows = new Map([
  * in the iframe's CSS coordinates, including when the surrounding artboard is scaled.
  * Only pointerup or the last arrow key release writes the model. Cancel restores the DOM.
  */
-export function connectLayoutHandles(target: HTMLElement, change: (style: Style) => void) {
+export function connectLayoutHandles(target: HTMLElement, change: (style: Style) => void, lines: Guide[] = []) {
 	const doc = target.ownerDocument;
 	const view = doc.defaultView!;
 	const absolute = view.getComputedStyle(target).position === 'absolute';
@@ -293,7 +300,7 @@ export function connectLayoutHandles(target: HTMLElement, change: (style: Style)
 		event.preventDefault();
 		capture.setPointerCapture(id);
 		const edit = gesture(grip ?? 'move');
-		const align = !grip && snapEdges(target, edit.box, guides);
+		const align = !grip && snapEdges(target, edit.box, guides, lines);
 
 		/** Pointer coordinates are relative to the drag origin, including when Alt changes. */
 		function preview(next: PointerEvent) {

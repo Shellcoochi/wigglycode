@@ -73,7 +73,7 @@ test('切换嵌套网格、自由定位和尺寸模式只修改相应属性', as
 });
 
 /** Supply geometry and native pointer capture, the two browser facilities missing from jsdom. */
-function canvas(t, style) {
+function canvas(t, style, guides) {
 	const { window } = setupEditor(t, {}, bundle, '');
 	const frame = window.document.createElement('iframe');
 	window.document.body.append(frame);
@@ -90,7 +90,7 @@ function canvas(t, style) {
 		item.getBoundingClientRect = () => new view.DOMRect(30, 20, parseFloat(item.style.width), parseFloat(item.style.height));
 	}
 	const edits = [];
-	const dispose = window.handles(target, change => edits.push(structuredClone(change)));
+	const dispose = window.handles(target, change => edits.push(structuredClone(change)), guides);
 	const pointer = (element, type, x, y, shiftKey = false, altKey = false) => {
 		const event = new view.MouseEvent('pointer' + type, { clientX: x, clientY: y, shiftKey, altKey, bubbles: true, cancelable: true });
 		Object.defineProperty(event, 'pointerId', { value: 1 });
@@ -277,4 +277,18 @@ test('自由拖动展示父容器与同级元素对齐线，Alt 暂停吸附，�
 	pointer(doc, 'up', 45, 33);
 	assert.deepEqual(edits.at(-1), { width: 105, height: 47, left: 45, top: 33 });
 	dispose();
+});
+
+test('自由定位将中心吸附到手动参考线与父容器中轴，Alt 暂停吸附', t => {
+	const { target, pointer, doc, view } = canvas(t,
+		'width:120px;height:60px;position:absolute;left:30px;top:20px', [{ axis: 'x', value: 110 }]);
+	target.parentElement.getBoundingClientRect = () => new view.DOMRect(0, 0, 400, 240);
+	pointer(target, 'down', 50, 40);
+	pointer(doc, 'move', 68, 108);
+	assert.equal(target.style.left, '50px');
+	assert.equal(target.style.top, '90px');
+	pointer(doc, 'move', 68, 108, false, true);
+	assert.equal(target.style.left, '48px');
+	assert.equal(target.style.top, '88px');
+	pointer(doc, 'up', 68, 108);
 });

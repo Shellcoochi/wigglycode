@@ -9,6 +9,7 @@ import { findNode, type DesignerNode, type PageSchema } from '../../../src/pageM
 import type { Role } from '../../../src/access';
 import { projectForms, projectSchema } from '../../../runtime/projection.mjs';
 import type { Design } from '../../../src/forms';
+import { Rulers, type GuideTools } from './Rulers';
 import { connectLayoutHandles } from './layoutHandles';
 import { ApplicationView } from '../ApplicationView';
 import { connectPageMoves, findCard, type PageDrag, type PageSource } from './pageMove';
@@ -25,6 +26,7 @@ export type CanvasProps = Design & {
 	/** Report the rendered ratio so fit mode reflects panel and window resizing. */
 	onScale?: (scale: number) => void;
 	hand?: boolean;
+	guides?: GuideTools;
 	pageId: string;
 	selectPage: (id: string) => void;
 	selectedId?: string;
@@ -85,7 +87,7 @@ function PanSurface({ frame }: { frame: HTMLIFrameElement }) {
  * Mount the exported client inside an empty document. Its CSS, viewport units and media
  * queries use the artboard dimensions. No application script or server is loaded here.
  */
-export function Canvas({ app, forms, role, actor, viewport, onScale, hand, pageId, selectPage, selectedId, documentPage: page, tools, selectNode, moveNode, resize, occurrence, setOccurrence, drag, shortcut, preview, emptyPreview, form, closeForm, exitPreview }: CanvasProps) {
+export function Canvas({ app, forms, role, actor, viewport, onScale, hand, guides, pageId, selectPage, selectedId, documentPage: page, tools, selectNode, moveNode, resize, occurrence, setOccurrence, drag, shortcut, preview, emptyPreview, form, closeForm, exitPreview }: CanvasProps) {
 	const frame = useRef<HTMLIFrameElement>(null);
 	const [body, setBody] = useState<HTMLElement>();
 	const movable = !!moveNode;
@@ -196,6 +198,7 @@ export function Canvas({ app, forms, role, actor, viewport, onScale, hand, pageI
 		return () => doc.removeEventListener('keydown', key);
 	}, [body, exitPreview, shortcut, preview]);
 
+	const lines = guides?.lines;
 	const applySize = useEffectEvent((style: NonNullable<DesignerNode['style']>) => resize!(style));
 	const resizable = !!resize;
 	// A portal can replace all card DOM nodes while reloading example records after any page edit.
@@ -227,7 +230,7 @@ export function Canvas({ app, forms, role, actor, viewport, onScale, hand, pageI
 				disconnect?.();
 				active = current;
 				selectedElement!.current = current ?? null;
-				disconnect = current && resizable && selectedId !== 'root' ? connectLayoutHandles(current, applySize) : undefined;
+				disconnect = current && resizable && selectedId !== 'root' ? connectLayoutHandles(current, applySize, lines) : undefined;
 				if (active) { revealSelection(active); }
 			}
 		}
@@ -245,7 +248,7 @@ export function Canvas({ app, forms, role, actor, viewport, onScale, hand, pageI
 				element.removeAttribute('data-repeated');
 			}
 		};
-	}, [body, page, pageId, preview, selectedId, occurrence, movable, resizable, viewport, selectedElement]);
+	}, [body, page, pageId, preview, selectedId, occurrence, movable, resizable, viewport, selectedElement, lines]);
 
 	const place = useEffectEvent((source: PageSource, parentId: string, index: number, row?: string) => {
 		const card = findCard(page!, parentId);
@@ -360,6 +363,7 @@ export function Canvas({ app, forms, role, actor, viewport, onScale, hand, pageI
 
 	return <>
 		<iframe title="应用画布" ref={frame} />
+		{guides && body && createPortal(<Rulers frame={frame.current!} tools={guides} />, frame.current!.closest('.canvas-plane')!)}
 		{hand && body && <PanSurface frame={frame.current!} />}
 		{body && createPortal(<ApplicationView app={projection.app} forms={projection.forms}
 			preview={{ identity: projection.identity, viewport, pageId, selectPage, mode: !preview ? 'design' : emptyPreview ? 'empty' : 'preview', form, closeForm }} />, body)}

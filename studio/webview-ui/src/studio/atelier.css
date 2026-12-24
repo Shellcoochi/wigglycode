@@ -349,3 +349,22 @@ html.studio-theme .studio.dialog-host [data-slot=dialog-overlay] { background: #
 	.studio .page-workspace > [data-dock=float]:is(:hover,:focus-within) { z-index: 9; }
 }
 @media (max-width: 760px) { .dock-bar { display: none; } }
+
+.studio .material-icon.ruler { mask-image: url("lucide-static/icons/ruler.svg"); }
+.studio .material-icon.guides { mask-image: url("lucide-static/icons/axis-3d.svg"); }
+.canvas-plane { min-height: 0; min-width: 0; position: relative; }
+.canvas-plane .canvas-stage { height: 100%; }
+.canvas-rulers { position: absolute; inset: 0; overflow: hidden; pointer-events: none; font: 10px ui-monospace, monospace; color: var(--quiet); }
+.canvas-rulers :is(.measure-x,.measure-y) { position: absolute; background: var(--surface); pointer-events: auto; user-select: none; touch-action: none; }
+.measure-x { inset: 0 0 auto; height: 18px; cursor: col-resize; }
+.measure-y { inset: 0 auto 0 0; width: 18px; cursor: row-resize; }
+.canvas-rulers span { position: absolute; }
+.measure-x span { border-left: 1px solid currentColor; bottom: 0; padding: 0 2px; height: 15px; }
+.measure-y span { border-top: 1px solid currentColor; right: 0; padding: 2px 0; width: 15px; writing-mode: vertical-rl; }
+.measure-x span:empty { height: 4px; }
+.measure-y span:empty { width: 4px; }
+.canvas-rulers :is(.reference-x,.reference-y) { position: absolute; background: #00b6d9; }
+.reference-x { top: 0; bottom: 0; width: 1px; }
+.reference-y { left: 0; right: 0; height: 1px; }
+.canvas-rulers :is(.reference-x,.reference-y) span { padding: 2px; background: #00b6d9; color: #071821; }
+.guide-entry { display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; }

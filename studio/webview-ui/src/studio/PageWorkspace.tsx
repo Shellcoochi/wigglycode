@@ -19,6 +19,7 @@ import { contentStudio, dataHub, expenseApproval, salesBoard, storefront, venueB
 import { host } from './host';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../components/ui/tabs';
 import { SelectSetter } from '../components/web-designer/setter/select-setter';
+import { GuideEditor, type Guide } from './Rulers';
 import { Divider, DockBar, type DockPosition } from './Dock';
 import { pageUsage } from './pageUsage';
 import { Button } from '../components/ui/button';
@@ -100,6 +101,8 @@ export interface CanvasLayout {
 	collapsed?: boolean;
 	inspectorHidden?: boolean;
 	focused?: boolean;
+	rulers?: boolean;
+	guides?: Record<string, Guide[]>;
 	railDock?: DockPosition;
 	propsDock?: DockPosition;
 	rail?: number;
@@ -210,6 +213,12 @@ export function PageWorkspace({ layout, setLayout, app, update, openModel, send,
 	const viewport = viewports[viewKey] ?? sizes.desktop;
 	const setViewport = (width: number) => setLayout({ ...layout, viewports: { ...viewports, [viewKey]: width } });
 	const device = deviceAt(viewport);
+	const [guideEditor, editGuides] = useState(false);
+	const guideKey = viewKey + '/' + device;
+	const guides = {
+		lines: layout.guides?.[guideKey] ?? [],
+		change: (lines: Guide[]) => setLayout({ ...layout, rulers: true, guides: { ...layout.guides, [guideKey]: lines } })
+	};
 	const [hand, setHand] = useState(false);
 	const [renderedScale, setRenderedScale] = useState(1);
 	const scale = zoom ?? renderedScale;
@@ -498,11 +507,11 @@ export function PageWorkspace({ layout, setLayout, app, update, openModel, send,
 				{!expanded && !focused && <ActionButton icon="layout-sidebar-right" variant="ghost" title={inspectorHidden ? '展开属性栏' : '收起属性栏'}
 					onClick={() => setLayout({ ...layout, inspectorHidden: !inspectorHidden })} />}
 			</div>
-			<div className="canvas-stage" data-device={device}>
+			<div className="canvas-plane"><div className="canvas-stage" data-device={device}>
 				<div className="artboard" style={{ width: expanded || !zoom ? viewport : viewport * zoom, maxWidth: zoom && !expanded ? 'none' : '100%' }}>
 					{!template && layouts?.error ? <p role="alert">{layouts.error}</p> : !design ? <p>正在加载页面…</p>
 						: 'error' in design ? <p role="alert">{design.error}</p>
-							: <Canvas {...design} hand={hand && !expanded} onScale={setRenderedScale} drag={drag} shortcut={event => { shortcut(event); editSelection(event); }} viewport={viewport} pageId={viewing?.id ?? ''} role={role} actor={viewer}
+							: <Canvas {...design} guides={layout.rulers && !expanded ? guides : undefined} hand={hand && !expanded} onScale={setRenderedScale} drag={drag} shortcut={event => { shortcut(event); editSelection(event); }} viewport={viewport} pageId={viewing?.id ?? ''} role={role} actor={viewer}
 								selectPage={template ? setTemplatePage : role ? pageId => setIdentity({ roleId: role.id, pageId }) : navigate} selectedId={selected}
 								resize={editing?.node ? style => editing.commit(changeLayout(editing.page, editing.node!.id, device, style)) : undefined}
 								selectNode={pick} tools={{ openPalette, active, writeText: (id, children) => editing!.commit(
@@ -510,10 +519,14 @@ export function PageWorkspace({ layout, setLayout, app, update, openModel, send,
 								)} } occurrence={occurrence} setOccurrence={setOccurrence} documentPage={mode === 'fields' ? undefined : editing?.page} moveNode={editing ? moveNode : undefined}
 								preview={expanded} emptyPreview={emptyPreview} form={!template && !role && mode === 'fields'} closeForm={() => setMode()} exitPreview={leave} />}
 				</div>
-			</div>
+			</div></div>
 			{!expanded && <div className="canvas-status">
 				{editing && <SelectionPath editing={editing} />}
 				<div className="canvas-zoom" role="group" aria-label="画布显示比例">
+					<ActionButton variant="ghost" icon="ruler" title={layout.rulers ? '隐藏标尺与参考线' : '显示标尺与参考线'}
+						aria-pressed={!!layout.rulers} onClick={() => setLayout({ ...layout, rulers: !layout.rulers })} />
+					<ActionButton variant="ghost" icon="guides" title="管理参考线" onClick={() => editGuides(true)} />
+					{guideEditor && <GuideEditor tools={guides} close={() => editGuides(false)} />}
 					<ActionButton variant="ghost" icon="hand" title={hand ? '退出平移 · Esc' : '平移画布'} aria-pressed={hand} onClick={() => setHand(!hand)} />
 					<ActionButton variant="ghost" icon="minus" title="缩小画布" disabled={!smaller} onClick={() => setZoom(smaller)} />
 					<NativeSelect aria-label="画布缩放" value={zoom ?? 'fit'} onChange={event =>
