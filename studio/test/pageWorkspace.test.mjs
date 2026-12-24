@@ -726,3 +726,44 @@ test('专注画布暂时隐藏左右栏和输出，跨模块恢复原工具和�
 	assert.equal(find('.page-workspace').style.getPropertyValue('--props'), '');
 	assert.deepEqual(draft(), before);
 });
+
+test('画布放大和平移不改变设备宽度，预览适应窗口，退出恢复倍率', async t => {
+	const { find, choose, click, window, draft } = await workspace(t, storefront());
+	const before = draft();
+	const width = () => find('[aria-label="画布宽度"]').value;
+	const viewport = width();
+	await choose(find('[aria-label="画布缩放"]'), '2');
+	assert.equal(find('.artboard').style.width, Number(viewport) * 2 + 'px');
+	assert.equal(width(), viewport);
+	await click('平移画布');
+	// jsdom has no pointer capture, layout or frame scrolling. Model a 2× frame and verify
+	// that stage pixels and iframe CSS pixels are applied to their respective scroll owners.
+	const surface = find('.canvas-hand');
+	const frame = find('.artboard iframe');
+	Object.defineProperty(frame, 'offsetWidth', { value: Number(viewport) });
+	frame.getBoundingClientRect = () => ({ width: 2 * Number(viewport) });
+	let top;
+	frame.contentWindow.scrollTo = position => { top = position.top; };
+	let captured;
+	surface.setPointerCapture = id => { captured = id; };
+	surface.hasPointerCapture = id => captured === id;
+	const pointer = (type, clientX, clientY) => {
+		const event = new window.MouseEvent(type, { clientX, clientY, bubbles: true });
+		Object.defineProperties(event, { pointerId: { value: 1 }, isPrimary: { value: true } });
+		surface.dispatchEvent(event);
+	};
+	pointer('pointerdown', 210, 130);
+	pointer('pointermove', 110, 70);
+	assert.equal(find('.canvas-stage').scrollLeft, 100);
+	assert.equal(top, 30);
+	await window.simulate(() => window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape' })));
+	assert.equal(find('.canvas-hand'), null);
+	await click('预览');
+	assert.equal(find('.artboard').style.maxWidth, '100%');
+	await click('退出预览');
+	await click('缩小画布');
+	assert.equal(find('.artboard').style.width, Number(viewport) * 1.5 + 'px');
+	await click('适应画布');
+	assert.equal(find('.artboard').style.maxWidth, '100%');
+	assert.deepEqual(draft(), before);
+});

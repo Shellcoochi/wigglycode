@@ -259,3 +259,30 @@ html.studio-theme .studio.dialog-host [data-slot=dialog-overlay] { background: #
 .studio .editor-row > button[aria-pressed=true] { background: var(--tint); color: var(--link); }
 .editor-row kbd { font: inherit; font-size: 10px; border: 1px solid var(--line); border-radius: 3px; padding: 0 4px; }
 .studio .page-sidebar[hidden] { display: none; }
+
+/* The breadcrumb scrolls independently so zoom remains reachable on deep selections. */
+.canvas-status { display: flex; align-items: center; border-top: 1px solid var(--line); }
+.canvas-status .selection-path { min-width: 0; border-top: 0; }
+.canvas-zoom {
+	display: flex;
+	align-items: center;
+	gap: 2px;
+	margin-left: auto;
+	padding: 2px 6px;
+	border-left: 1px solid var(--line);
+}
+.studio .canvas-zoom .material-icon.minus { mask-image: url("lucide-static/icons/minus.svg"); }
+.studio .canvas-zoom select[data-slot=native-select] {
+	width: 98px;
+	height: 24px;
+	font-size: 11px;
+	font-variant-numeric: tabular-nums;
+	text-align: center;
+	background-color: var(--surface);
+	box-shadow: none;
+}
+.studio .canvas-zoom .material-icon.hand { mask-image: url("lucide-static/icons/hand.svg"); }
+.studio .canvas-zoom button[aria-pressed=true] { background: var(--tint); color: var(--link); }
+.artboard:has(.canvas-hand) { position: relative; }
+.canvas-hand { position: absolute; inset: 0; cursor: grab; touch-action: none; user-select: none; }
+.canvas-hand:active { cursor: grabbing; }

@@ -95,7 +95,8 @@ function NewPage({ close, add, app, start, batch }: {
 /** Session-only editor preferences survive switching modules without entering the design history. */
 export interface CanvasLayout {
 	tool?: string;
-	actualSize?: boolean;
+	/** Undefined fits the viewport to the available space. A fixed ratio can exceed 1. */
+	zoom?: number;
 	collapsed?: boolean;
 	inspectorHidden?: boolean;
 	focused?: boolean;
@@ -128,6 +129,8 @@ interface Bookmark {
 	occurrence?: CardOccurrence;
 }
 
+const zoomSteps = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2];
+
 /** Follow design ancestors, not DOM parents, so repeated rows only contribute a single item scope. */
 function SelectionPath({ editing }: { editing: PageEditing }) {
 	const { page, root, node, select, card, table } = editing;
@@ -156,7 +159,7 @@ function SelectionPath({ editing }: { editing: PageEditing }) {
 
 /** Page selection and viewport size are editor state. Neither is written to the published site. */
 export function PageWorkspace({ layout, setLayout, app, update, openModel, send, scopeRef, base, layouts, template, showTemplate, route, navigate, preview, emptyPreview, exitPreview, shortcut }: Props) {
-	const { rail, propsWidth, viewports, tool = 'pages', actualSize = false, focused = false } = layout;
+	const { rail, propsWidth, viewports, tool = 'pages', zoom, focused = false } = layout;
 	// Focus masks panel visibility. Restoring the workspace must respect individually closed panels.
 	const collapsed = focused || !!layout.collapsed;
 	const inspectorHidden = focused || !!layout.inspectorHidden;
@@ -205,6 +208,12 @@ export function PageWorkspace({ layout, setLayout, app, update, openModel, send,
 	const viewport = viewports[viewKey] ?? sizes.desktop;
 	const setViewport = (width: number) => setLayout({ ...layout, viewports: { ...viewports, [viewKey]: width } });
 	const device = deviceAt(viewport);
+	const [hand, setHand] = useState(false);
+	const [renderedScale, setRenderedScale] = useState(1);
+	const scale = zoom ?? renderedScale;
+	const smaller = zoomSteps.findLast(step => step < scale);
+	const larger = zoomSteps.find(step => step > scale);
+	const setZoom = (zoom?: number) => setLayout({ ...layout, zoom });
 	const [actor, setActor] = useState('');
 	const actors = useMemo(() => role && role.id !== app.access?.publicRoleId ? app.access!.organizations
 		.filter(org => org.roleIds.includes(role.id)).flatMap(org => ['甲', '乙'].map(person => ({
@@ -289,7 +298,7 @@ export function PageWorkspace({ layout, setLayout, app, update, openModel, send,
 	}, [app, navigate]);
 	/** Toolbar commands and shortcuts use the same checks for slots, shared components and bound lists. */
 	function editSelection(event: KeyboardEvent) {
-		if (!editing || mode || event.defaultPrevented || event.isComposing || event.altKey || event.shiftKey ||
+		if (hand || !editing || mode || event.defaultPrevented || event.isComposing || event.altKey || event.shiftKey ||
 			document.querySelector('dialog[open]') || (event.target as Element).closest?.('input,textarea,select,[contenteditable=true]')) { return; }
 		const command = event.metaKey || event.ctrlKey;
 		const action = command && event.key.toLowerCase() === 'd' ? editing.duplicate
@@ -311,6 +320,7 @@ export function PageWorkspace({ layout, setLayout, app, update, openModel, send,
 		if (drag.source) { drag.end(); }
 		else if (template) { showTemplate(); }
 		else if (preview) { exitPreview(); }
+		else if (hand) { setHand(false); }
 		else { pick(undefined); }
 	}
 	function add(next: PageSchema) {
@@ -445,9 +455,9 @@ export function PageWorkspace({ layout, setLayout, app, update, openModel, send,
 					)}</div>
 					<Input aria-label="画布宽度" type="range" min="320" max="1920" value={viewport} onChange={event => setViewport(event.target.valueAsNumber)} />
 					<output>{viewport} px</output>
-					{!expanded && <ActionButton variant="ghost" icon={actualSize ? 'fit-artboard' : 'actual-size'}
-						title={actualSize ? '适应画布' : '按实际尺寸查看'} aria-pressed={actualSize}
-						onClick={() => setLayout({ ...layout, actualSize: !actualSize })} />}
+					{!expanded && <ActionButton variant="ghost" icon={zoom ? 'fit-artboard' : 'actual-size'}
+						title={zoom ? '适应画布' : '按实际尺寸查看'} aria-pressed={!!zoom}
+						onClick={() => setZoom(zoom ? undefined : 1)} />}
 				</div>
 				{template ? <div className="row">
 					<ActionButton icon="close" variant="ghost" onClick={leave}>退出预览</ActionButton>
@@ -464,15 +474,15 @@ export function PageWorkspace({ layout, setLayout, app, update, openModel, send,
 						{actors.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
 					</NativeSelect>}
 					<small>{emptyPreview ? '临时数据' : '示例无归属'}{role && !viewer && role.id !== app.access.publicRoleId && ' · 未分配组织'}</small>
-				</div> : <small>{preview ? emptyPreview ? '交互预览 · 临时数据' : '交互预览 · 示例数据' : editing?.card ? '编辑全部卡片' : '双击改字 · 拖动排版'}</small>}
+				</div> : <small>{preview ? emptyPreview ? '交互预览 · 临时数据' : '交互预览 · 示例数据' : hand ? '拖动画布 · Esc 退出' : editing?.card ? '编辑全部卡片' : '双击改字 · 拖动排版'}</small>}
 				{!expanded && !focused && <ActionButton icon="layout-sidebar-right" variant="ghost" title={inspectorHidden ? '展开属性栏' : '收起属性栏'}
 					onClick={() => setLayout({ ...layout, inspectorHidden: !inspectorHidden })} />}
 			</div>
 			<div className="canvas-stage" data-device={device}>
-				<div className="artboard" style={{ width: viewport, maxWidth: actualSize && !expanded ? 'none' : '100%' }}>
+				<div className="artboard" style={{ width: expanded || !zoom ? viewport : viewport * zoom, maxWidth: zoom && !expanded ? 'none' : '100%' }}>
 					{!template && layouts?.error ? <p role="alert">{layouts.error}</p> : !design ? <p>正在加载页面…</p>
 						: 'error' in design ? <p role="alert">{design.error}</p>
-							: <Canvas {...design} drag={drag} shortcut={event => { shortcut(event); editSelection(event); }} viewport={viewport} pageId={viewing?.id ?? ''} role={role} actor={viewer}
+							: <Canvas {...design} hand={hand && !expanded} onScale={setRenderedScale} drag={drag} shortcut={event => { shortcut(event); editSelection(event); }} viewport={viewport} pageId={viewing?.id ?? ''} role={role} actor={viewer}
 								selectPage={template ? setTemplatePage : role ? pageId => setIdentity({ roleId: role.id, pageId }) : navigate} selectedId={selected}
 								resize={editing?.node ? style => editing.commit(changeLayout(editing.page, editing.node!.id, device, style)) : undefined}
 								selectNode={pick} tools={{ openPalette, active, writeText: (id, children) => editing!.commit(
@@ -481,7 +491,19 @@ export function PageWorkspace({ layout, setLayout, app, update, openModel, send,
 								preview={expanded} emptyPreview={emptyPreview} form={!template && !role && mode === 'fields'} closeForm={() => setMode()} exitPreview={leave} />}
 				</div>
 			</div>
-			{editing && <SelectionPath editing={editing} />}
+			{!expanded && <div className="canvas-status">
+				{editing && <SelectionPath editing={editing} />}
+				<div className="canvas-zoom" role="group" aria-label="画布显示比例">
+					<ActionButton variant="ghost" icon="hand" title={hand ? '退出平移 · Esc' : '平移画布'} aria-pressed={hand} onClick={() => setHand(!hand)} />
+					<ActionButton variant="ghost" icon="minus" title="缩小画布" disabled={!smaller} onClick={() => setZoom(smaller)} />
+					<NativeSelect aria-label="画布缩放" value={zoom ?? 'fit'} onChange={event =>
+						setZoom(event.target.value === 'fit' ? undefined : Number(event.target.value))}>
+						<option value="fit">{zoom ? '适应画布' : '适应 ' + Math.round(scale * 100) + '%'}</option>
+						{zoomSteps.map(step => <option key={step} value={step}>{step * 100}%</option>)}
+					</NativeSelect>
+					<ActionButton variant="ghost" icon="add" title="放大画布" disabled={!larger} onClick={() => setZoom(larger)} />
+				</div>
+			</div>}
 		</div> : <div className="work-start">
 			<div className="row start-brand">
 				{host.home && <><StudioMark /><strong>WigglyCode</strong><small>可视化开发平台</small></>}

@@ -22,6 +22,9 @@ export type CanvasProps = Design & {
 	occurrence?: CardOccurrence;
 	setOccurrence?: (value: CardOccurrence) => void;
 	viewport: number;
+	/** Report the rendered ratio so fit mode reflects panel and window resizing. */
+	onScale?: (scale: number) => void;
+	hand?: boolean;
 	pageId: string;
 	selectPage: (id: string) => void;
 	selectedId?: string;
@@ -56,11 +59,33 @@ function revealSelection(element: HTMLElement) {
 	}
 }
 
+/** Capture on the host so dragging over editable elements never starts a component move.
+ * Horizontal overflow belongs to the stage. Vertical scrolling lives in unscaled iframe coordinates. */
+function PanSurface({ frame }: { frame: HTMLIFrameElement }) {
+	const start = useRef({ x: 0, y: 0, left: 0, top: 0 });
+	const stage = frame.closest<HTMLElement>('.canvas-stage')!;
+	const view = frame.contentWindow!;
+	const ratio = () => frame.getBoundingClientRect().width / frame.offsetWidth;
+	return <div className="canvas-hand" aria-hidden="true"
+		onPointerDown={event => {
+			if (!event.isPrimary || event.button !== 0) { return; }
+			event.currentTarget.setPointerCapture(event.pointerId);
+			start.current = { x: event.clientX, y: event.clientY, left: stage.scrollLeft, top: view.scrollY };
+		}}
+		onPointerMove={event => {
+			if (!event.currentTarget.hasPointerCapture(event.pointerId)) { return; }
+			const { x, y, left, top } = start.current;
+			stage.scrollLeft = left + x - event.clientX;
+			view.scrollTo({ top: top + (y - event.clientY) / ratio(), behavior: 'instant' });
+		}}
+		onWheel={event => view.scrollBy({ top: event.deltaY / ratio(), behavior: 'instant' })} />;
+}
+
 /**
  * Mount the exported client inside an empty document. Its CSS, viewport units and media
  * queries use the artboard dimensions. No application script or server is loaded here.
  */
-export function Canvas({ app, forms, role, actor, viewport, pageId, selectPage, selectedId, documentPage: page, tools, selectNode, moveNode, resize, occurrence, setOccurrence, drag, shortcut, preview, emptyPreview, form, closeForm, exitPreview }: CanvasProps) {
+export function Canvas({ app, forms, role, actor, viewport, onScale, hand, pageId, selectPage, selectedId, documentPage: page, tools, selectNode, moveNode, resize, occurrence, setOccurrence, drag, shortcut, preview, emptyPreview, form, closeForm, exitPreview }: CanvasProps) {
 	const frame = useRef<HTMLIFrameElement>(null);
 	const [body, setBody] = useState<HTMLElement>();
 	const movable = !!moveNode;
@@ -84,14 +109,16 @@ export function Canvas({ app, forms, role, actor, viewport, pageId, selectPage, 
 		const observer = new ResizeObserver(([entry]) => {
 			const { width, height } = entry.contentRect;
 			if (!width) { return; }
-			const scale = Math.min(1, width / viewport);
+			// The artboard sets the display width. Keep CSS media queries at the authored width even above 100%.
+			const scale = width / viewport;
+			onScale?.(scale);
 			element.style.width = viewport + 'px';
 			element.style.height = height / scale + 'px';
 			element.style.transform = 'scale(' + scale + ')';
 		});
 		observer.observe(element.parentElement!);
 		return () => observer.disconnect();
-	}, [viewport]);
+	}, [viewport, onScale]);
 	useLayoutEffect(() => {
 		const doc = frame.current!.contentDocument!;
 		doc.documentElement.lang = 'zh-CN';
@@ -333,6 +360,7 @@ export function Canvas({ app, forms, role, actor, viewport, pageId, selectPage, 
 
 	return <>
 		<iframe title="应用画布" ref={frame} />
+		{hand && body && <PanSurface frame={frame.current!} />}
 		{body && createPortal(<ApplicationView app={projection.app} forms={projection.forms}
 			preview={{ identity: projection.identity, viewport, pageId, selectPage, mode: !preview ? 'design' : emptyPreview ? 'empty' : 'preview', form, closeForm }} />, body)}
 	</>;
