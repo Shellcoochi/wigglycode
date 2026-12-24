@@ -33,6 +33,7 @@ import { FormBuilder } from './FormBuilder';
 import { ModelDialog } from './Model';
 import { SiteInspector } from './SiteInspector';
 import { CardFields, initialCards } from './DataCards';
+import { Alignment } from './Alignment';
 import { PageLayers } from './PageLayers';
 import { PagePalette, pageEditing, type PageEditing } from './PagePalette';
 import { PageDrag } from './pageMove';
@@ -130,7 +131,7 @@ interface Props extends Editor {
 /** Keep history bookmarks in the workbench. A released undo branch can be collected with its application. */
 interface Bookmark {
 	route: string;
-	selection?: { pageId: string; id: string; column?: { id: string } };
+	selection?: { pageId: string; id: string; additional?: string[]; column?: { id: string } };
 	occurrence?: CardOccurrence;
 }
 
@@ -263,8 +264,16 @@ export function PageWorkspace({ layout, setLayout, app, update, openModel, send,
 		navigate(pageId);
 		setSelection({ pageId, id });
 	}
-	function pick(id?: string, field?: string) {
+	const additional = editing?.node ? selection?.additional?.filter(id => editing.parent.children!.some(item => item.id === id)) : undefined;
+	const multiple = !!additional?.length;
+	function pick(id?: string, field?: string, extend = false) {
 		setMode();
+		if (extend && editing?.node && id && editing.parent.children!.some(child => child.id === id)) {
+			const ids = [editing.node.id, ...additional ?? []];
+			const next = ids.includes(id) ? ids.filter(item => item !== id) : [...ids, id];
+			setSelection(next.length ? { pageId: current.id, id: next[0], additional: next.slice(1) } : undefined);
+			return;
+		}
 		setSelection(id ? { pageId: current.id, id, column: field ? { id: field } : undefined } : undefined);
 	}
 	const expanded = preview || !!template;
@@ -312,7 +321,7 @@ export function PageWorkspace({ layout, setLayout, app, update, openModel, send,
 	}, [app, navigate]);
 	/** Toolbar commands and shortcuts use the same checks for slots, shared components and bound lists. */
 	function editSelection(event: KeyboardEvent) {
-		if (hand || !editing || mode || event.defaultPrevented || event.isComposing || event.altKey || event.shiftKey ||
+		if (multiple || hand || !editing || mode || event.defaultPrevented || event.isComposing || event.altKey || event.shiftKey ||
 			document.querySelector('dialog[open]') || (event.target as Element).closest?.('input,textarea,select,[contenteditable=true]')) { return; }
 		const command = event.metaKey || event.ctrlKey;
 		const action = command && event.key.toLowerCase() === 'd' ? editing.duplicate
@@ -461,7 +470,7 @@ export function PageWorkspace({ layout, setLayout, app, update, openModel, send,
 			</TabsContent>
 			{editing && <>
 				<TabsContent forceMount value="layers" className="page-rail">
-					<PageLayers drag={drag} key={current.id} page={editing.page} selected={selected} pick={pick} move={moveNode} />
+					<PageLayers additional={additional} drag={drag} key={current.id} page={editing.page} selected={selected} pick={pick} move={moveNode} />
 				</TabsContent>
 				<TabsContent forceMount value="components" className="component-rail">
 					<PagePalette key={current.id} editing={editing} drag={drag} search={search} />
@@ -511,9 +520,9 @@ export function PageWorkspace({ layout, setLayout, app, update, openModel, send,
 				<div className="artboard" style={{ width: expanded || !zoom ? viewport : viewport * zoom, maxWidth: zoom && !expanded ? 'none' : '100%' }}>
 					{!template && layouts?.error ? <p role="alert">{layouts.error}</p> : !design ? <p>正在加载页面…</p>
 						: 'error' in design ? <p role="alert">{design.error}</p>
-							: <Canvas {...design} guides={layout.rulers && !expanded ? guides : undefined} hand={hand && !expanded} onScale={setRenderedScale} drag={drag} shortcut={event => { shortcut(event); editSelection(event); }} viewport={viewport} pageId={viewing?.id ?? ''} role={role} actor={viewer}
+							: <Canvas {...design} additional={additional} guides={layout.rulers && !expanded ? guides : undefined} hand={hand && !expanded} onScale={setRenderedScale} drag={drag} shortcut={event => { shortcut(event); editSelection(event); }} viewport={viewport} pageId={viewing?.id ?? ''} role={role} actor={viewer}
 								selectPage={template ? setTemplatePage : role ? pageId => setIdentity({ roleId: role.id, pageId }) : navigate} selectedId={selected}
-								resize={editing?.node ? style => editing.commit(changeLayout(editing.page, editing.node!.id, device, style)) : undefined}
+								resize={editing?.node && !multiple ? style => editing.commit(changeLayout(editing.page, editing.node!.id, device, style)) : undefined}
 								selectNode={pick} tools={{ openPalette, active, writeText: (id, children) => editing!.commit(
 									applyPageOperations(editing!.page, [{ type: 'update', id, patch: { props: { children } } }])
 								)} } occurrence={occurrence} setOccurrence={setOccurrence} documentPage={mode === 'fields' ? undefined : editing?.page} moveNode={editing ? moveNode : undefined}
@@ -593,7 +602,8 @@ export function PageWorkspace({ layout, setLayout, app, update, openModel, send,
 				</div>
 			</div>}
 			{table && mode ? <Pages key={table.id} app={app} update={update} send={send} table={table} mode={mode}
-				editFields={() => show('fields')} /> : editing && <SiteInspector device={device} key={current.id}
+				editFields={() => show('fields')} />  : editing && multiple ? <Alignment key={JSON.stringify([selected, additional])} editing={editing} ids={additional} device={device} active={active} />
+				: editing && <SiteInspector device={device} key={current.id}
 				editing={editing} active={active} openPalette={openPalette} column={selected ? selection?.column : undefined} setMode={setMode} />}
 		</div>}
 		{dialog === 'businessLayout' && <BusinessLayout app={app} save={update} close={() => show(undefined)} />}

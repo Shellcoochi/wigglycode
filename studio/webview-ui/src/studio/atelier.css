@@ -368,3 +368,11 @@ html.studio-theme .studio.dialog-host [data-slot=dialog-overlay] { background: #
 .reference-y { left: 0; right: 0; height: 1px; }
 .canvas-rulers :is(.reference-x,.reference-y) span { padding: 2px; background: #00b6d9; color: #071821; }
 .guide-entry { display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; }
+.alignment { padding: 12px; display: grid; gap: 12px; }
+.align-actions { display: flex; gap: 4px; justify-content: space-between; }
+.studio .material-icon.align-left { mask-image: url("lucide-static/icons/align-horizontal-justify-start.svg"); }
+.studio .material-icon.align-center { mask-image: url("lucide-static/icons/align-horizontal-justify-center.svg"); }
+.studio .material-icon.align-right { mask-image: url("lucide-static/icons/align-horizontal-justify-end.svg"); }
+.studio .material-icon.align-top { mask-image: url("lucide-static/icons/align-vertical-justify-start.svg"); }
+.studio .material-icon.align-middle { mask-image: url("lucide-static/icons/align-vertical-justify-center.svg"); }
+.studio .material-icon.align-bottom { mask-image: url("lucide-static/icons/align-vertical-justify-end.svg"); }

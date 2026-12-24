@@ -30,13 +30,14 @@ export type CanvasProps = Design & {
 	pageId: string;
 	selectPage: (id: string) => void;
 	selectedId?: string;
+	additional?: string[];
 	documentPage?: PageSchema;
 	tools?: {
 		openPalette: () => void;
 		writeText: (id: string, children: string) => void;
 		active: { current: HTMLElement | null };
 	};
-	selectNode: (id?: string, column?: string) => void;
+	selectNode: (id?: string, column?: string, extend?: boolean) => void;
 	resize?: (style: NonNullable<DesignerNode['style']>) => void;
 	moveNode?: (id: string, parentId: string, index: number) => void;
 	drag?: PageDrag;
@@ -87,7 +88,7 @@ function PanSurface({ frame }: { frame: HTMLIFrameElement }) {
  * Mount the exported client inside an empty document. Its CSS, viewport units and media
  * queries use the artboard dimensions. No application script or server is loaded here.
  */
-export function Canvas({ app, forms, role, actor, viewport, onScale, hand, guides, pageId, selectPage, selectedId, documentPage: page, tools, selectNode, moveNode, resize, occurrence, setOccurrence, drag, shortcut, preview, emptyPreview, form, closeForm, exitPreview }: CanvasProps) {
+export function Canvas({ app, forms, role, actor, viewport, onScale, hand, guides, pageId, selectPage, selectedId, additional, documentPage: page, tools, selectNode, moveNode, resize, occurrence, setOccurrence, drag, shortcut, preview, emptyPreview, form, closeForm, exitPreview }: CanvasProps) {
 	const frame = useRef<HTMLIFrameElement>(null);
 	const [body, setBody] = useState<HTMLElement>();
 	const movable = !!moveNode;
@@ -220,6 +221,7 @@ export function Canvas({ app, forms, role, actor, viewport, onScale, hand, guide
 					if (item.isContainer && !item.props?.['data-collection']) { element.dataset.insert = '＋ 添加组件'; }
 				}
 				if (id === selectedId) { matches.push(element); }
+				else if (additional?.includes(id!)) { element.setAttribute('data-selected', ''); }
 			}
 			const current = matches.find(item => item.closest<HTMLElement>('[data-record-id]')?.dataset.recordId === row) ?? matches[0];
 			for (const item of matches) {
@@ -248,7 +250,7 @@ export function Canvas({ app, forms, role, actor, viewport, onScale, hand, guide
 				element.removeAttribute('data-repeated');
 			}
 		};
-	}, [body, page, pageId, preview, selectedId, occurrence, movable, resizable, viewport, selectedElement, lines]);
+	}, [body, page, pageId, preview, selectedId, occurrence, movable, resizable, viewport, selectedElement, lines, additional]);
 
 	const place = useEffectEvent((source: PageSource, parentId: string, index: number, row?: string) => {
 		const card = findCard(page!, parentId);
@@ -262,7 +264,7 @@ export function Canvas({ app, forms, role, actor, viewport, onScale, hand, guide
 	}, [body, page, preview, movable, drag]);
 
 	const saveText = useEffectEvent((id: string, value: string) => tools!.writeText(id, value));
-	const choose = useEffectEvent((id: string, column?: string) => selectNode(id, column));
+	const choose = useEffectEvent((id: string, column?: string, extend?: boolean) => selectNode(id, column, extend));
 	const insertHere = useEffectEvent(() => tools!.openPalette());
 	useLayoutEffect(() => {
 		if (!body || preview || !page) { return; }
@@ -289,7 +291,7 @@ export function Canvas({ app, forms, role, actor, viewport, onScale, hand, guide
 			const row = (event.target as Element).closest<HTMLElement>('[data-record-id]')?.dataset.recordId;
 			const card = findCard(page!, id);
 			if (row && card) { setOccurrence?.({ page: pageId, card: card.id, row }); }
-			choose(id, (event.target as Element).closest<HTMLElement>('[data-column]')?.dataset.column);
+			choose(id, (event.target as Element).closest<HTMLElement>('[data-column]')?.dataset.column, event.shiftKey);
 			if (element.matches('[data-insert]:empty, [data-renderer-id="root"]:empty')) { insertHere(); }
 		}
 		// Keep transient text outside React's material subtree. Only a confirmed plain string enters history.

@@ -803,3 +803,22 @@ test('面板换边与浮动保留布局分区，不写入设计历史', async t 
 	assert.equal(layout.getAttribute('aria-selected'), 'true');
 	assert.deepEqual(draft(), before);
 });
+
+test('多选以首层为基准，两个同级图层一次对齐和撤销', async t => {
+	const { find, window, canvas, click, draft } = await workspace(t, storefront());
+	const ids = ['eyebrow', 'headline', 'intro'];
+	for (const [index, id] of ids.entries()) {
+		const button = find('[data-page-node="' + id + '"]');
+		await window.simulate(() => button.dispatchEvent(new window.MouseEvent('click', { bubbles: true, shiftKey: index > 0 })));
+		const item = canvas().querySelector('[data-renderer-id="' + id + '"]');
+		item.getBoundingClientRect = () => new window.DOMRect(index * 20, 40, 100, 30);
+		item.getClientRects = () => [item.getBoundingClientRect()];
+		item.style.left = 'auto';
+	}
+	assert.match(find('.alignment').textContent, /已选 3/);
+	await click('左对齐');
+	const children = draft().site.pages[0].components[0].children[0].children[0].children[0].children;
+	assert.deepEqual(Array.from(children, child => child.style.left), [undefined, -20, -40]);
+	await click('撤销');
+	assert.ok(!draft());
+});

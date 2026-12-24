@@ -16,7 +16,8 @@ interface LayerProps {
 	page: PageSchema;
 	drag: PageDrag;
 	selected?: string;
-	pick: (id: string | undefined) => void;
+	additional?: string[];
+	pick: (id: string | undefined, column?: string, extend?: boolean) => void;
 	move: (id: string, parentId: string, index: number) => void;
 }
 
@@ -51,7 +52,7 @@ function matchingLayers(root: DesignerNode, query: string) {
 }
 
 /** Keep one tree of design nodes even when the canvas shows several records for each child. */
-export function PageLayers({ page, drag, selected, pick, move }: LayerProps) {
+export function PageLayers({ page, drag, selected, additional, pick, move }: LayerProps) {
 	const [target, mark] = useState<DropResult>();
 	const [folded, fold] = useState<Set<string>>(() => new Set());
 	const [issue, explain] = useState('');
@@ -132,8 +133,8 @@ export function PageLayers({ page, drag, selected, pick, move }: LayerProps) {
 				<div className="layer-entry" data-match={hits.has(node.id)} data-drop={target?.id === node.id ? target.position : undefined}>
 					{!!node.children?.length && <Button variant="tool" size="tool" type="button" className="layer-caret" aria-label={(collapsed ? '展开' : '收起') + node.title}
 						aria-expanded={!collapsed} onClick={() => toggle(node)}><Icon name="chevron-down" /></Button>}
-					<Button variant="tool" size="tool" type="button" draggable data-page-node={node.id} title={title + ' · 拖动或按 Alt + 方向键移动'}
-						aria-pressed={selected === node.id} onClick={() => pick(node.id)}
+					<Button variant="tool" size="tool" type="button" draggable data-page-node={node.id} title={title + ' · Shift 多选 · Alt + 方向键移动'}
+						aria-pressed={selected === node.id || !!additional?.includes(node.id)} onClick={event => pick(node.id, undefined, event.shiftKey)}
 						onKeyDown={event => reorder(event, node, parent, index)}
 						onDragStart={event => {
 							explain('');

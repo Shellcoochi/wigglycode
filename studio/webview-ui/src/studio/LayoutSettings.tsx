@@ -154,7 +154,7 @@ function Position({ style, change, active }: Settings & Selection) {
 	return <>
 		<div className="layout-modes" role="group" aria-label="定位方式">
 			<Button variant="tool" size="tool" type="button" aria-pressed={!absolute} onClick={() => {
-				if (absolute) { change({ position: undefined, top: undefined, right: undefined, bottom: undefined, left: undefined, zIndex: undefined }); }
+				if (absolute || style.position === 'relative') { change({ position: undefined, top: undefined, right: undefined, bottom: undefined, left: undefined, zIndex: undefined }); }
 			}}>跟随布局</Button>
 			<Button variant="tool" size="tool" type="button" aria-pressed={absolute} onClick={() => {
 				if (absolute) { return; }
@@ -162,6 +162,8 @@ function Position({ style, change, active }: Settings & Selection) {
 				change({ position: 'absolute', left, top });
 			}}>自由定位</Button>
 		</div>
+		{style.position === 'relative' && (style.left != null || style.top != null || style.right != null || style.bottom != null) &&
+			<Button type="button" variant="outline" size="sm" onClick={() => change({ position: undefined, left: undefined, right: undefined, top: undefined, bottom: undefined })}>清除对齐偏移</Button>}
 		{absolute && <>
 			<small>拖动吸附，Alt 暂停。方向键微调 1 px，按住 Shift 移动 10 px。</small>
 			<div className="layout-modes" role="group" aria-label="锚点">
