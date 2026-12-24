@@ -22,7 +22,7 @@ import { Services } from './studio/Bindings';
 import { Deployment } from './studio/Deployment';
 import { host, type DocumentState, type Draft } from './studio/host';
 import { currentDraft, recordEdit, stepHistory, workspace, type Workspace } from './studio/editHistory';
-import { PageWorkspace, type Layouts } from './studio/PageWorkspace';
+import { PageWorkspace, type CanvasLayout, type Layouts } from './studio/PageWorkspace';
 import { AccessPanel } from './studio/AccessPanel';
 import { Workflows } from './studio/Workflow';
 import { Model } from './studio/Model';
@@ -31,15 +31,11 @@ import './styles.css';
 import './studio/studio.css';
 import './studio/ai.css';
 import './studio/theme.css';
+import { Editors, tabs, type Tab, type Resource } from './studio/Editors';
+import { Dock, type Panel } from './studio/Dock';
+import './studio/atelier.css';
 
 document.documentElement.classList.add('studio-theme');
-const tabs = {
-	pages: { label: '页面设计', icon: 'layout' }, data: { label: '数据模型', icon: 'database' },
-	flow: { label: '流程', icon: 'layers' }, rules: { label: '规则', icon: 'server' },
-	access: { label: '权限', icon: 'shield-compact' }
-};
-type Tab = keyof typeof tabs | 'publish';
-
 function Delivery({ send, app, history, deployment, report }: Pick<Editor, 'send' | 'app'> & {
 	history: Status[];
 	deployment: DeploymentView | null;
@@ -102,6 +98,12 @@ function Studio() {
 	const [state, setState] = useState<Workspace>();
 	const [proposal, setProposal] = useState<Proposal>();
 	const [conflict, setConflict] = useState<DocumentState>();
+	const [finding, find] = useState(false);
+	const [panel, showPanel] = useState<Panel>();
+	const [layout, setLayout] = useState<CanvasLayout>({ viewports: {} });
+	const [modelNavigation, locateModel] = useState(0);
+	const [projectKey, resetProject] = useState(0);
+	const [graphite, theme] = useState(true);
 	const [tab, setTab] = useState<Tab>('pages');
 	const [template, showTemplate] = useState<Application>();
 	const [layouts, setLayouts] = useState<Layouts>();
@@ -155,6 +157,10 @@ function Studio() {
 					}
 					setProposal(undefined);
 					if (incoming.opened) {
+						resetProject(key => key + 1);
+						setLayout({ viewports: {} });
+						showPanel(undefined);
+						log([]);
 						setTab('pages');
 						navigate('');
 						select('');
@@ -286,6 +292,13 @@ function Studio() {
 		if (document.querySelector('dialog[open], [data-form-editor]')) { return; }
 		if (event.isComposing || event.altKey || !(event.ctrlKey || event.metaKey)) { return; }
 		const key = event.key.toLowerCase();
+		if (!template && !host.home && !preview && !busy && (key === 'k' || event.code === 'Backquote')) {
+			event.preventDefault();
+			if (key === 'k') { find(true); }
+			else { showPanel(panel ? undefined : host.desktop ? 'terminal' : 'output'); }
+			return;
+		}
+		if ((event.target as Element | null)?.closest?.('.shell-viewport')) { return; }
 		if (key !== 's' && key !== 'z' && key !== 'y') { return; }
 		if (key !== 's' && (event.target as Element | null)?.closest?.('input,textarea,select,[contenteditable=true]')) { return; }
 		event.preventDefault();
@@ -341,17 +354,21 @@ function Studio() {
 	const isPreview = currentTab === 'pages' && !!preview;
 	const go = (index: Tab) => { setTab(index); setPreview(false); };
 	const openModel = (id: string) => { select(id); go('data'); };
-	return <div className="studio workbench">
+	const designing = !template && !host.home && !isPreview;
+	function openResource(resource: Resource) {
+		if (resource.tab === 'pages') { navigate(resource.id); }
+		if (resource.tab === 'data') { select(resource.id); locateModel(value => value + 1); }
+		go(resource.tab);
+	}
+	return <div className="studio workbench" data-ide={designing} data-graphite={graphite}>
 		{!template && !host.home && <header className="top" inert={busy}>
 			<Button variant="tool" size="tool" type="button" className="project" onClick={() => rename(app.name)} title="修改应用名称">
 				<StudioMark />
 				<strong>{app.name}</strong>{dirty && <span className="unsaved" title="有未保存的修改" />}
 			</Button>
-			{!isPreview ? <nav>{(Object.keys(tabs) as (keyof typeof tabs)[]).map(index =>
-				<Button variant="ghost" key={index} title={!table && (index === 'rules' || index === 'flow') ? '请先在数据模型中创建表' : undefined} disabled={!table && (index === 'rules' || index === 'flow')} aria-current={currentTab === index ? 'page' : undefined} onClick={() => go(index)}>
-					<Icon name={tabs[index].icon} />{tabs[index].label}
-				</Button>
-			)}</nav> : <strong>交互预览</strong>}
+			{isPreview ? <strong>交互预览</strong> : <ActionButton icon="search" variant="ghost" title="快速打开" className="quick-open" onClick={() => find(true)}>
+				<span>快速打开</span><kbd>{navigator.platform.startsWith('Mac') ? '⌘' : 'Ctrl'} K</kbd>
+			</ActionButton>}
 			<div className="work-actions">
 				{isPreview ? <>
 					{table && <ActionButton icon="refresh" variant="ghost" onClick={() => confirmReset(true)}>
@@ -376,19 +393,38 @@ function Studio() {
 				</>}
 			</div>
 		</header>}
+		<div className="desk">
+			{designing && <nav aria-label="工作区" className="activity-rail" inert={busy}>{(Object.keys(tabs) as (keyof typeof tabs)[]).map(index =>
+				<Button variant="ghost" key={index} title={!table && (index === 'rules' || index === 'flow') ? '请先在数据模型中创建表' : undefined} disabled={!table && (index === 'rules' || index === 'flow')} aria-current={currentTab === index ? 'page' : undefined} onClick={() => go(index)}>
+					<Icon name={tabs[index].icon} />{tabs[index].label}
+				</Button>
+			)}</nav>}
+			<div className="edit-area">
 		<main inert={busy}>
-			{currentTab === 'data' && <Model app={app} update={update} table={table} select={select} openPage={id => { navigate(id); go('pages'); }} welcome={<>
+			{currentTab === 'data' && <Model navigation={modelNavigation} app={app} update={update} table={table} select={select} openPage={id => { navigate(id); go('pages'); }} welcome={<>
 				<Button variant="tool" size="tool" type="button" onClick={() => go('pages')}><Icon name="layout" /><h2>设计页面</h2><p>创建自由页面或网站</p></Button>
 				{host.desktop && <Button variant="tool" size="tool" type="button" onClick={() => send('ai')}><Icon name="sparkle" /><h2>用 AI 创建</h2><p>描述业务，确认生成结果</p></Button>}
 			</>} />}
 			{currentTab === 'flow' && <Workflows {...editor} scopeRef={scopeRef} onAccess={() => go('access')} />}
 			{currentTab === 'rules' && <Services {...editor} openModel={openModel} />}
-			{currentTab === 'pages' && <PageWorkspace {...editor} openModel={openModel} scopeRef={scopeRef} shortcut={shortcut} base={state.app} layouts={layouts?.version === state.version ? layouts : undefined}
+			{currentTab === 'pages' && <PageWorkspace layout={layout} setLayout={setLayout} {...editor} openModel={openModel} scopeRef={scopeRef} shortcut={shortcut} base={state.app} layouts={layouts?.version === state.version ? layouts : undefined}
 				template={template} showTemplate={showTemplate} route={route} navigate={navigate} preview={isPreview} emptyPreview={preview === 'empty'} exitPreview={() => setPreview(false)} />}
 			{currentTab === 'publish' && <Delivery app={app} send={send} history={history} deployment={deployment} report={report} />}
 			{currentTab === 'access' && <AccessPanel {...editor} />}
 		</main>
+				{!host.home && <div className="editor-row" hidden={!designing} inert={busy}>
+					<Editors key={projectKey} app={app} route={route} table={table?.id} tab={currentTab} open={openResource}
+						finding={finding} dismiss={() => find(false)} />
+				</div>}
+				{!host.home && <Dock key={'dock' + projectKey} panel={panel} show={showPanel} history={history} hidden={!designing} />}
+			</div>
+		</div>
 		{!template && !host.home && <footer className="row status" role="status">
+			{designing && <div className="panel-controls">
+				<ActionButton variant="ghost" icon="issue-mark" aria-pressed={panel === 'issues'} onClick={() => showPanel(panel === 'issues' ? undefined : 'issues')}>问题 {history.filter(item => item.kind === 'error').length}</ActionButton>
+				<ActionButton variant="ghost" icon="list-ordered" aria-pressed={panel === 'output'} onClick={() => showPanel(panel === 'output' ? undefined : 'output')}>输出</ActionButton>
+				{host.desktop && <ActionButton variant="ghost" icon="terminal" aria-pressed={panel === 'terminal'} onClick={() => showPanel(panel === 'terminal' ? undefined : 'terminal')}>终端</ActionButton>}
+			</div>}
 			{status ? <>
 				<span className={status.kind}>{status.message}</span>
 				{status.version && <code>{status.version}</code>}
@@ -396,7 +432,8 @@ function Studio() {
 				{status.details && <ActionButton icon="list-ordered" variant="ghost" onClick={() => showDetails(true)}>查看详情</ActionButton>}
 			</> : <small>{app.site?.pages.length ?? 0} 个网站页面 · {app.pages.length} 个管理页 · {app.tables.length} 张表</small>}
 			<span className="grow" />
-			<small>{host.desktop ? (dirty ? '未保存' : '已保存') : (dirty ? '修改未导出' : '本地设计 · 导出设计包后可在桌面端生成程序')}</small>
+			<small>{host.desktop ? (dirty ? '未保存' : '已保存') : (dirty ? '修改未导出' : '本地设计')}</small>
+			<ActionButton title={graphite ? '浅色工作台' : '深色工作台'} variant="ghost" icon={graphite ? 'sun' : 'moon'} onClick={() => theme(!graphite)} />
 		</footer>}
 		{resetPreview && <Dialog title={preview === 'samples' ? '从空数据开始预览？' : '恢复示例数据？'} confirm="重新预览"
 			close={() => confirmReset(false)} onConfirm={() => {

@@ -14,11 +14,12 @@ import { Delivery } from './delivery';
 import { ModelSettings, type ModelCommand } from './modelSettings';
 import { proposePage } from './pageAI';
 import { validatePage, type PageSchema } from './pageModel';
-import type { HostMessage, StudioMessage } from './protocol';
+import type { HostMessage, StudioMessage, TerminalCommand } from './protocol';
 import type { TargetInput } from './publish';
 import { SourceEditor, type CodeCommand } from './sourceEditor';
 import { writeStarter } from './start';
 import { Studio } from './studio';
+import { ProjectTerminals } from './terminal';
 import { Workspace } from './workspace';
 
 const assets = app.getAppPath();
@@ -75,6 +76,13 @@ function launch() {
 		webPreferences: { preload: join(assets, 'dist', 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false }
 	});
 	const contents = win.webContents;
+	let terminals: ProjectTerminals | undefined;
+	const closeTerminals = () => { terminals?.dispose(); terminals = undefined; };
+	contents.on('did-start-navigation', event => {
+		if (event.isMainFrame && !event.isSameDocument) { closeTerminals(); }
+	});
+	contents.on('render-process-gone', closeTerminals);
+	contents.on('destroyed', closeTerminals);
 	contents.setWindowOpenHandler(() => ({ action: 'deny' }));
 	contents.on('will-navigate', event => event.preventDefault());
 	contents.on('will-attach-webview', event => event.preventDefault());
@@ -112,6 +120,7 @@ function launch() {
 	}
 
 	async function show(homePage: boolean) {
+		closeTerminals();
 		home = homePage;
 		win.setTitle(home ? 'WigglyCode' : current!.workspace.project.app.name + ' — WigglyCode');
 		await win.loadFile(entry, { query: { view: home ? 'home' : 'design', back: current ? '1' : '0' } });
@@ -129,7 +138,7 @@ function launch() {
 			openUrl: url => shell.openExternal(url),
 			async trustProject() {
 				if (!trusted) {
-					await confirm('信任这个工程中的代码？', '信任并继续', root + '\n运行和调试可以在本机执行工程中的自定义模块。');
+					await confirm('信任这个工程中的代码？', '信任并继续', root + '\n运行和调试可以在本机执行工程中的自定义模块。集成终端可在此目录执行本机命令。');
 					trusted = true;
 				}
 			},
@@ -230,6 +239,15 @@ function launch() {
 		const error = await shell.openPath(project().workspace.root);
 		if (error) { throw new Error(error); }
 	});
+	handle('terminal', async (command: TerminalCommand) => {
+		const owner = project();
+		if (command.action === 'open') {
+			await owner.trustTerminal();
+			if (project() !== owner) { throw new Error('工程已切换'); }
+			terminals ??= new ProjectTerminals(owner.workspace.root, event => contents.send('terminalData', event));
+		}
+		terminals?.handle(command);
+	});
 	handle('openTerminal', () => openTerminal(project().workspace.root));
 
 	win.on('focus', () => {
@@ -248,6 +266,7 @@ function launch() {
 			type: 'warning', message: '放弃尚未保存的编辑？', buttons: ['继续编辑', '放弃并退出'], defaultId: 0, cancelId: 0
 		}) !== 1) { return; }
 		closing = true;
+		closeTerminals();
 		pageRequest?.abort();
 		void models.configure({ action: 'cancel' });
 		// Development servers belong to the window. Deployed releases have their own lifecycle.

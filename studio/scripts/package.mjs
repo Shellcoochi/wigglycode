@@ -25,6 +25,12 @@ try {
 	const { name, version, main, productName, license } = manifest;
 	await writeFile(join(dir, 'package.json'), JSON.stringify({ name, version, main, productName, license }));
 	await cp(join(root, 'runtime'), join(dir, 'runtime'), { recursive: true });
+	// Native PTY bindings are resolved relative to the main bundle, outside the sandboxed renderer.
+	const pty = join(root, 'node_modules/node-pty');
+	const native = process.platform === 'linux' ? 'build/Release' : 'prebuilds/' + process.platform + '-' + process.arch;
+	for (const file of ['lib', 'package.json', 'LICENSE', native]) {
+		await cp(join(pty, file), join(dir, 'node_modules/node-pty', file), { recursive: true });
+	}
 	const renderer = ['studio.html', 'app.css', 'app.js', 'client-sources.json'];
 	for (const file of ['dist/main.cjs', 'dist/preload.cjs', 'dist/notices.txt', ...renderer.map(name => 'webview-dist/' + name)]) {
 		await mkdir(dirname(join(dir, file)), { recursive: true });

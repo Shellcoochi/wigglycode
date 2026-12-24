@@ -1,0 +1,133 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+/* Chrome, portals and popovers share the workbench palette. The artboard is a separate document. */
+html.studio-theme:has(.workbench[data-graphite=true]) {
+	color-scheme: dark;
+	--studio-editor-background: #23262d;
+	--studio-foreground: #e3e6eb;
+	--studio-descriptionForeground: #abb2c0;
+	--studio-panel-border: #373b44;
+	--studio-widget-border: #414651;
+	--studio-input-border: #40454f;
+	--studio-input-background: #191c22;
+	--studio-sideBar-background: #1d2026;
+	--studio-list-hoverBackground: #343941;
+	--studio-list-hoverForeground: #fff;
+	--studio-menu-background: #282c34;
+	--studio-textLink-foreground: #76e0c3;
+	--studio-button-background: #68dcc0;
+	--studio-button-foreground: #112822;
+	--studio-button-secondaryBackground: #383e48;
+	--studio-button-secondaryForeground: #e1e7ed;
+	--studio-focusBorder: #69d8bf;
+	--studio-errorForeground: #ff8790;
+	--studio-editorWarning-foreground: #ffcc75;
+	--studio-testing-iconPassed: #76e0c3;
+	--studio-scrollbarSlider-background: #525863;
+	--studio-charts-purple: #c1adff;
+}
+html.studio-theme:has(.workbench[data-graphite=true]) .studio {
+	--surface: #1c1f25;
+	--tint: #213e3c;
+	--workspace: #16191e;
+	--elevation: 0 2px 8px #06081029;
+	scrollbar-width: thin;
+	scrollbar-color: #484f5a transparent;
+}
+html.studio-theme:has(.workbench[data-graphite=true]) .studio :is(h1,h2,h3,.work-actions) { color: var(--foreground); }
+html.studio-theme:has(.workbench[data-graphite=true]) .studio :is(.top,.page-rail,.page-inspector,.canvas-tools,.inspector,.caption,.tools,.box,.start-options button,.starts button,.sheet article,.workflow-from) { background: var(--background); }
+html.studio-theme:has(.workbench[data-graphite=true]) .studio :is(.devices,.choice-list,.mapping > .row,.sheet .db-row.system,dialog footer,.work-start) { background: var(--surface); }
+html.studio-theme:has(.workbench[data-graphite=true]) .studio :is(.devices,.choice-list,.mapping) [aria-pressed=true],
+html.studio-theme:has(.workbench[data-graphite=true]) .studio .selected .table-title { background: var(--tint); }
+html.studio-theme:has(.workbench[data-graphite=true]) .studio .sheet .db-row { border-color: var(--line); }
+html.studio-theme:has(.workbench[data-graphite=true]) .studio :is(.board,.canvas-stage) { background-image: radial-gradient(#353942 .75px, transparent .9px); }
+html.studio-theme:has(.workbench[data-graphite=true]) .studio [data-slot=button].bg-background { background: #2c3038; border-color: #454b55; }
+html.studio-theme:has(.workbench[data-graphite=true]) .studio [data-slot=button].bg-background:hover { background: #383e47; border-color: #58616e; }
+html.studio-theme:has(.workbench[data-graphite=true]) .studio [data-slot=button].bg-primary:hover { background: #93efd8; }
+html.studio-theme:has(.workbench[data-graphite=true]) .studio :is(input,select,textarea):focus { background-color: var(--studio-input-background); }
+html.studio-theme:has(.workbench[data-graphite=true]) .studio .hidden-bindings { background: #382e21; border-color: #674f31; color: #f8c67c; }
+html.studio-theme:has(.workbench[data-graphite=true]) .studio select[data-slot=native-select] { appearance: auto; background-image: none; padding-right: 4px; }
+html.studio-theme:has(.workbench[data-graphite=true]) .studio .page-workspace:has(.work-start) { background: var(--workspace); }
+html.studio-theme:has(.workbench[data-graphite=true]) .studio .work-start { padding: 24px; border-radius: 12px; }
+.studio .material-icon.issue-mark { mask-image: url("lucide-static/icons/circle-alert.svg"); }
+.studio .material-icon.sun { mask-image: url("lucide-static/icons/sun.svg"); }
+.studio .material-icon.moon { mask-image: url("lucide-static/icons/moon.svg"); }
+.studio.workbench > .top { min-height: 46px; padding: 6px 14px; gap: 14px; }
+.studio.workbench .top .project { width: auto; min-width: 0; max-width: 25%; }
+.studio.workbench .project strong { font-size: 14px; }
+.studio.workbench .top .quick-open { margin-left: auto; flex: 0 1 320px; background: var(--surface); color: var(--quiet); border: 1px solid var(--line); justify-content: start; font-weight: 400; }
+.quick-open kbd { margin-left: auto; font-size: 10px; font-family: inherit; }
+.studio.workbench :is(.desk,.edit-area) { display: flex; flex: 1; min-width: 0; min-height: 0; }
+.studio.workbench .edit-area { flex-direction: column; }
+.studio.workbench nav.activity-rail { flex-direction: column; order: 0; justify-content: start; width: 68px; flex: none; gap: 6px; padding: 10px 5px; border-right: 1px solid var(--line); background: var(--surface); overflow-y: auto; }
+html.studio-theme .studio.workbench nav.activity-rail [data-slot=button] { display: flex; flex-direction: column; font-size: 11px; gap: 5px; height: 56px; border: none; border-radius: 8px; padding: 4px 0; }
+.studio.workbench nav.activity-rail button .material-icon { display: block; width: 19px; height: 19px; }
+.studio.workbench nav.activity-rail button[aria-current] { background: var(--tint); }
+.studio.workbench .editor-row { order: -1; background: var(--surface); border-bottom: 1px solid var(--line); }
+.editor-strip { display: flex; gap: 3px; overflow-x: auto; scrollbar-width: thin; padding: 5px 7px 0; }
+.editor-item { display: flex; align-items: center; flex: none; border-radius: 6px 6px 0 0; padding-right: 3px; color: var(--quiet); }
+.editor-item:hover { background: var(--accent); }
+.editor-item[data-active=true] { background: var(--background); color: var(--foreground); box-shadow: inset 0 2px var(--link); }
+.editor-item[data-active=true] .material-icon:not(.close) { color: var(--link); }
+.studio .editor-item button[data-variant=tool] { height: 34px; gap: 7px; padding: 0 10px; font-size: 12px; }
+.editor-item button span:not(.material-icon) { max-width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.studio .editor-item .material-icon { width: 14px; height: 14px; }
+.studio .editor-item .close { width: 12px; height: 12px; color: var(--quiet); }
+.studio.dialog-host dialog.resource-finder { width: min(540px, 90vw); padding: 16px; bottom: auto; top: 13vh; }
+.studio .resource-finder input { width: 100%; margin: 12px 0; }
+.resource-list { display: grid; grid-template-columns: minmax(0, 1fr); max-height: 48vh; overflow: auto; }
+.studio .resource-list button { width: 100%; justify-content: start; gap: 10px; min-height: 34px; }
+.resource-list button span:not(.material-icon) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.resource-list button small { margin-left: auto; }
+.resource-list button[aria-current] { background: var(--tint); color: var(--link); }
+.studio .page-sidebar, .studio .page-workspace { position: relative; }
+.studio .canvas-tools { min-height: 40px; padding-block: 3px; }
+.studio .site-inspector .inspector-heading { line-height: 39px; }
+.studio .site-inspector section { gap: 10px; padding: 13px; }
+.studio .page-sidebar > [role=tablist] { margin: 6px 7px 0; height: 32px; }
+.studio .page-rail { padding-inline: 8px; }
+.studio .page-rail .page-links button { min-height: 29px; padding: 4px 8px; border-radius: 5px; }
+.studio .page-links .page-caption { font-size: 12px; }
+.studio .selection-path { padding-block: 2px; }
+.studio .page-options { padding-block: 3px; }
+.studio .rail-data { padding-block: 3px; }
+.studio .rail-bottom { padding-block: 4px; }
+.studio .divider { z-index: 5; position: absolute; touch-action: none; }
+.studio .divider:is(:hover,:focus-visible,:active) { background: var(--link); }
+.divider-left, .divider-right { width: 4px; top: 0; bottom: 0; cursor: col-resize; }
+.divider-left { right: 0; }
+.divider-right { right: calc(var(--props) - 2px); }
+.divider-bottom { height: 5px; top: -2px; left: 0; right: 0; cursor: row-resize; }
+.studio .studio-dock:not([hidden]) { display: flex; flex-direction: column; position: relative; max-height: 68vh; flex: none; border-top: 1px solid var(--line); }
+.studio :is(.dock-header,.panel-controls,.shell-tabs,.shell-tabs > div) { display: flex; align-items: center; gap: 4px; }
+.dock-header, .shell-tabs { padding: 4px 10px; border-bottom: 1px solid var(--line); }
+.shell-tabs { overflow-x: auto; flex: none; }
+.shell-viewport:not([hidden]) { flex: 1; min-height: 0; background: #16191f; padding: 6px 10px; }
+.studio .shell-viewport .xterm textarea { min-height: 0; padding: 0; border: 0; }
+.studio .shell-viewport .xterm { height: 100%; }
+.dock-log { flex: 1; background: var(--surface); padding: 12px 16px; overflow: auto; font: 12px/1.75 var(--studio-editor-font-family); }
+.dock-log strong { color: var(--link); margin-right: 10px; }
+.dock-log .error strong { color: var(--destructive); }
+.studio :is(.dock-header,.shell-tabs,.panel-controls) [aria-pressed=true] { background: var(--tint); color: var(--link); }
+html.studio-theme .studio.workbench footer.status { background: var(--surface); padding: 0 10px; min-height: 30px; font-size: 11px; }
+.studio.workbench footer.status [data-slot=button] { font-size: 11px; font-weight: 450; padding: 2px 6px; }
+.studio footer.status .material-icon { width: 14px; height: 14px; }
+.studio .panel-controls { padding-right: 8px; margin-right: 4px; border-right: 1px solid var(--line); }
+@media (max-width: 1120px) {
+	.quick-open kbd, .studio .canvas-tools > small { display: none; }
+	.studio.workbench .top .quick-open { flex: none; }
+	.studio .canvas-tools:has(.viewport-controls) { grid-template-columns: minmax(0,1fr) auto auto; }
+	.studio.workbench nav.activity-rail { width: 56px; padding-inline: 3px; }
+}
+@media (max-width: 960px) {
+	.studio .viewport-controls input[type=range] { display: none; }
+	.studio.workbench .top .project { max-width: 19%; }
+}
+@media (max-width: 760px) {
+	.divider-left,.divider-right { display: none; }
+	.studio.workbench nav.activity-rail { width: 45px; }
+	html.studio-theme .studio.workbench nav.activity-rail [data-slot=button] { font-size: 10px; }
+}

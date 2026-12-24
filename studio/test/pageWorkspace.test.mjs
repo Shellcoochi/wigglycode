@@ -630,3 +630,25 @@ test('网站页按直接绑定筛选，文字搜索与类型筛选可组合清�
 	await choose(category, 'management');
 	assert.equal(find('.page-links').querySelectorAll('button').length, 2);
 });
+
+test('工作台跨模块保留画布宽度，检索、关闭标签和查看问题不修改设计', async t => {
+	const { find, click, edit, window, draft } = await workspace(t, storefront());
+	const before = draft();
+	await click('手机');
+	await click('数据模型');
+	await click('快速打开');
+	await edit(find('.resource-finder input'), '权限');
+	await window.simulate(() => find('.resource-list button').click());
+	assert.match(find('.editor-item[data-active=true]').textContent, /权限/);
+	await window.simulate(() => find('.editor-item[data-active=true] button:last-child').click());
+	assert.equal(window.document.querySelectorAll('.editor-item').length, 2);
+	await window.simulate(() => find('.editor-item button').click());
+	assert.equal(find('[aria-label="画布宽度"]').value, '390');
+	await click('问题 0');
+	assert.match(find('.dock-log').textContent, /没有错误记录/);
+	await click('隐藏面板');
+	assert.ok(find('.studio-dock').hidden);
+	await click('浅色工作台');
+	assert.equal(find('.workbench').dataset.graphite, 'false');
+	assert.deepEqual(draft(), before);
+});

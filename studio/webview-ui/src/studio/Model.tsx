@@ -292,8 +292,9 @@ function Links({ tables }: { tables: Table[] }) {
 	</svg>;
 }
 
-export function Model({ app, table, select, update, welcome, openPage }: Pick<Editor, 'app' | 'update'> & {
+export function Model({ app, table, select, update, welcome, openPage, navigation }: Pick<Editor, 'app' | 'update'> & {
 	table?: Table;
+	navigation: number;
 	select: (id: string) => void;
 	welcome: ReactNode;
 	openPage: (id: string) => void;
@@ -314,10 +315,9 @@ export function Model({ app, table, select, update, welcome, openPage }: Pick<Ed
 		canvas.current?.querySelector('[data-table="' + id + '"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 	}
 	// Pointer selection starts a drag. Only navigation should scroll the board under the pointer.
-	const initialTable = useRef(table?.id);
 	useLayoutEffect(() => {
-		if (initialTable.current) { revealTable(initialTable.current); }
-	}, []);
+		if (table) { revealTable(table.id); }
+	}, [navigation]);
 	function focusTable(id: string) {
 		select(id);
 		requestAnimationFrame(() => revealTable(id));

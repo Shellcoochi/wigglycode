@@ -19,6 +19,7 @@ import { contentStudio, dataHub, expenseApproval, salesBoard, storefront, venueB
 import { host } from './host';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../components/ui/tabs';
 import { SelectSetter } from '../components/web-designer/setter/select-setter';
+import { Divider } from './Dock';
 import { pageUsage } from './pageUsage';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
@@ -91,7 +92,15 @@ function NewPage({ close, add, app, start, batch }: {
 	</Dialog>;
 }
 
+export interface CanvasLayout {
+	rail?: number;
+	propsWidth?: number;
+	viewports: Record<string, number>;
+}
+
 interface Props extends Editor {
+	layout: CanvasLayout;
+	setLayout: (layout: CanvasLayout) => void;
 	openModel: (id: string) => void;
 	scopeRef: { current?: DesignScope };
 	template?: Application;
@@ -140,9 +149,8 @@ function SelectionPath({ editing }: { editing: PageEditing }) {
 }
 
 /** Page selection and viewport size are editor state. Neither is written to the published site. */
-export function PageWorkspace({ app, update, openModel, send, scopeRef, base, layouts, template, showTemplate, route, navigate, preview, emptyPreview, exitPreview, shortcut }: Props) {
-	const [viewport, setViewport] = useState(sizes.desktop);
-	const device = deviceAt(viewport);
+export function PageWorkspace({ layout, setLayout, app, update, openModel, send, scopeRef, base, layouts, template, showTemplate, route, navigate, preview, emptyPreview, exitPreview, shortcut }: Props) {
+	const { rail, propsWidth, viewports } = layout;
 	const [selection, setSelection] = useState<Bookmark['selection']>();
 	const [occurrence, setOccurrence] = useState<CardOccurrence>();
 	const bookmarks = useRef(new WeakMap<Application, Bookmark>());
@@ -186,6 +194,11 @@ export function PageWorkspace({ app, update, openModel, send, scopeRef, base, la
 	const matches = items.filter(item => items.length === 1 || (category === 'all' || item.category === category) &&
 		(!query || [item.group, item.title, ...item.tables.flatMap(source => [source.name, source.id])].join(' ').toLowerCase().includes(query)));
 	const current = items.find(item => item.id === (template ? templatePage : route)) ?? items[0];
+	// Remember each artboard independently while switching modules. Never serialize editor geometry into the design.
+	const viewKey = template ? 'template' : 'page/' + current?.id;
+	const viewport = viewports[viewKey] ?? sizes.desktop;
+	const setViewport = (width: number) => setLayout({ ...layout, viewports: { ...viewports, [viewKey]: width } });
+	const device = deviceAt(viewport);
 	const [actor, setActor] = useState('');
 	const actors = useMemo(() => role && role.id !== app.access?.publicRoleId ? app.access!.organizations
 		.filter(org => org.roleIds.includes(role.id)).flatMap(org => ['甲', '乙'].map(person => ({
@@ -335,8 +348,13 @@ export function PageWorkspace({ app, update, openModel, send, scopeRef, base, la
 		else { show(type); }
 	}
 	const hidden = expanded || collapsed;
-	return <div className="page-workspace" data-expanded={expanded} data-collapsed={hidden} data-inspector-hidden={inspectorHidden}>
+	return <div className="page-workspace" data-expanded={expanded} data-collapsed={hidden} data-inspector-hidden={inspectorHidden}
+		style={{ '--rail': rail && rail + 'px', '--props': propsWidth && propsWidth + 'px' } as React.CSSProperties}>
 		{!expanded && current && !collapsed && <Tabs className="page-sidebar" value={editing ? tool : 'pages'} onValueChange={setTool}>
+			<Divider name="调整资源栏宽度" side="left" change={delta => {
+				const width = pageList.current!.closest<HTMLElement>('.page-sidebar')!.offsetWidth;
+				setLayout({ ...layout, rail: Math.max(184, Math.min(window.innerWidth * .32, width + delta)) });
+			}} />
 			{/* Keep inactive tools mounted so switching preserves search and expanded layers. */}
 			{editing && <TabsList aria-label="设计工具">
 				<TabsTrigger value="pages"><Icon name="browser" />页面</TabsTrigger>
@@ -492,6 +510,8 @@ export function PageWorkspace({ app, update, openModel, send, scopeRef, base, la
 			</details>
 		</div>}
 		{!expanded && current && <div className="page-inspector" hidden={inspectorHidden} ref={inspector} key={current.id}>
+			<Divider name="调整属性栏宽度" side="right" change={delta =>
+				setLayout({ ...layout, propsWidth: Math.max(240, Math.min(window.innerWidth * .38, inspector.current!.offsetWidth + delta)) })} />
 			{table && <div className="binding-tabs">
 				<div className="choice-list" role="group" aria-label="编辑内容">
 					<Button variant="tool" size="tool" type="button" aria-pressed={!mode} onClick={() => setMode()}>设计</Button>

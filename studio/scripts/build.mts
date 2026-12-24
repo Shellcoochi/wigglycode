@@ -85,12 +85,17 @@ const desktop = await build({
 	absWorkingDir: root,
 	entryPoints: { main: 'src/desktop.ts', preload: 'src/preload.ts' },
 	outdir: 'dist', outExtension: { '.js': '.cjs' },
-	bundle: true, metafile: true, external: ['electron'], platform: 'node', target: 'node24'
+	bundle: true, metafile: true, external: ['electron', 'node-pty'], platform: 'node', target: 'node24'
 });
+
+// npm's Darwin prebuild ships spawn-helper without its executable bit.
+if (process.platform === 'darwin') {
+	await fs.chmod(path.join(root, 'node_modules/node-pty/prebuilds', 'darwin-' + process.arch, 'spawn-helper'), 0o755);
+}
 
 // Account for the actual package graph including SVG assets. An undeclared dependency
 // resolved outside this package would make a checkout-only build impossible.
-const libraries = new Set<string>();
+const libraries = new Set(['node_modules/node-pty']);
 for (const input of [...Object.keys(client.metafile.inputs), ...Object.keys(desktop.metafile.inputs)]) {
 	const relative = path.relative(root, path.resolve(root, input)).split(path.sep).join('/');
 	if (relative.startsWith('../')) { throw new Error('构建引用了工程外的文件 · ' + relative); }

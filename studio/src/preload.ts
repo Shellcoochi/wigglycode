@@ -4,7 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { contextBridge, ipcRenderer } from 'electron';
-import type { DesktopBridge, HostMessage } from './protocol';
+import type { DesktopBridge, HostMessage, TerminalEvent } from './protocol';
 
 /** Drop the native IPC event before invoking a renderer callback. The canvas has no bridge. */
 const bridge: DesktopBridge = {
@@ -21,6 +21,12 @@ const bridge: DesktopBridge = {
 	setEditorDirty: dirty => ipcRenderer.send('editorDirty', dirty),
 	code: command => ipcRenderer.invoke('code', command),
 	revealProject: () => ipcRenderer.invoke('revealProject'),
+	terminal: command => ipcRenderer.invoke('terminal', command),
+	onTerminal(receive) {
+		const listener = (_event: Electron.IpcRendererEvent, data: TerminalEvent) => receive(data);
+		ipcRenderer.on('terminalData', listener);
+		return () => { ipcRenderer.removeListener('terminalData', listener); };
+	},
 	openTerminal: () => ipcRenderer.invoke('openTerminal'),
 	selectDirectory: () => ipcRenderer.invoke('selectDirectory'),
 	respondTarget: target => ipcRenderer.send('target', target)

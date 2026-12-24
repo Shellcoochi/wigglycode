@@ -67,6 +67,12 @@ export interface StudioMessage {
 	payload?: CommandPayload;
 }
 
+export type TerminalCommand =
+	| { id: number; action: 'open' | 'resize'; cols: number; rows: number }
+	| { id: number; action: 'input'; data: string }
+	| { id: number; action: 'close' };
+export type TerminalEvent = { id: number; data: string } | { id: number; exitCode: number };
+
 /** The renderer receives task-specific methods, never Electron, a general IPC channel or filesystem access. */
 export interface DesktopBridge {
 	postMessage(message: StudioMessage): void;
@@ -79,6 +85,8 @@ export interface DesktopBridge {
 	code(command: CodeCommand): Promise<CodeResult>;
 	revealProject(): Promise<void>;
 	openTerminal(): Promise<void>;
+	terminal(command: TerminalCommand): Promise<void>;
+	onTerminal(receive: (event: TerminalEvent) => void): () => void;
 	selectDirectory(): Promise<string | undefined>;
 	respondTarget(target?: TargetInput): void;
 }

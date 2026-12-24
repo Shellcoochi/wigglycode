@@ -27,7 +27,8 @@ const bundle = buildSync({
 				function Editor() {
 					const [app, update] = useState(initial);
 					const [route, navigate] = useState('');
-					return <PageWorkspace scopeRef={{}} app={app} update={update} base={initial} layouts={{ forms: {} }}
+					const [layout, setLayout] = useState({ viewports: {} });
+					return <PageWorkspace layout={layout} setLayout={setLayout} scopeRef={{}} app={app} update={update} base={initial} layouts={{ forms: {} }}
 						route={route} navigate={navigate} />;
 				}
 				return window.simulate(() => root.render(<Editor />));

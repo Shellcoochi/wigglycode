@@ -39,6 +39,8 @@ export class Studio {
 	private request?: AbortController;
 	private busy = false;
 
+	trustTerminal() { return this.options.trustProject(); }
+
 	constructor(readonly workspace: Workspace, private readonly options: StudioOptions) {
 		this.publish = new Publish({
 			...options, root: workspace.root, projectId: workspace.project.projectId,

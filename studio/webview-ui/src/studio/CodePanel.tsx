@@ -151,7 +151,7 @@ export function CodePanel({ app, file, close }: { app: Application; file: 'desig
 			disabled={saved ? !canSave : busy} onConfirm={() => saved ? void save() : void open(reload)}
 			extraAction={<>
 				<ActionButton icon="folder-opened" onClick={() => void window.wiggly!.revealProject().catch(err => setError(err.message))}>打开工程目录</ActionButton>
-				<ActionButton icon="terminal" onClick={() => void window.wiggly!.openTerminal().catch(err => setError(err.message))}>终端</ActionButton>
+				<ActionButton icon="terminal" onClick={() => void window.wiggly!.openTerminal().catch(err => setError(err.message))}>外部终端</ActionButton>
 			</>}>
 			<div className="code-panel" aria-busy={busy} inert={busy} onKeyDownCapture={event => {
 				if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {

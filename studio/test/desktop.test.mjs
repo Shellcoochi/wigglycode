@@ -5,7 +5,7 @@
 
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { mkdtempDisposableSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempDisposableSync, realpathSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -36,7 +36,7 @@ async function eventually(read) {
  * Execute the shipped main, preload and studio bundles. Substitute only Electron's native
  * window, IPC transport and file dialogs. No listener, subprocess or real profile is needed.
  */
-function desktop(t, directory) {
+function desktop(t, directory, showMessageBox) {
 	const app = Object.assign(new EventEmitter(), {
 		getAppPath: () => assets, getPath: () => directory, requestSingleInstanceLock: () => true,
 		whenReady: () => Promise.resolve(), setName() {}
@@ -74,6 +74,7 @@ function desktop(t, directory) {
 			ipcRenderer.invoke = async (name, ...args) => handlers.get(name)({ sender, senderFrame }, ...structuredClone(args));
 			sender.send = (name, data) => ipcRenderer.emit(name, {}, structuredClone(data));
 			execute('preload', { ipcRenderer, contextBridge: { exposeInMainWorld(name, value) { window[name] = value; } } }, { isMainFrame: true });
+			window.Element.prototype.scrollIntoView = () => {};
 			window.MessageChannel = class extends MessageChannel {
 				constructor() { super(); ports.push(this.port1, this.port2); }
 			};
@@ -103,7 +104,7 @@ function desktop(t, directory) {
 		app, BrowserWindow, ipcMain,
 		Menu: { buildFromTemplate() {}, setApplicationMenu() {} },
 		session: { defaultSession: { setPermissionRequestHandler() {}, setPermissionCheckHandler() {} } },
-		dialog: { showOpenDialog: async () => ({ canceled: false, filePaths: [directory] }), showErrorBox: (_, text) => errors.push(text) }
+		dialog: { showMessageBox, showOpenDialog: async () => ({ canceled: false, filePaths: [directory] }), showErrorBox: (_, text) => errors.push(text) }
 	}, process);
 	return { windows, errors, handlers };
 }
@@ -126,6 +127,7 @@ test('独立发行文件在一个窗口内完成模板预览、创建、打开�
 	assert.equal(project.app.site.pages.length, 3);
 	assert.equal(project.app.tables.length, 0);
 	const sender = win.webContents;
+	assert.throws(() => handlers.get('terminal')({ sender, senderFrame: { url: sender.mainFrame.url } }, { action: 'open', id: 1 }), /拒绝/);
 	assert.throws(() => handlers.get('code')({ sender, senderFrame: { url: sender.mainFrame.url } }, { action: 'open', file: 'design' }), /拒绝/);
 	(await button('应用与模板')).click();
 	(await button('返回设计')).click();
@@ -161,3 +163,47 @@ test('工程会话保留草稿和保存历史，拒绝过期修订、外部修�
 	assert.equal(events.filter(event => event.command === 'document').at(-1).payload.app.name, app.name);
 	await assert.rejects(session.receive({ command: 'openUrl', payload: { url: 'https://example.org' } }), /链接/);
 });
+
+
+// Explicit opt-in only. The offline suite never spawns an interactive shell.
+if (process.env.WIGGLY_TEST_TERMINAL === '1') {
+	test('桌面终端经预加载与主进程确认信任，向独立会话传递输入和进程退出码', async t => {
+		const dir = mkdtempDisposableSync(join(tmpdir(), 'wiggly terminal '));
+		t.after(() => dir.remove());
+		const previous = process.env;
+		process.env = { ...previous, HOME: dir.path };
+		t.after(() => { process.env = previous; });
+		process.env.ZDOTDIR = dir.path;
+		await writeStarter(dir.path, customerApp());
+		let prompts = 0;
+		const { windows, errors } = desktop(t, dir.path, async () => ({ response: prompts++ === 0 ? 0 : 1 }));
+		const win = await eventually(() => windows[0]);
+		const button = text => eventually(() => [...win.window.document.querySelectorAll('button')].find(node => node.textContent === text));
+		(await button('打开应用')).click();
+		(await button('终端')).click();
+		await button('在当前工程打开终端');
+		const bridge = win.window.wiggly;
+		const open = id => bridge.terminal({ action: 'open', id, cols: 80, rows: 24 });
+		await assert.rejects(open(1));
+		assert.equal(prompts, 1);
+		const events = [];
+		const unsubscribe = bridge.onTerminal(event => events.push(event));
+		try {
+			await open(1);
+			await open(2);
+			assert.equal(prompts, 2);
+			await bridge.terminal({ action: 'close', id: 2 });
+			await bridge.terminal({ action: 'resize', id: 1, cols: 97, rows: 31 });
+			await bridge.terminal({ action: 'input', id: 1, data: 'pwd -P; stty size; exit 7\r' });
+			const end = await eventually(() => events.find(event => event.id === 1 && 'exitCode' in event));
+			assert.equal(end.exitCode, 7);
+			const output = events.filter(event => event.id === 1).map(event => event.data).join('');
+			assert.ok(output.includes(realpathSync(dir.path)));
+			assert.match(output, /31 97/);
+			assert.deepEqual(errors, []);
+		} finally {
+			unsubscribe();
+			win.webContents.emit('destroyed');
+		}
+	});
+}
