@@ -115,7 +115,7 @@ function Controls({ title, children }: { title: string; children: ReactNode }) {
 }
 
 /** Each instance owns its search, filter and series selection. Editing the source resets stale selections. */
-export function DisplayData({ shortcuts, switchView, hideAdd, metrics = '', description, facets, addLabel, kind, dataset, destination, text, hint, caption, subtitle, style, 'data-renderer-id': id }: Material & { shortcuts?: boolean; switchView?: boolean; hideAdd?: boolean; metrics?: string; description?: string; facets?: string; addLabel?: string; dataset?: string; destination?: string; kind: Display; text: string; hint: string; caption: string; subtitle: boolean }) {
+export function DisplayData({ viewOnly, shortcuts, switchView, hideAdd, metrics = '', description, facets, addLabel, kind, dataset, destination, text, hint, caption, subtitle, style, 'data-renderer-id': id }: Material & { viewOnly?: boolean; shortcuts?: boolean; switchView?: boolean; hideAdd?: boolean; metrics?: string; description?: string; facets?: string; addLabel?: string; dataset?: string; destination?: string; kind: Display; text: string; hint: string; caption: string; subtitle: boolean }) {
 	const sheets = readDisplay(kind, text);
 	const [index, select] = useState(0);
 	const current = Math.min(index, sheets.length - 1);
@@ -123,7 +123,7 @@ export function DisplayData({ shortcuts, switchView, hideAdd, metrics = '', desc
 		{description && <div className="sheet-description">{description}</div>}
 		{shortcuts && <ShortcutPanel />}
 		{metrics && <MetricTiles text={metrics} />}
-		{Object.hasOwn(workspaces, kind) ? <DataWorkspace switchView={switchView} hideAdd={hideAdd} facets={facets} addLabel={addLabel} key={kind + ':' + text} sheet={sheets[0]} kind={kind} caption={caption} source={dataset || id} target={destination || ''} />
+		{Object.hasOwn(workspaces, kind) ? <DataWorkspace viewOnly={viewOnly} switchView={switchView} hideAdd={hideAdd} facets={facets} addLabel={addLabel} key={kind + ':' + text} sheet={sheets[0]} kind={kind} caption={caption} source={dataset || id} target={destination || ''} />
 			: kind === 'table' ? <SearchTable key={text} {...sheets[0]} hint={hint} title={caption} subtitle={subtitle} /> : kind === 'feed' ? <Feed title={caption} key={text} {...sheets[0]} /> : <>
 			<Controls title={caption}>{sheets.length > 1 && <select aria-label="切换数据组" value={current} onChange={event => select(Number(event.target.value))}>
 				{sheets.map(({ header }, i) => <option key={i} value={i}>{header[0]}</option>)}

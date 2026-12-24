@@ -75,6 +75,14 @@ export function PageContents({ app, save, close }: { app: Application; save: (ne
 						}} />
 					</div>)}
 				</>}
+				{!props.linkedSheet && Object.hasOwn(workspaces, kind) && <label>展示形式
+					<select aria-label={'布局 · ' + name} value={kind} onChange={event => change('kind', event.target.value)}>
+						{Object.entries(workspaces).map(([id, title]) => <option key={id} value={id}>{title}</option>)}
+					</select>
+				</label>}
+				{kind === 'matrix' && <small>首列填写项目，其余列用 1 开启、0 关闭。仅改变本地展示数据，不授予实际权限。</small>}
+				{(kind === 'cards' || kind === 'records') && <label className="row"><input type="checkbox" aria-label={'只读 · ' + name} checked={props.viewOnly === true}
+					onChange={event => change('viewOnly', event.target.checked)} />仅查看和导出</label>}
 				{(kind === 'cards' || kind === 'records') && <label className="row"><input type="checkbox" aria-label={'视图切换 · ' + name} checked={props.switchView === true}
 					onChange={event => change('switchView', event.target.checked)} />允许卡片和列表切换</label>}
 				<label>说明<input aria-label={'说明 · ' + name} value={String(props.description ?? '')} onChange={event => change('description', event.target.value)} /></label>
@@ -82,9 +90,9 @@ export function PageContents({ app, save, close }: { app: Application; save: (ne
 				{!issue && metrics && <MetricTiles text={metrics} />}
 				<label>首行为字段 · 可直接粘贴表格<textarea aria-label={'表格 · ' + name} rows={4} wrap="off" value={text} onChange={event => change('text', event.target.value)} /></label>
 				{issue && <small role="alert" className="issue">{issue}</small>}
-				{Object.hasOwn(workspaces, kind) && kind !== 'entry' && kind !== 'preferences' && <div className="row">
-					<label><input type="checkbox" checked={!props.hideAdd} onChange={event => change('hideAdd', !event.target.checked)} />显示新增</label>
-					{!props.hideAdd && <input aria-label={'新增按钮 · ' + name} placeholder="Add" value={String(props.addLabel ?? '')} onChange={event => change('addLabel', event.target.value)} />}
+				{Object.hasOwn(workspaces, kind) && kind !== 'entry' && kind !== 'preferences' && kind !== 'matrix' && <div className="row">
+					{!props.viewOnly && <label><input type="checkbox" checked={!props.hideAdd} onChange={event => change('hideAdd', !event.target.checked)} />显示新增</label>}
+					{!props.viewOnly && !props.hideAdd && <input aria-label={'新增按钮 · ' + name} placeholder="Add" value={String(props.addLabel ?? '')} onChange={event => change('addLabel', event.target.value)} />}
 					筛选列
 					{text.split('\n')[0].split('\t').map((field, i) => <label key={i}><input type="checkbox" aria-label={name + ' · ' + field} checked={facets.includes(field)}
 						onChange={event => change('facets', (event.target.checked ? facets.concat(field) : facets.filter(item => item !== field)).join('\t'))} />{field}</label>)}

@@ -143,3 +143,74 @@
 | Closing | At risk 剩 D-492，进度 55% | 缺任务检查单及逾期计算 |
 
 快捷页 Schedule Viewing、New Request、Record Payment 只验证了首页跳转与表单打开。所有统计均为手工快照，未接生产数据。
+
+### 逐页实搭第四轮 · 客户、维修、财务与通信
+
+| 页面 | 实测结果和限制 |
+| --- | --- |
+| Leads | High 使 New 从 3 条变为 Ryan 一条。当前样本只有一个阶段，缺配置空阶段 |
+| Inquiries | garden 命中 Ryan，缺转线索 |
+| Follow-ups | 搜索 Ryan 命中电话确认，缺完成动作 |
+| Viewings / Schedule Viewing | Ryan 命中 V-901，看房表单显示八个字段。尚未校验时段冲突 |
+| Agents | 切到列表后显示两行，缺个人详情 |
+| Contacts | Plumbing 找到 Tom Reyes，缺关联供应商 |
+| Maintenance Requests / New Request | 5B 命中 MR-3105，表单九字段。未关联工单主键 |
+| Work Orders | WO-2205 改为进行中后两列变 0 和 2，对应报修仍为 Assigned |
+| Vendors | Elite 显示 35 分钟响应，缺工单统计联动 |
+| Inspections | 日历切列表有 INS-417 和 INS-418，缺巡检检查表 |
+| Preventive Maintenance | Quarterly 仅剩更换滤芯，缺周期自动生成工单 |
+| Payments / Record Payment | 预览收款 LOCAL-TEST 回写 Paid，退出后设计包无测试数据 |
+| Invoices | INV-10484 在收款前后都为 Pending，未核销 |
+| Expenses | 5B 命中 $450，缺审批 |
+| Income | Commercial 命中 $64,550，缺月趋势 |
+| Deposits | DEP-9050 余额 $60,340，未做余额推算 |
+| Refunds | processed 命中 REF-511，未执行退款 |
+| Late Fees | charged 命中 Daniel，未做豁免 |
+| Owner Statements | Westbrook 净额 $26,248，未生成对账文件 |
+| Agent Commissions | D-474 命中 $6,300，未做自动结算 |
+| Messages | 点第三条 Marcus 摘要却选中第一条 Michael，页面内手动选择才正确 |
+| Email | 切 Tom 看到 4471 发票，无发件服务 |
+| SMS | 切看房组看到 6 条投递样本，无实际发送 |
+| Notifications | 顶栏全部已读后按钮禁用，页面五条显示 Read，退出预览恢复 |
+| Templates | renewal 命中续约模板，仅录入节选，缺变量预览 |
+
+这些验证均使用本地预览。不同业务页的相同房号或姓名不能充当关联键，仍需配置主键、关联关系、状态变更规则和操作权限。
+
+### 逐页实搭第五轮 · 报表、配置、个人中心与详情
+
+复测 Messages，点击第三条摘要后 Marcus Hale 直接选中并显示九月对账单请求。首页首个蓝色快捷卡的说明原先继承全局灰字，已改为跟随按钮文字颜色。
+
+| 页面 | 实际检索结果 |
+| --- | --- |
+| Property Reports | Parkview Heights，净收入 $413,472 |
+| Occupancy Reports | 同一楼宇，48 套中 42 在租、3 空置、2 预留、1 维修 |
+| Rental Reports | 同一楼宇，回收率 96.8% |
+| Revenue Reports | 八月 $240K，环比 +3% |
+| Expense Reports | Utilities $8,120 |
+| Tenant Reports | Emma 过去一年迟付 0 次 |
+| Maintenance Reports | BrightSpark 64 项，响应 50 分钟 |
+| Agent Reports | Amelia 转化率 9.8% |
+| Financial Reports | Parkview ROI 7.0%，资本化率 6.6% |
+
+九页只读模式均有搜索和 Export，没有行编辑和新增。只核对了样本，未逐张下载。仍缺跨数据源聚合、日期范围、配套图表和打印。390px 抽查财务报告，双列指标、搜索和筛选可用，宽表需横向滚动。
+
+| 页面 | 实测与限制 |
+| --- | --- |
+| General | 联系邮箱留空保存触发必填校验。联系方式未填，未做上传 |
+| Company Profile | 核对公司名称、成立年份和营业时间，未接企业资料 |
+| Property Settings | 类型、房型、设施预填，仍为文本，未级联到房产 |
+| Rental Settings | 宽限期从 5 改到 7 后保存，切页返回仍为 7，未参与计费 |
+| Payment Settings | 关闭现金后转账保持开启，未连接支付渠道 |
+| Settings / Notifications | Rent due 的 Push 独立切换，共 10 行 3 列，缺免打扰时段 |
+| Localization | 核对语言、货币、时区、数字格式、周起始和日期时间，未应用全站 |
+| Roles & Permissions | 原站 Super Admin 样本 16 行 6 列。关闭 Finance 导出不改变 Reports，切页后保留并手动复原。未接角色、组织、数据范围或服务端鉴权 |
+| Integrations | Not connected 命中 PayPal、Twilio，连接状态均为原站样本 |
+| Appearance | 核对浅色、蓝色、Inter、默认字号与深色侧栏，保存不会更改全站主题 |
+| My Profile | 从头像进入，姓名和职务正确，未涉及真实账户操作 |
+| Account Settings | 从头像进入，空用户名拦截提交，未制作密码变更 |
+| Security | 从头像进入，iPhone 命中一条登录历史，缺设备撤销和二次验证 |
+| Property Details | Maple Grove Villas 的六个参数和代理人可见，手机两列；缺相册、收藏和按房源动态传参 |
+
+#### 当前验收边界
+
+唯一交付来源为工作台「导出设计包」。沿用上轮手工工程，本轮未编写脚本生成页面。导出后以项目 parseDesign 复读 79 页，均含表头以外的内容，6 个快捷表单通过配对列表同步。测试租户、租约和收款标识均未进入设计包。业务表数量为 0。各页已进入交互预览，部分只检查了字段和入口。未逐页完成原站视觉比对、移动适配和完整业务验收。菜单、列表、卡片和配置表单仍存在布局雷同问题。未验证的按钮或业务流程均不能计为通过。

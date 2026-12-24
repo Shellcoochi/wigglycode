@@ -10,7 +10,7 @@ import type { DesignerNode, PageSchema } from '../../../src/pageModel';
 import type { Application } from '../../../src/application';
 import { Dialog } from './controls';
 
-const layouts = { blank: '空白页', records: '列表', cards: '卡片', calendar: '日历', pipeline: '看板', preferences: '设置', conversation: '会话' };
+const layouts = { blank: '空白页', records: '列表', cards: '卡片', calendar: '日历', pipeline: '看板', matrix: '开关矩阵', preferences: '设置', conversation: '会话' };
 const slots = { main: '侧栏', account: '头像', alerts: '通知', inbox: '消息', appearance: '外观', quick: '快捷新增' };
 type Row = { name: string; group: string; layout: keyof typeof layouts; fields: string; entry: string; slot: keyof typeof slots };
 const initial: Row = { name: '', group: '', layout: 'blank', fields: '', entry: '', slot: 'main' };

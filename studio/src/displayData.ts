@@ -64,7 +64,7 @@ export function iconName(value: string) {
 	return Object.hasOwn(icons, key) ? key : Object.keys(icons).find(name => icons[name] === key);
 }
 
-export const workspaces = { conversation: '本地会话', records: '本地列表', cards: '本地卡片', calendar: '日历', pipeline: '分栏看板', preferences: '本地设置', entry: '本地录入' };
+export const workspaces = { matrix: '开关矩阵', conversation: '本地会话', records: '本地列表', cards: '本地卡片', calendar: '日历', pipeline: '分栏看板', preferences: '本地设置', entry: '本地录入' };
 export const displays = { ...workspaces, area: '面积图', ring: '环形图', horizontal: '条形图', columns: '分组柱图', table: '搜索表格', feed: '分类动态' };
 export type Display = keyof typeof displays;
 
@@ -83,6 +83,9 @@ export function readDisplay(kind: Display, text: string) {
 		const [header, ...rows] = pastedRows(sheet);
 		const where = '第 ' + (index + 1) + ' 组';
 		if (!header || header.length < 2 || (!rows.length && !Object.hasOwn(workspaces, kind))) { throw new Error(where + ' 需要表头和至少一行两列数据'); }
+		if (kind === 'matrix' && rows.some(row => row.slice(1).some(cell => !['0', '1'].includes(cell)))) {
+			throw new Error('开关矩阵首列为项目名称，其余单元格用 1 表示开启、0 表示关闭');
+		}
 		if (kind === 'conversation' && header.length !== 3) { throw new Error('会话需要联系人、消息、回复三列'); }
 		if (kind === 'feed' && header.length !== 4) { throw new Error('分类动态按分类、标题、内容、时间四列粘贴'); }
 		if ((kind === 'ring' || kind === 'horizontal') && header.length !== 2) { throw new Error('请粘贴分类和数值两列'); }

@@ -7,14 +7,24 @@ import { createContext, useContext, useRef, useState, type ReactNode } from 'rea
 import { downloadCsv } from './download';
 
 type Sheet = { header: string[]; rows: string[][] };
-type Session = { shortcuts?: ReactNode; navigate: (id: string) => void; changes: Record<string, string[][]>; write: (id: string, rows: string[][]) => void };
+type Session = {
+	inbox?: { source: string; index: number };
+	openThread: (source: string, index: number) => void;
+	shortcuts?: ReactNode;
+	navigate: (id: string) => void;
+	changes: Record<string, string[][]>;
+	write: (id: string, rows: string[][]) => void;
+};
 const SessionContext = createContext<Session | null>(null);
 
 /** Local display data belongs to a single preview, independent of authenticated business records. */
 export function useWorkspaceData(navigate: Session['navigate']) {
 	const [changes, update] = useState<Session['changes']>({});
 	const write = (id: string, rows: string[][]) => update(previous => ({ ...previous, [id]: rows }));
-	return { changes, write, navigate, clear: () => update({}) };
+	// Row indices remain stable because sorting and searching use a projection of the source rows.
+	const [inbox, open] = useState<Session['inbox']>();
+	const openThread = (source: string, index: number) => open({ source, index });
+	return { changes, write, navigate, inbox, openThread, clear: () => { update({}); open(undefined); } };
 }
 
 export function WorkspaceData({ value, children }: { value: Session; children: ReactNode }) {
@@ -27,10 +37,11 @@ export function ShortcutPanel() {
 }
 
 /** A clipboard dataset is edited in memory. External sends and account changes never run in this view. */
-export function DataWorkspace({ switchView, hideAdd, facets, addLabel, sheet, kind, caption, source, target }: {
-	switchView?: boolean; hideAdd?: boolean; facets?: string; addLabel?: string; sheet: Sheet; kind: string; caption: string; source: string; target: string;
+export function DataWorkspace({ viewOnly, switchView, hideAdd, facets, addLabel, sheet, kind, caption, source, target }: {
+	viewOnly?: boolean; switchView?: boolean; hideAdd?: boolean; facets?: string; addLabel?: string; sheet: Sheet; kind: string; caption: string; source: string; target: string;
 }) {
 	const context = useContext(SessionContext);
+	const locked = viewOnly && (kind === 'cards' || kind === 'records');
 	const [local, setLocal] = useState(sheet.rows);
 	const dragging = useRef<number | undefined>(undefined);
 	const [grid, showGrid] = useState(kind === 'cards');
@@ -48,7 +59,8 @@ export function DataWorkspace({ switchView, hideAdd, facets, addLabel, sheet, ki
 		write(rows.map((row, i) => i === index ? [stage, ...row.slice(1)] : row));
 	}
 	const [sort, order] = useState({ column: -1, direction: 1 });
-	const [thread, selectThread] = useState(0);
+	const [localThread, selectThread] = useState(0);
+	const thread = context?.inbox?.source === source ? context.inbox.index : localThread;
 	const write = (next: string[][]) => context ? context.write(source, next) : setLocal(next);
 	const visible = rows.map((row, index) => ({ row, index })).filter(({ row }) => header.every((_, i) => !filters[i] || row[i] === filters[i]) && row.join(' ').toLowerCase().includes(filter.trim().toLowerCase()));
 	if (sort.column >= 0) {
@@ -97,13 +109,13 @@ export function DataWorkspace({ switchView, hideAdd, facets, addLabel, sheet, ki
 					<button type="button" aria-pressed={!grid} onClick={() => showGrid(false)}>List view</button>
 				</>}
 				{(kind === 'records' || kind === 'cards') && <button type="button" className="sheet-export" onClick={() => downloadCsv(caption, [header, ...visible.map(item => item.row)])}>Export</button>}
-				{!hideAdd && <button type="button" onClick={() => edit(rows.length)}>＋ {addLabel || 'Add'}</button>}
+				{!locked && kind !== 'matrix' && !hideAdd && <button type="button" onClick={() => edit(rows.length)}>＋ {addLabel || 'Add'}</button>}
 			</>}
 		</div>
 		{saved && <p role="status">Saved in this preview</p>}
 		{kind === 'preferences' ? form(0) : kind === 'entry' ? form(rows.length) : selected !== undefined ? form(selected) :
 			kind === 'conversation' && !rows.length ? <p>暂无会话</p> : kind === 'conversation' ? <div className="sheet-conversation">
-				<div>{visible.map(({ row, index }) => <button key={index} aria-pressed={thread === index} onClick={() => selectThread(index)}>{row[0]}</button>)}</div>
+				<div>{visible.map(({ row, index }) => <button key={index} aria-pressed={thread === index} onClick={() => context ? context.openThread(source, index) : selectThread(index)}>{row[0]}</button>)}</div>
 				<div><strong>{rows[thread][0]}</strong><p>{rows[thread][1]}</p>
 					{rows[thread][2]?.split('\n').map((line, i) => <p key={i} className="sheet-reply">{line}</p>)}
 					<form key={thread} onSubmit={event => {
@@ -157,12 +169,20 @@ export function DataWorkspace({ switchView, hideAdd, facets, addLabel, sheet, ki
 				})}
 			</div> : grid ? <div className="sheet-cards">{visible.map(({ row, index }) =>
 				<div key={index}><strong>{row[0]}</strong>{row.slice(1).map((value, i) => <p key={i}>{header[i + 1]} · {value}</p>)}
-					<button onClick={() => edit(index)}>Edit</button></div>)}</div> :
+					{!locked && <button onClick={() => edit(index)}>Edit</button>}</div>)}</div> :
 			<div className="display-scroll"><table><thead><tr>{header.map((label, i) => <th key={i}><button type="button" onClick={() => order({ column: i, direction: sort.column === i ? -sort.direction : 1 })}>
 					{label}{sort.column === i && (sort.direction > 0 ? ' ↑' : ' ↓')}
-				</button></th>)}<th /></tr></thead>
-				<tbody>{visible.map(({ row, index }) => <tr key={index}>{row.map((cell, i) => <td key={i}>{cell}</td>)}
-					<td><button onClick={() => edit(index)}>Edit</button></td></tr>)}</tbody></table></div>}
+				</button></th>)}
+				{!locked && kind !== 'matrix' && <th />}</tr></thead>
+				<tbody>{visible.map(({ row, index }) => <tr key={index}>{row.map((cell, i) => <td key={i}>
+					{kind === 'matrix' && i > 0 ? <input type="checkbox" aria-label={row[0] + ' · ' + header[i]} checked={cell === '1'} onChange={event => {
+						const next = rows.slice();
+						next[index] = row.slice();
+						next[index][i] = event.target.checked ? '1' : '0';
+						write(next);
+					}} /> : cell}
+				</td>)}
+					{!locked && kind !== 'matrix' && <td className="sheet-actions"><button onClick={() => edit(index)}>Edit</button></td>}</tr>)}</tbody></table></div>}
 		{!visible.length && (filter || Object.values(filters).some(Boolean)) && <p>No matches</p>}
 	</section>;
 }

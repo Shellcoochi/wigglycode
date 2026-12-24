@@ -293,3 +293,34 @@ test('看板移动最后一张卡片后可移回空列，退出预览恢复设�
 	await click('退出预览');
 	assert.equal(stage().value, '成交');
 });
+
+test('开关矩阵按原始行写入，报表只读仍支持筛选和导出', async t => {
+	const { workspace } = await import('./workspaceFixture.mjs');
+	const { emptyApp } = await import('../out/application.js');
+	const { window, click, edit, find, canvas, hit } = await workspace(t, emptyApp());
+	await click('添加页面');
+	await click('成组建页');
+	await edit(find('[aria-label="粘贴页面清单"]'), '订阅\t设置\t开关矩阵\t事件，邮件，短信\n汇总\t报表\t列表\t团队，人数');
+	await click('创建 2 页');
+	const press = selector => window.simulate(() => find(selector).click());
+	await press('[aria-label="逐页编辑"]');
+	const matrix = find('[aria-label="表格 · 订阅"]');
+	await edit(matrix, '事件\t邮件\t短信\n入账\t1\t2');
+	assert.match(find('dialog [role=alert]').textContent, /开关矩阵/);
+	await edit(matrix, '事件\t邮件\t短信\n入账\t1\t0\n退款\t0\t1');
+	await edit(find('[aria-label="表格 · 汇总"]'), '团队\t人数\n客服\t8');
+	await press('[aria-label="只读 · 汇总"]');
+	await press('dialog button[type=submit]');
+	await click('预览');
+	await edit(canvas().querySelector('.sheet-line input'), '退款');
+	await hit('[aria-label="退款 · 短信"]');
+	await edit(canvas().querySelector('.sheet-line input'), '');
+	assert.equal(canvas().querySelector('[aria-label="退款 · 短信"]').checked, false);
+	assert.equal(canvas().querySelector('[aria-label="入账 · 邮件"]').checked, true);
+	await click('退出预览');
+	await press('.page-links button:nth-child(2)');
+	await click('预览');
+	assert.equal(canvas().querySelector('.sheet-export').textContent, 'Export');
+	assert.equal(canvas().querySelector('.sheet-actions'), null);
+	assert.equal(canvas().querySelectorAll('.sheet-line button').length, 1);
+});

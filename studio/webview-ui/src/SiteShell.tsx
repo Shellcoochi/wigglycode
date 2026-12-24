@@ -96,7 +96,10 @@ export function SiteShell({ site, active, navigate, controls, children, identity
 			return <div key={meta.id}>
 				{entry === 'alerts' && rows.every(row => row.length === 3) && <button disabled={rows.every(row => row[2] === 'Read')}
 					onClick={() => session.write(key, rows.map(([event, details]) => [event, details, 'Read']))}>Mark all as read</button>}
-				{rows.slice(0, 3).map(([title, body, status], i) => <button className="shell-summary" key={i} onClick={() => nav(meta)}>
+				{rows.slice(0, 3).map(([title, body, status], i) => <button className="shell-summary" key={i} onClick={() => {
+					if (entry === 'inbox') { session.openThread(key, i); }
+					nav(meta);
+				}}>
 					<strong>{title}</strong><small>{body}</small>{entry === 'alerts' && <small>{status}</small>}</button>)}
 				{button(meta)}
 			</div>;
