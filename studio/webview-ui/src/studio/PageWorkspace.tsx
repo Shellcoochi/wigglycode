@@ -148,6 +148,7 @@ export function PageWorkspace({ app, update, send, scopeRef, base, layouts, temp
 	const [inMenu, setInMenu] = useState(true);
 	const [name, rename] = useState('');
 	const [binding, setBinding] = useState<{ pageId: string; mode: BindingMode }>();
+	const [inspectorHidden, hideInspector] = useState(false);
 	const [collapsed, collapse] = useState(false);
 	const [templatePage, setTemplatePage] = useState('');
 	// Role navigation must never change the page being edited. Keep one shared preview session.
@@ -162,7 +163,7 @@ export function PageWorkspace({ app, update, send, scopeRef, base, layouts, temp
 	const [pageFilter, filterPages] = useState('');
 	const items = [
 		...(site?.pages.map((page, index) => ({ id: page.meta.id, title: page.meta.name, group: page.meta.menuGroup, icon: index === 0 ? 'home' : 'browser' })) ?? []),
-		...visible.pages.map(page => ({ id: tablePageId(page.tableId), title: page.title, group: undefined, icon: 'table' }))
+		...visible.pages.map(page => ({ id: tablePageId(page.tableId), title: page.title, group: '管理页', icon: 'table' }))
 	];
 	const matches = items.filter(item => items.length === 1 || [item.group, item.title].join(' ').toLowerCase().includes(pageFilter.trim().toLowerCase()));
 	const current = items.find(item => item.id === (template ? templatePage : route)) ?? items[0];
@@ -304,7 +305,7 @@ export function PageWorkspace({ app, update, send, scopeRef, base, layouts, temp
 		else { show(type); }
 	}
 	const hidden = expanded || collapsed;
-	return <div className="page-workspace" data-expanded={expanded} data-collapsed={hidden}>
+	return <div className="page-workspace" data-expanded={expanded} data-collapsed={hidden} data-inspector-hidden={inspectorHidden}>
 		{!expanded && current && !collapsed && <Tabs className="page-sidebar" value={editing ? tool : 'pages'} onValueChange={setTool}>
 			{/* Keep inactive tools mounted so switching preserves search and expanded layers. */}
 			{editing && <TabsList aria-label="设计工具">
@@ -313,12 +314,16 @@ export function PageWorkspace({ app, update, send, scopeRef, base, layouts, temp
 				<TabsTrigger value="components"><Icon name="package" />组件</TabsTrigger>
 			</TabsList>}
 			<TabsContent forceMount value="pages" className="page-rail">
-				<div className="row rail-heading"><h2 className="grow">全部页面 <small>{items.length}</small></h2>
+				<div className="row rail-heading"><h2 className="grow">全部页面 <small>{pageFilter ? matches.length + ' / ' : ''}{items.length}</small></h2>
 					{site && <ActionButton variant="ghost" icon="table" title="逐页编辑" onClick={() => show('contents')} />}
 					<ActionButton icon="add" variant="ghost" title="添加页面" onClick={() => show('add')} />
 				</div>
 				{items.length > 1 && <label className="palette-search"><Icon name="search" />
-					<Input type="search" placeholder="搜索页面或分组" aria-label="搜索页面或分组" value={pageFilter} onChange={event => filterPages(event.target.value)} />
+					<Input type="search" placeholder="搜索页面或分组" aria-label="搜索页面或分组" value={pageFilter}
+						onKeyDown={event => {
+							if (event.key === 'Escape') { filterPages(''); }
+							if (event.key === 'Enter' && matches.length === 1 && !event.nativeEvent.isComposing) { navigate(matches[0].id); }
+						}} onChange={event => filterPages(event.target.value)} />
 				</label>}
 				<div className="page-links">{matches.map(item => <Button variant="ghost" key={item.id} title={[item.group, item.title].filter(Boolean).join(' / ')}
 					aria-current={item === current ? 'page' : undefined} onClick={() => navigate(item.id)}>
@@ -386,6 +391,8 @@ export function PageWorkspace({ app, update, send, scopeRef, base, layouts, temp
 					</NativeSelect>}
 					<small>{emptyPreview ? '临时数据' : '示例无归属'}{role && !viewer && role.id !== app.access.publicRoleId && ' · 未分配组织'}</small>
 				</div> : <small>{preview ? emptyPreview ? '交互预览 · 临时数据' : '交互预览 · 示例数据' : editing?.card ? '编辑全部卡片' : '双击改字 · 拖动排版'}</small>}
+				{!expanded && <ActionButton icon="layout-sidebar-right" variant="ghost" title={inspectorHidden ? '展开属性栏' : '收起属性栏'}
+					onClick={() => hideInspector(!inspectorHidden)} />}
 			</div>
 			<div className="canvas-stage" data-device={device}>
 				<div className="artboard" style={{ width: viewport, maxWidth: '100%' }}>
@@ -444,7 +451,7 @@ export function PageWorkspace({ app, update, send, scopeRef, base, layouts, temp
 				</div>
 			</details>
 		</div>}
-		{!expanded && current && <div className="page-inspector" ref={inspector} key={current.id}>
+		{!expanded && current && <div className="page-inspector" hidden={inspectorHidden} ref={inspector} key={current.id}>
 			{table && <div className="binding-tabs">
 				<div className="choice-list" role="group" aria-label="编辑内容">
 					<Button variant="tool" size="tool" type="button" aria-pressed={!mode} onClick={() => setMode()}>设计</Button>

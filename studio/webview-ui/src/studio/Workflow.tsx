@@ -17,6 +17,7 @@ import { Input } from '../components/ui/input';
 import { ActionButton, Dialog, Icon, nextId, type Editor } from './controls';
 import './workflow.css';
 import { PublicationSettings } from './PublicationSettings';
+import { pageFor } from './RecordFields';
 
 type Transition = Workflow['transitions'][number];
 type Edit = { kind: 'remove' } | { kind: 'edit'; focus?: string } | { kind: 'add'; from: string };
@@ -330,6 +331,7 @@ export function Workflows({ app, update, onAccess, scopeRef }: Editor & { onAcce
 	}, [scopeRef, table.id]);
 	const flow = table.workflow;
 	const hasRoles = participants(app, tablePageId(table.id)).length > 0;
+	const configured = app.tables.filter(item => item.workflow);
 	return <section className="content stack workflow-panel">
 		<div className="row">
 			<h2>业务流程</h2>
@@ -341,6 +343,11 @@ export function Workflows({ app, update, onAccess, scopeRef }: Editor & { onAcce
 				<ActionButton icon="edit" variant="default" onClick={() => open({ kind: 'edit' })}>编辑流程</ActionButton>
 			</>}
 		</div>
+		{configured.length > 0 && <div className="row workflow-shortcuts" role="group" aria-label="已配置流程">
+			<small>已配置流程</small>
+			{configured.map(item => <ActionButton key={item.id} variant="ghost" icon="git-branch" aria-pressed={item.id === table.id}
+				onClick={() => select(item.id)}>{pageFor(app, item).title}</ActionButton>)}
+		</div>}
 		{flow ? <>
 			<p>新记录从「{flow.initial}」开始。离开初始状态后，只能通过流转操作填写指定字段。</p>
 			{!!flow.nodeOnly?.length && <small>仅流程可填 · {table.fields.filter(field => flow.nodeOnly!.includes(field.id)).map(field => field.label).join('、')}</small>}

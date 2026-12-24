@@ -28,8 +28,8 @@
 .workflow-paths > button[data-variant=tool] {
 	width: 100%;
 	display: grid;
-	grid-template-columns: minmax(0, 1fr) 16px minmax(0, 1fr) 16px;
-	gap: clamp(10px, 3vw, 32px);
+	grid-template-columns: minmax(0, 2fr) 16px minmax(0, 1fr) 16px;
+	gap: clamp(8px, 2vw, 18px);
 	align-items: center;
 	padding: 10px 12px;
 	text-align: left;
@@ -43,7 +43,7 @@
 .workflow-to { justify-self: start; background: var(--tint); color: var(--link); padding: 4px 12px; border-radius: 5px; }
 .studio .workflow-paths [data-slot=button]:not([data-variant=tool]) { color: var(--link); }
 
-.studio .workflow-panel dialog:has(.workflow-steps) { width: min(800px, 94vw); }
+.studio dialog:has(.workflow-steps) { width: min(800px, 94vw); }
 .workflow-setup { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr)); gap: 12px; }
 .workflow-steps { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
 .workflow-steps > button { justify-self: start; }
@@ -106,3 +106,13 @@
 }
 .studio .publication-settings :is(small, p) { color: var(--quiet); }
 .studio .publication-settings > button { align-self: flex-start; }
+
+.studio .workflow-shortcuts { background: var(--background); border: 1px solid var(--line); padding: 8px 12px; border-radius: 10px; }
+.studio .workflow-shortcuts button[aria-pressed=true] { background: var(--tint); color: var(--link); }
+.studio .workflow-shortcuts button { max-width: 100%; white-space: normal; overflow-wrap: anywhere; height: auto; padding-block: 7px; }
+.workflow-map, .workflow-empty { background: var(--background); }
+.studio .workflow-empty { margin-top: 4vh; padding: 28px; border: 1px solid var(--line); border-radius: 12px; }
+.studio .workflow-from { background: #fafbff; border-right: 1px solid var(--line); }
+.workflow-from .pass { color: #16825d; }
+.studio .workflow-action strong, .studio .workflow-from strong { font-size: 14px; }
+.studio .workflow-to { max-width: 100%; overflow-wrap: anywhere; font-weight: 550; }

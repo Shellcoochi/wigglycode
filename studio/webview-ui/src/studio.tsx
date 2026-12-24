@@ -381,7 +381,7 @@ function Studio() {
 				{host.desktop && <Button variant="tool" size="tool" type="button" onClick={() => send('ai')}><Icon name="sparkle" /><h2>用 AI 创建</h2><p>描述业务，确认生成结果</p></Button>}
 			</>} />}
 			{currentTab === 'flow' && <Workflows {...editor} scopeRef={scopeRef} onAccess={() => go('access')} />}
-			{currentTab === 'rules' && <Services {...editor} />}
+			{currentTab === 'rules' && <Services {...editor} openModel={id => { select(id); go('data'); }} />}
 			{currentTab === 'pages' && <PageWorkspace {...editor} scopeRef={scopeRef} shortcut={shortcut} base={state.app} layouts={layouts?.version === state.version ? layouts : undefined}
 				template={template} showTemplate={showTemplate} route={route} navigate={navigate} preview={isPreview} emptyPreview={preview === 'empty'} exitPreview={() => setPreview(false)} />}
 			{currentTab === 'publish' && <Delivery app={app} send={send} history={history} deployment={deployment} report={report} />}

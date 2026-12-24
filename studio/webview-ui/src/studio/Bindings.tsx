@@ -62,15 +62,25 @@ function RuleEditor({ app, update, selected, close }: Pick<Editor, 'app' | 'upda
 	</Dialog>;
 }
 
-export function Services({ app, update, send }: Editor) {
+export function Services({ app, update, send, openModel }: Editor & { openModel: (id: string) => void }) {
 	const [edit, setEdit] = useState<Rule | 'new'>();
 	const [remove, setRemove] = useState<Rule>();
 	const choices = relations(app);
-	return <section className="content stack">
+	// A target can be referenced by multiple fields. Offer one direct model link per target.
+	const targets = new Set(app.tables.flatMap(table => table.fields.flatMap(field => field.reference ? [field.reference] : [])));
+	return <section className="content stack rules-panel">
 		<div className="row"><h2>服务端写入规则</h2><span className="grow" />
 			<ActionButton icon="add" variant="default" disabled={!choices.length} onClick={() => setEdit('new')}>新建规则</ActionButton>
 		</div>
-		{!app.rules.length && <aside>{choices.length ? '选择关联记录的布尔字段，限制数据写入。' : '请先添加关联表字段，并在关联的目标表中设置布尔字段，例如「启用」。'}</aside>}
+		{!app.rules.length && <section className="rule-guide stack">
+			<Icon name="database" />
+			<h3>{choices.length ? '设置关联记录的写入条件' : targets.size ? '关联目标表缺少布尔字段' : '先建立表关联'}</h3>
+			<p>{choices.length ? '选择关联记录的布尔字段，限制数据写入。' : targets.size
+				? '选择下方的目标表，添加布尔字段（例如「启用」），再返回这里新建规则。'
+				: '在需要限制写入的表中添加「关联表」字段，再为目标表设置布尔字段。'}</p>
+			{!choices.length && <div className="row">{app.tables.filter(table => !targets.size || targets.has(table.id)).map(table =>
+				<ActionButton key={table.id} icon="table" onClick={() => openModel(table.id)}>{table.name}</ActionButton>)}</div>}
+		</section>}
 		{app.rules.map(rule => {
 			const { table, field, parent, states } = choices.find(rel => rel.table.id === rule.tableId && rel.field.id === rule.referenceId)!;
 			return <section className="box stack" key={rule.id}>

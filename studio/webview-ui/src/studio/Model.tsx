@@ -6,7 +6,7 @@
 import { Button } from '../components/ui/button';
 import { Checkbox } from '../components/ui/checkbox';
 import { NativeSelect } from '../components/ui/native-select';
-import { useRef, useState, type PointerEvent, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react';
 import { appendField, changeColumnField, defaultPage, referencesFor, renameField, setFieldLabel, tableGrants, type Application, type Field, type Table } from '../../../src/application';
 import { productTable } from '../../../src/starters';
 import { Input } from '../components/ui/input';
@@ -306,11 +306,18 @@ export function Model({ app, table, select, update, welcome }: Pick<Editor, 'app
 		return { ...item, x: Math.max(0, item.x + event.clientX - start.current.x), y: Math.max(0, item.y + event.clientY - start.current.y) };
 	}
 
+	/** Returning from another workspace must reveal the selected table even when its id has not changed. */
+	function revealTable(id: string) {
+		canvas.current?.querySelector('[data-table="' + id + '"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+	}
+	// Pointer selection starts a drag. Only navigation should scroll the board under the pointer.
+	const initialTable = useRef(table?.id);
+	useLayoutEffect(() => {
+		if (initialTable.current) { revealTable(initialTable.current); }
+	}, []);
 	function focusTable(id: string) {
 		select(id);
-		requestAnimationFrame(() => {
-			canvas.current?.querySelector('[data-table="' + id + '"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-		});
+		requestAnimationFrame(() => revealTable(id));
 	}
 
 	return <>
@@ -327,7 +334,8 @@ export function Model({ app, table, select, update, welcome }: Pick<Editor, 'app
 			<div className="diagram">
 				<div className="row tools">
 					<TablePicker app={app} table={table} select={focusTable} />
-					<span className="grow" /><ActionButton icon="add" onClick={() => setAction({ kind: 'create' })}>新建表</ActionButton>
+					<ActionButton icon="locate" variant="ghost" title="定位当前表" onClick={() => revealTable(table.id)} />
+					<span className="grow" /><ActionButton icon="add" variant="default" onClick={() => setAction({ kind: 'create' })}>新建表</ActionButton>
 				</div>
 				<div className="board" ref={canvas}>
 					<div className="sheet" style={{
@@ -390,7 +398,7 @@ export function Model({ app, table, select, update, welcome }: Pick<Editor, 'app
 				</div>
 				<div>{table.fields.map(f => <div className="row property" key={f.id}>
 					<Button variant="tool" size="tool" type="button" className="grow" onClick={() => setAction({ kind: 'field', table, field: f })}>
-						{f.label}<code>{f.id}</code>
+						<span>{f.label}</span><code>{f.id}</code>
 					</Button>
 					<small>{types[f.type]}</small>
 					<ActionButton icon="trash" title={'删除字段 ' + f.label} disabled={table.fields.length === 1} variant="ghost" onClick={() => setAction({ kind: 'drop', table, field: f })} />

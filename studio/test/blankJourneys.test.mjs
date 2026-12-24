@@ -365,7 +365,7 @@ test('数据中台 · 两种物料来源、冲突回滚与批次重跑', async t
 	await e.grant('维护员', ['归集概况'], [['物料', 'organization', '打开管理页', '新增', '编辑']]);
 	await e.grant('核对员', ['归集概况'], [['物料', 'organization', '导出']]);
 	await e.click('页面设计');
-	await e.click('物料');
+	await e.click('管理页 / 物料');
 	await e.click('列表');
 	for (const [name, format, columns] of [['仓库清单', 'csv', ['货号', '商品', '单位']], ['采购目录', 'json', ['code', 'title', 'unit']]]) {
 		await e.click('添加数据源');

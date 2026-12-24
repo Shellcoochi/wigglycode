@@ -295,3 +295,18 @@ test('复用既有字段时禁止直接写入，不向其他角色公开已有�
 	await confirm();
 	assert.deepEqual(policy().roles[0].grants[0].writeFields, ['name']);
 });
+
+test('只看已授权与搜索可叠加，筛选不改变角色授权', async t => {
+	const app = design();
+	app.site.pages.push(blankSitePage('公告', 'news'));
+	const { window, find, toggle, edit, field, policy } = await fixture(t, app);
+	await toggle('首页 · 查看页面');
+	const before = policy();
+	const filter = [...find('.grant-filters').querySelectorAll('label')].find(label => label.textContent === '只看已授权');
+	await window.simulate(() => filter.querySelector('[role=checkbox]').click());
+	assert.ok(field('首页 · 查看页面'));
+	assert.equal(field('公告 · 查看页面'), null);
+	await edit(field('搜索授权页面'), '公告');
+	assert.match(find('.grant-pages [role=status]').textContent, /没有符合条件/);
+	assert.deepEqual(policy(), before);
+});

@@ -539,6 +539,13 @@ export function SiteInspector({ editing, device, openPalette, column, setMode, a
 
 	const addField = (id: string) => insert(cardField(fieldFor(table!, id)));
 	const addDetail = () => insert(cardDetail());
+	const gradientPicker = !scope.locked && (target.isContainer || target.componentName === 'Button') &&
+		<div className="gradient-swatches">渐变
+			{Object.entries(gradients).map(([name, value]) => <Button variant="tool" size="tool" type="button" key={name} title={name + '渐变'}
+				aria-pressed={styled.style.backgroundImage === value} style={{ backgroundImage: value }}
+				onClick={() => patch({ style: { backgroundImage: value } })} />)}
+			<Button variant="tool" size="tool" type="button" title="清除渐变" onClick={() => patch({ style: { backgroundImage: undefined } })}>×</Button>
+		</div>;
 	return <div className="site-inspector">
 		<h3 className="inspector-heading">{node ? '组件属性' : '页面设置'}</h3>
 		<div className="style-scope">
@@ -551,13 +558,7 @@ export function SiteInspector({ editing, device, openPalette, column, setMode, a
 		<div className="section-tools">
 			{node && duplicate && !scope.owner && !card && !part && <RepeatLayers key={node.id} editing={editing} />}
 			{target.isContainer && !scope.owner && !card && !part && <SectionContent key={'content:' + target.id} node={target} page={page} commit={commit} />}
-			{!scope.locked && (target.isContainer || target.componentName === 'Button') &&
-				<div className="gradient-swatches">渐变
-					{Object.entries(gradients).map(([name, value]) => <Button variant="tool" size="tool" type="button" key={name} title={name + '渐变'}
-						aria-pressed={styled.style.backgroundImage === value} style={{ backgroundImage: value }}
-						onClick={() => patch({ style: { backgroundImage: value } })} />)}
-					<Button variant="tool" size="tool" type="button" title="清除渐变" onClick={() => patch({ style: { backgroundImage: undefined } })}>×</Button>
-				</div>}
+			{node && gradientPicker}
 			{!scope.locked && <AdvancedStyle key={target.id + device} page={page} node={target} commit={commit} device={device} />}
 		</div>
 		{card && card !== node && <Button variant="tool" size="tool" type="button" className="card-context" onClick={() => select(card.id)}>
@@ -608,6 +609,7 @@ export function SiteInspector({ editing, device, openPalette, column, setMode, a
 			{!binding && <PageFont page={page} commit={commit} />}</div>
 			<h3>页面外观</h3>
 			<Color label="页面背景" value={String(styled.style.backgroundColor ?? '#ffffff')} change={backgroundColor => patch({ style: { backgroundColor } })} />
+			{gradientPicker}
 			{!binding && <label className="inspector-toggle">全宽画布<Switch aria-label="全宽画布"
 				checked={!String(root.props?.className ?? '').split(/\s+/).includes('site-section')}
 				onCheckedChange={checked => {

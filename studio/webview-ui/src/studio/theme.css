@@ -139,5 +139,5 @@ html.studio-theme .studio dialog { border-radius: 12px; box-shadow: 0 8px 24px #
 html.studio-theme .studio [data-slot=dialog-overlay] { background: #15234148; }
 html.studio-theme .studio dialog footer { background: #fbfcff; }
 html.studio-theme .studio .workflow-map { box-shadow: var(--elevation); }
-html.studio-theme .studio .access-tabs button { margin-bottom: -1px; border-radius: 0; padding: 8px 0; background: transparent; }
-html.studio-theme .studio .access-tabs button[aria-pressed="true"] { border-bottom-color: var(--primary); color: var(--link); font-weight: 600; }
+html.studio-theme .studio .access-tabs button { margin-bottom: -1px; border-radius: 6px 6px 0 0; padding: 10px 14px; background: transparent; }
+html.studio-theme .studio .access-tabs button[aria-pressed="true"] { background: var(--tint); border-bottom-color: var(--primary); color: var(--link); font-weight: 600; }

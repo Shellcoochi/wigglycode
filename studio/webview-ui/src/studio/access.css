@@ -76,3 +76,19 @@
 	.grant-fields .access-matrix th:first-child { min-width: 88px; }
 	.studio .access-list button { width: auto; max-width: 100%; }
 }
+
+.studio .access-guest, .access-detail, .access-list, .access-command, .grant-table { background: var(--background); }
+.studio .access-layout { align-items: start; gap: 16px; }
+.studio :is(.access-detail, .access-list, .access-guest) { border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--elevation); }
+.studio .access-detail { padding: 16px; }
+.studio .access-list { padding: 8px; }
+.studio .access-detail .grant-filters { gap: 12px; }
+.studio .grant-filters input[type=search] { flex: 1 1 170px; min-width: 0; }
+.studio .grant-pages { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(215px, 100%), 1fr)); gap: 4px; max-height: 320px; overflow: auto; padding: 3px; }
+.studio .grant-pages label { padding: 7px 8px; border-radius: 6px; }
+.studio .grant-pages label:hover { background: var(--surface); }
+.studio .grant-pages label:has([aria-checked=true]) { background: var(--tint); }
+.studio .grant-pages .grant-source { display: block; }
+@container (min-width: 611px) {
+	.studio .access-list { position: sticky; top: 12px; max-height: calc(100vh - 150px); overflow: auto; }
+}

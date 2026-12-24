@@ -176,6 +176,8 @@ function Grants({ app, role, save }: GrantEditor) {
 	const pages = app.site?.pages ?? [];
 	const [query, setQuery] = useState('');
 	const [bound, setBound] = useState(false);
+	const [grantedOnly, setGrantedOnly] = useState(false);
+	const granted = new Set(role.grants.map(grant => grant.pageId));
 	// A page can use several tables. Show the dependencies without granting them implicitly.
 	const entries = pages.map(({ meta, components }) => {
 		const tables = new Set<string>();
@@ -184,23 +186,25 @@ function Grants({ app, role, save }: GrantEditor) {
 			if (typeof source === 'string') { tables.add(tableFor(app, source).name); }
 		});
 		return { meta, tables: [...tables] };
-	}).filter(({ meta, tables }) => (!bound || tables.length) &&
+	}).filter(({ meta, tables }) => (!bound || tables.length) && (!grantedOnly || granted.has(meta.id)) &&
 		[meta.menuGroup, meta.name, ...tables].join(' ').toLowerCase().includes(query.trim().toLowerCase()));
 	if (!pages.length && !app.tables.length) { return <p>请先添加网站页面或数据表，再分配权限。</p>; }
 	return <>
 		{pages.length > 0 && <>
-			<h4>网站页面</h4>
-			{pages.length > 1 && <div className="row">
+			<div className="row"><h4>网站页面</h4><small>已授权 {pages.filter(page => granted.has(page.meta.id)).length} / {pages.length}</small></div>
+			{pages.length > 1 && <div className="row grant-filters">
 				<Input type="search" aria-label="搜索授权页面" placeholder="页面、分组或数据表" value={query} onChange={event => setQuery(event.target.value)} />
 				<label><Checkbox checked={bound} onCheckedChange={isChecked => setBound(isChecked)} />只看业务页面</label>
+				<label><Checkbox checked={grantedOnly} onCheckedChange={setGrantedOnly} />只看已授权</label>
 			</div>}
-			<div className="grant-options">
+			<div className="grant-options grant-pages">
+				{!entries.length && <small role="status">没有符合条件的页面</small>}
 				{entries.map(({ meta, tables }) => <label key={meta.id}>
-					<Checkbox aria-label={meta.name + ' · 查看页面'} checked={role.grants.some(item => item.pageId === meta.id)}
+					<Checkbox aria-label={meta.name + ' · 查看页面'} checked={granted.has(meta.id)}
 						onCheckedChange={isChecked => save(isChecked ? [...role.grants, { pageId: meta.id, actions: ['view'] }]
 							: role.grants.filter(item => item.pageId !== meta.id))} />
-					{meta.menuGroup && meta.menuGroup + ' / '}{meta.name}
-					{!!tables.length && <small> · {tables.join('、')}</small>}
+					<span>{meta.menuGroup && <small>{meta.menuGroup} / </small>}{meta.name}
+						{!!tables.length && <small className="grant-source">{tables.join('、')}</small>}</span>
 				</label>)}
 			</div>
 		</>}

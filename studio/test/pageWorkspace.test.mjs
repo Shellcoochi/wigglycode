@@ -22,7 +22,7 @@ test('网站与管理页路径可独立设置，拒绝地址冲突，撤销保�
 	assert.equal(page.meta.id, app.site.pages[0].meta.id);
 	assert.equal(page.meta.path, 'store/products');
 	assert.equal(page.meta.hideNavigation, true);
-	await click('商品列表');
+	await click('管理页 / 商品列表');
 	await click('设置页面路径');
 	await edit(find('dialog input[placeholder]'), 'store/products');
 	await click('确定');
@@ -578,4 +578,21 @@ test('插入组件直接打开组件栏，切换图层后保留组件搜索条�
 	assert.equal(active(), '图层');
 	await click('插入组件');
 	assert.equal(find(search).value, '图片');
+});
+
+test('按管理页类型检索并回车定位，收起属性栏不丢失正在编辑的面板', async t => {
+	const { click, edit, find, window } = await workspace(t, storefront());
+	const search = find('[aria-label="搜索页面或分组"]');
+	await edit(search, '管理页 商品列表');
+	await window.simulate(() => search.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true })));
+	assert.equal(find('.page-links [aria-current]').title, '管理页 / 商品列表');
+	await click('表单');
+	const panel = find('.page-inspector');
+	await click('收起属性栏');
+	assert.ok(panel.hidden);
+	await click('展开属性栏');
+	assert.equal(panel.hidden, false);
+	assert.equal(find('.binding-tabs [aria-pressed=true]').textContent, '表单');
+	await window.simulate(() => search.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
+	assert.equal(search.value, '');
 });

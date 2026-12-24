@@ -98,7 +98,8 @@
 
 .section-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 12px 16px 0; }
 .section-tools:empty { display: none; }
-.section-tools .gradient-swatches { order: 1; flex-basis: 100%; color: var(--quiet); justify-content: space-between; }
+.section-tools .gradient-swatches { order: 1; flex-basis: 100%; }
+.site-inspector .gradient-swatches { color: var(--quiet); justify-content: space-between; }
 .section-tools > [data-slot=button] { flex: 1; }
 .studio .site-inspector .page-quick { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .studio .site-inspector .page-quick > [data-slot=button] { width: 100%; padding-inline: 4px; }

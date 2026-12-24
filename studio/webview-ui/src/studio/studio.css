@@ -130,7 +130,8 @@
 .studio .starts p { margin-top: 6px; font-size: 12px; }
 
 .studio .model-layout { display: grid; grid-template-columns: minmax(0, 1fr) clamp(264px, 28vw, 340px); height: 100%; }
-.studio .diagram { display: flex; flex-direction: column; }
+/* The diagram is a grid child. Its intrinsic height must not propagate the entire sheet to main. */
+.studio .diagram { min-height: 0; min-width: 0; display: flex; flex-direction: column; }
 .studio .tools { padding: 8px 14px; border-bottom: 1px solid var(--line); }
 .studio .tools select { max-width: min(65%, 250px); }
 .studio .caption { padding: 6px 12px; }
@@ -223,3 +224,18 @@
 	.studio .pair { grid-template-columns: minmax(0, 1fr); }
 	.studio .box { padding: 12px; }
 }
+
+.studio .material-icon.locate { mask-image: url("lucide-static/icons/locate-fixed.svg"); }
+.studio .diagram .tools [role=combobox] { max-width: min(56%, 320px); }
+.studio .inspector .property button.grow { display: grid; justify-items: start; justify-content: stretch; gap: 1px; padding: 5px 6px; }
+.studio .inspector .property button.grow code { font-size: 11px; color: var(--quiet); }
+.studio .property { border-radius: 5px; }
+.studio .inspector .relation { justify-content: start; background: var(--surface); padding: 9px 10px; border-radius: 6px; }
+.studio .inspector .relation:hover { background: var(--tint); }
+.studio main:has(> :is(.workflow-panel, .rules-panel, .access-panel)) { background: var(--workspace); }
+.studio main > :is(.workflow-panel, .rules-panel, .access-panel) > .row:first-child h2 { font-size: 19px; letter-spacing: -.02em; }
+.studio .rule-guide { align-items: start; gap: 12px; padding: clamp(18px, 3vw, 32px); border: 1px solid var(--line); border-radius: 12px; background: var(--background); box-shadow: var(--elevation); }
+.studio .rule-guide > .material-icon { color: var(--link); width: 24px; height: 24px; }
+.studio .rule-guide h3 { font-size: 16px; }
+.studio .rule-guide .row { margin-top: 6px; }
+.studio .rule-guide button { max-width: 100%; height: auto; white-space: normal; overflow-wrap: anywhere; padding-block: 7px; }
