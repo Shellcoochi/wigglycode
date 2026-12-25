@@ -14,7 +14,7 @@ export type Pane = z.infer<typeof pane>;
 const position = z.union([z.enum(['left', 'right', 'bottom']), z.object({ x: z.number().finite(), y: z.number().finite() })]);
 const group = z.object({
 	items: z.array(pane).min(1), active: pane, position, hidden: z.boolean().optional(),
-	weight: z.number().positive().optional(), folded: z.boolean().optional(),
+	inner: z.boolean().optional(), weight: z.number().positive().optional(), folded: z.boolean().optional(),
 	floatSize: z.object({ width: z.number().positive(), height: z.number().positive() }).optional(),
 	column: z.number().int().nonnegative().optional(), rowWeight: z.number().positive().optional()
 }).refine(value => value.items.includes(value.active));
@@ -31,6 +31,7 @@ export const standard: Group[] = [
 
 /** Layouts describe the tools. Document annotations are deliberately not part of a named layout. */
 const preset = z.object({
+	leftInner: z.number().positive().optional(), rightInner: z.number().positive().optional(),
 	groups: groups.optional(), rail: z.number().positive().optional(), propsWidth: z.number().positive().optional(),
 	zoom: z.number().min(.25).max(2).optional(), rulers: z.boolean().optional(),
 	panel: z.enum(['issues', 'output', 'terminal']).optional(), stackHeight: z.number().positive().optional(), dockHeight: z.number().positive().optional(),
@@ -75,6 +76,12 @@ export function movePanes(groups: Group[], moving: Pane[], target: Group | Posit
 	return next;
 }
 
+/** The inner track always faces the canvas. Each track retains its own vertical weights. */
+export function moveAcross(groups: Group[], target: Group, key: Pane) {
+	const next = movePanes(groups, [key], 'console');
+	return [...next, { items: [key], active: key, position: target.position, inner: !target.inner }];
+}
+
 /** Split just the hit panel. Bottom columns have their own vertical stacks. Keeping the
  * column weight on each row allows any row to survive its neighbours being moved away. */
 export function splitBelow(groups: Group[], target: Group, key: Pane) {
@@ -90,7 +97,7 @@ export function splitBelow(groups: Group[], target: Group, key: Pane) {
 		upper.weight = (upper.weight ?? 1) / 2;
 	}
 	next.splice(index + 1, 0, { items: [key], active: key, position: upper.position,
-		weight: upper.weight, column: upper.column, rowWeight: upper.rowWeight });
+		inner: upper.inner, weight: upper.weight, column: upper.column, rowWeight: upper.rowWeight });
 	return next;
 }
 

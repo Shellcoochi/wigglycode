@@ -101,12 +101,12 @@ export function DockLog({ panel, history }: { panel: 'issues' | 'output'; histor
 }
 
 /** A drag changes only the workspace. Keep the original panel mounted across dock positions. */
-export function DockBar({ title, position, place, configure, folded, fold }: { folded: boolean; fold: () => void; title: string; position: Position; place: (next: Position) => void; configure: () => void }) {
+export function DockBar({ title, position, place, configure, folded, fold, miniIcon }: { miniIcon?: string; folded: boolean; fold: () => void; title: string; position: Position; place: (next: Position) => void; configure: () => void }) {
 	const start = useRef<{ dx: number; dy: number; x: number; y: number } | null>(null);
 	const [edge, preview] = useState<'left' | 'right'>();
 	const side = typeof position === 'string' ? position : 'float';
 	return <div className="dock-bar">
-		<ActionButton variant="ghost" icon="chevron-right" className="fold-group" aria-expanded={!folded} title={(folded ? '展开' : '折叠') + title} onClick={fold} />
+		<ActionButton variant="ghost" icon={miniIcon ?? 'chevron-right'} className="fold-group" aria-expanded={!folded} title={(folded ? '展开' : '折叠') + title} onClick={fold} />
 		<div className="dock-grip" onDoubleClick={fold} title="拖到画布内浮动，拖到左右边缘停靠"
 			onPointerDown={event => {
 				if (event.button !== 0) { return; }

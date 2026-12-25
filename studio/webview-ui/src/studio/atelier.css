@@ -326,13 +326,16 @@ html.studio-theme .studio.dialog-host [data-slot=dialog-overlay] { background: #
 .studio .dock-bar .material-icon { width: 13px; height: 13px; }
 @media (min-width: 761px) {
 	.studio.workbench .page-workspace:has(.canvas-area)[data-expanded=false] {
-		grid-template-columns: var(--dock-left,0px) minmax(0,1fr) var(--dock-right,0px);
+		grid-template-columns: calc(var(--left-outer) + var(--left-inner)) minmax(0,1fr) calc(var(--right-inner) + var(--right-outer));
 		grid-template-rows: minmax(0,1fr);
 	}
-	.page-workspace:has(> .panel-group[data-dock=left]:not([hidden])) { --dock-left: var(--rail); }
-	.page-workspace:has(> .panel-group[data-dock=right]:not([hidden])) { --dock-right: var(--rail); }
-	.page-workspace:has(> .page-inspector[data-dock=left]:not([hidden])) { --dock-left: var(--props); }
-	.page-workspace:has(> .page-inspector[data-dock=right]:not([hidden])) { --dock-right: var(--props); }
+	.panel-group[data-dock=left] { width: var(--left-outer); }
+	.panel-group[data-dock=left][data-inner=true] { left: var(--left-outer); width: var(--left-inner); }
+	.panel-group[data-dock=right] { width: var(--right-outer); left: var(--right-inner); }
+	.panel-group[data-dock=right][data-inner=true] { width: var(--right-inner); left: 0; }
+	.panel-group[data-mini=true] .dock-bar > :not(.fold-group) { display: none; }
+	.panel-group[data-mini=true] .dock-bar { justify-content: center; }
+	.panel-group[data-mini=true] .fold-group:hover { background: var(--surface); }
 	.page-workspace[data-expanded=false] > .canvas-area { grid-column: 2; grid-row: 1; }
 	.page-workspace > [data-dock] { position: relative; grid-row: 1; min-width: 0; }
 	.page-workspace > [data-dock=left] { grid-column: 1; border-right: 1px solid var(--line); border-left: 0; }

@@ -394,8 +394,28 @@ export function PageWorkspace({ layout, setLayout, history, app, update, openMod
 		else { show(type); }
 	}
 	const hidden = expanded || collapsed;
+	// Derive grid widths from visible tracks only. Folding the last open group gives the
+	// space back to the canvas without overwriting any of the user's expanded widths.
+	const visibleGroups = expanded || focused || !current ? [] : groups.filter(group =>
+		!group.hidden && group.items.some(key => editing || (key !== 'components' && key !== 'layers')));
+	function track(side: 'left' | 'right', inner: boolean) {
+		const members = visibleGroups.filter(group => group.position === side && !!group.inner === inner);
+		if (!members.length) { return '0px'; }
+		if (members.every(group => group.folded)) { return '36px'; }
+		const size = inner ? layout[side === 'left' ? 'leftInner' : 'rightInner'] : undefined;
+		const width = inner ? size ? size + 'px' : 'clamp(184px, 21vw, 260px)' :
+			members.some(group => group.items.includes('inspector')) ? 'var(--props)' : 'var(--rail)';
+		return visibleGroups.some(group => group.position === side && !!group.inner !== inner)
+			? 'min(20vw, ' + width + ')' : width;
+	}
+	const bottomGroups = visibleGroups.filter(group => group.position === 'bottom');
+	const foldedHeight = bottomGroups.length && bottomGroups.every(group => group.folded)
+		? 28 * Math.max(...bottomGroups.map(group => group.column === undefined ? 1 :
+			bottomGroups.filter(item => item.column === group.column).length)) : undefined;
 	return <div className="page-workspace" data-expanded={expanded} data-collapsed={hidden} data-inspector-hidden={inspectorHidden}
-		style={{ '--stack-height': layout.stackHeight && layout.stackHeight + 'px', '--rail': rail && 'min(' + rail + 'px, 32vw)', '--props': propsWidth && 'min(' + propsWidth + 'px, 38vw)' } as React.CSSProperties}>
+		style={{ '--left-inner': track('left', true), '--right-inner': track('right', true),
+				'--left-outer': track('left', false), '--right-outer': track('right', false),
+				'--stack-height': foldedHeight ? foldedHeight + 'px' : layout.stackHeight && layout.stackHeight + 'px', '--rail': rail && 'min(' + rail + 'px, 32vw)', '--props': propsWidth && 'min(' + propsWidth + 'px, 38vw)' } as React.CSSProperties}>
 		{!expanded && current && <PanelGroups layout={layout} change={setLayout} content={{
 			pages: <TabsContent key="pages" forceMount value="pages" className="page-rail">
 				<div className="row rail-heading">

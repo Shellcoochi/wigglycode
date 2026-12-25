@@ -9,7 +9,7 @@ import { NativeSelect } from '../components/ui/native-select';
 import { Dialog, Icon } from './controls';
 import { usePanelDrag } from './panelDrag';
 import { Divider, DockBar } from './Dock';
-import { movePanes, panes, standard, type CanvasLayout, type Group, type Pane, type Position } from './workbenchLayout';
+import { movePanes, moveAcross, panes, standard, type CanvasLayout, type Group, type Pane, type Position } from './workbenchLayout';
 
 interface Props {
 	layout: CanvasLayout;
@@ -62,7 +62,7 @@ export function PanelGroups({ layout, change, content }: Props) {
 		const other = groups.find(item => item !== group && item.position === position);
 		const swap = other && position !== group.position && position !== 'bottom' &&
 			!groups.some(item => item !== group && item.position === (position === 'left' ? 'right' : 'left'));
-		update(groups.map(item => item === group ? { ...item, position, column: undefined, rowWeight: undefined } :
+		update(groups.map(item => item === group ? { ...item, position, inner: undefined, column: undefined, rowWeight: undefined } :
 			swap && item === other ? { ...item, position: position === 'left' ? 'right' : 'left' } : item));
 	}
 	return <>
@@ -70,7 +70,7 @@ export function PanelGroups({ layout, change, content }: Props) {
 			const { items, position } = group;
 			const side = typeof position === 'string' ? position : 'float';
 			const patch = (value: Partial<Group>) => update(groups.map(item => item === group ? { ...item, ...value } : item));
-			const siblings = groups.filter(item => !item.hidden && item.position === position && item.items.some(key => content[key]));
+			const siblings = groups.filter(item => !item.hidden && item.position === position && !!item.inner === !!group.inner && item.items.some(key => content[key]));
 			const bottom = side === 'bottom';
 			const sameColumn = (a: Group, b: Group) => a === b || (a.column !== undefined && a.column === b.column);
 			const columns = siblings.filter((item, i) => siblings.findIndex(other => sameColumn(item, other)) === i);
@@ -93,7 +93,8 @@ export function PanelGroups({ layout, change, content }: Props) {
 					let next = pair / 2;
 					if (delta !== undefined) {
 						const element = document.querySelector<HTMLElement>('[data-group-index="' + index + '"]')!;
-						const pixels = (horizontal ? element.offsetWidth : element.offsetHeight) / weight;
+						const bounds = element.getBoundingClientRect();
+						const pixels = (horizontal ? bounds.width : bounds.height) / weight;
 						const min = Math.min(pair / 2, (horizontal ? 184 : 112) / pixels);
 						next = Math.max(min, Math.min(pair - min, weight + delta / pixels));
 					}
@@ -107,7 +108,9 @@ export function PanelGroups({ layout, change, content }: Props) {
 			const inspector = items.includes('inspector');
 			const rail = items.includes('pages');
 			const title = rail ? '资源栏' : inspector ? '属性栏' : panes[group.active][0] + '面板';
-			const showTabs = items.length > 1 || !inspector;
+			const showTabs = items.length > 1;
+			const mini = !bottom && side !== 'float' && siblings.every(item => item.folded);
+			const widthKey = group.inner ? (side === 'right' ? 'rightInner' : 'leftInner') : wide ? 'propsWidth' : 'rail';
 			const active = content[group.active] ? group.active : items.find(key => content[key]);
 			const style = typeof position !== 'string' ? {
 				'--dock-x': position.x + 'px', '--dock-y': position.y + 'px',
@@ -120,30 +123,31 @@ export function PanelGroups({ layout, change, content }: Props) {
 			};
 			const select = (key: string) => update(groups.map(item => item === group ? { ...item, active: key as Pane } : item));
 			return <Tabs key={items.join(':')} hidden={!!layout.focused || !!group.hidden || !active}
-				data-folded={!!group.folded} data-group-index={index} data-dock={side} style={style as CSSProperties}
+				data-inner={!!group.inner} data-mini={mini} data-folded={!!group.folded} data-group-index={index} data-dock={side} style={style as CSSProperties}
 				className={'panel-group' + (rail ? ' page-sidebar' : '') + (inspector ? ' page-inspector' : '')}
 				value={active} onValueChange={select}>
-				<DockBar folded={!!group.folded} fold={() => patch({ folded: !group.folded })} title={title} position={position} place={next => place(group, next)} configure={() => configure(group)} />
+				<DockBar miniIcon={mini ? panes[group.active][1] : undefined} folded={!!group.folded} fold={() => patch({ folded: !group.folded })} title={title} position={position} place={next => place(group, next)} configure={() => configure(group)} />
 				{bottom && divider(true, title)}
 				{divider(false, title)}
 				{side === 'float' && !group.folded && <FloatCorner resize={(position, floatSize) => patch({ position, floatSize })}
 					reset={() => patch({ floatSize: undefined })} />}
-				{side !== 'bottom' && side !== 'float' && <Divider name={'调整' + title + '宽度'} side={side === 'right' ? 'right' : 'left'}
-					reset={() => change({ ...layout, [wide ? 'propsWidth' : 'rail']: undefined })}
+				{side !== 'bottom' && side !== 'float' && !group.folded && <Divider name={'调整' + title + '宽度'} side={side === 'right' ? 'right' : 'left'}
+					reset={() => change({ ...layout, [widthKey]: undefined })}
 					change={delta => {
 						const element = document.querySelector<HTMLElement>('[data-group-index="' + index + '"]')!;
-						const width = Math.max(wide ? 240 : 184, Math.min(window.innerWidth * (wide ? .38 : .32), element.offsetWidth + delta));
-						change({ ...layout, [wide ? 'propsWidth' : 'rail']: width });
+						// Retain subpixel motion across successive pointer events. offsetWidth rounds each step.
+						const width = Math.max(wide ? 240 : 184, Math.min(window.innerWidth * (wide ? .38 : .32), element.getBoundingClientRect().width + delta));
+						change({ ...layout, [widthKey]: width });
 					}} />}
 				{showTabs && <TabsList aria-label={rail ? '设计工具' : title}>
 					{items.filter(key => content[key]).map(key => <TabsTrigger key={key} value={key} data-pane={key} {...pointer(key)}
 						title={panes[key][0] + ' · 拖动拆分或合并'}><Icon name={panes[key][1]} />{panes[key][0]}</TabsTrigger>)}
 				</TabsList>}
-				{!showTabs && <div className="single-panel-handle" data-pane="inspector" {...pointer('inspector')} title="拖动属性面板合并到其他标签组"><Icon name="grip" /></div>}
+				{!showTabs && <div className="single-panel-handle" data-pane={group.active} {...pointer(group.active)} title={panes[group.active][0] + ' · 拖动拆分或合并'}><Icon name="grip" /></div>}
 				{items.map(key => content[key])}
 			</Tabs>;
 		})}
-		{!layout.focused && groups.some(item => item.position === 'bottom' && !item.hidden && item.items.some(key => content[key])) &&
+		{!layout.focused && groups.some(item => item.position === 'bottom' && !item.hidden && !item.folded && item.items.some(key => content[key])) &&
 			<div className="stack-boundary">
 				<Divider side="bottom" name="调整画布下方高度" reset={() => change({ ...layout, stackHeight: undefined })}
 					change={delta => {
@@ -164,6 +168,11 @@ function GroupEditor({ groups, group, close, apply }: {
 	const [key, select] = useState(group.active);
 	const [target, choose] = useState('float');
 	return <Dialog title="组合面板" close={close} confirm="移动面板" onConfirm={() => {
+		if (target === 'across') {
+			apply(moveAcross(groups, group, key));
+			close();
+			return;
+		}
 		const destination = target === 'float' ? { x: 120, y: 60 } : target === 'left' || target === 'right' || target === 'bottom' || target === 'console'
 			? target : groups[Number(target)];
 		apply(movePanes(groups, [key], destination));
@@ -175,6 +184,8 @@ function GroupEditor({ groups, group, close, apply }: {
 		<label>目标位置<NativeSelect aria-label="目标位置" value={target} onChange={event => choose(event.target.value)}>
 			{groups.map((item, i) => !item.items.includes(key) &&
 				<option key={i} value={i}>组合到 · {item.items.map(id => panes[id][0]).join(' / ')}</option>)}
+			{(group.position === 'left' || group.position === 'right') && (group.items.length > 1 || !group.items.includes(key)) &&
+				<option value="across">{group.inner ? '移至外侧列' : '移至靠画布的列'}</option>}
 			<option value="float">独立浮窗</option><option value="left">左侧分栏</option>
 			<option value="right">右侧分栏</option><option value="bottom">画布下方</option>
 			{(key === 'issues' || key === 'output') && <option value="console">返回全局底栏</option>}
