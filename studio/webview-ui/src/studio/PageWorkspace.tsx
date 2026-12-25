@@ -395,7 +395,7 @@ export function PageWorkspace({ layout, setLayout, history, app, update, openMod
 	}
 	const hidden = expanded || collapsed;
 	return <div className="page-workspace" data-expanded={expanded} data-collapsed={hidden} data-inspector-hidden={inspectorHidden}
-		style={{ '--rail': rail && 'min(' + rail + 'px, 32vw)', '--props': propsWidth && 'min(' + propsWidth + 'px, 38vw)' } as React.CSSProperties}>
+		style={{ '--stack-height': layout.stackHeight && layout.stackHeight + 'px', '--rail': rail && 'min(' + rail + 'px, 32vw)', '--props': propsWidth && 'min(' + propsWidth + 'px, 38vw)' } as React.CSSProperties}>
 		{!expanded && current && <PanelGroups layout={layout} change={setLayout} content={{
 			pages: <TabsContent key="pages" forceMount value="pages" className="page-rail">
 				<div className="row rail-heading">

@@ -14,7 +14,9 @@ export type Pane = z.infer<typeof pane>;
 const position = z.union([z.enum(['left', 'right', 'bottom']), z.object({ x: z.number().finite(), y: z.number().finite() })]);
 const group = z.object({
 	items: z.array(pane).min(1), active: pane, position, hidden: z.boolean().optional(),
-	weight: z.number().positive().optional()
+	weight: z.number().positive().optional(), folded: z.boolean().optional(),
+	floatSize: z.object({ width: z.number().positive(), height: z.number().positive() }).optional(),
+	column: z.number().int().nonnegative().optional(), rowWeight: z.number().positive().optional()
 }).refine(value => value.items.includes(value.active));
 export type Group = z.infer<typeof group>;
 export type Position = Group['position'];
@@ -31,7 +33,7 @@ export const standard: Group[] = [
 const preset = z.object({
 	groups: groups.optional(), rail: z.number().positive().optional(), propsWidth: z.number().positive().optional(),
 	zoom: z.number().min(.25).max(2).optional(), rulers: z.boolean().optional(),
-	panel: z.enum(['issues', 'output', 'terminal']).optional(), dockHeight: z.number().positive().optional(),
+	panel: z.enum(['issues', 'output', 'terminal']).optional(), stackHeight: z.number().positive().optional(), dockHeight: z.number().positive().optional(),
 	maximized: z.boolean().optional(), graphite: z.boolean().optional()
 });
 const settings = preset.extend({
@@ -50,7 +52,7 @@ export function groupFor(groups: Group[], key: Pane) {
 
 export function reveal(layout: CanvasLayout, key: Pane): CanvasLayout {
 	return { ...layout, focused: false, groups: (layout.groups ?? standard).map(group =>
-		group.items.includes(key) ? { ...group, active: key, hidden: false } : group) };
+		group.items.includes(key) ? { ...group, active: key, hidden: false, folded: false } : group) };
 }
 
 /** A pane belongs to exactly one group. An empty group disappears, and moving the active tab
@@ -61,7 +63,7 @@ export function movePanes(groups: Group[], moving: Pane[], target: Group | Posit
 		const items = group.items.filter(key => !moving.includes(key));
 		if (group === target) {
 			items.splice(before && items.includes(before) ? items.indexOf(before) : items.length, 0, ...moving);
-			next.push({ ...group, items, active: moving[0], hidden: false });
+			next.push({ ...group, items, active: moving[0], hidden: false, folded: false });
 		} else if (items.length) {
 			const active = items.includes(group.active) ? group.active : items[Math.min(group.items.indexOf(group.active), items.length - 1)];
 			next.push({ ...group, items, active });
@@ -70,6 +72,25 @@ export function movePanes(groups: Group[], moving: Pane[], target: Group | Posit
 	if (target !== 'console' && (typeof target === 'string' || !('items' in target))) {
 		next.push({ items: moving, active: moving[0], position: target });
 	}
+	return next;
+}
+
+/** Split just the hit panel. Bottom columns have their own vertical stacks. Keeping the
+ * column weight on each row allows any row to survive its neighbours being moved away. */
+export function splitBelow(groups: Group[], target: Group, key: Pane) {
+	if (target.items.length === 1 && target.items[0] === key) { return groups; }
+	const anchor = target.items.find(item => item !== key)!;
+	const next = movePanes(groups, [key], 'console');
+	const index = next.findIndex(item => item.items.includes(anchor));
+	const upper = next[index];
+	if (upper.position === 'bottom') {
+		upper.column ??= Math.max(-1, ...groups.map(item => item.column ?? -1)) + 1;
+		upper.rowWeight = (upper.rowWeight ?? 1) / 2;
+	} else {
+		upper.weight = (upper.weight ?? 1) / 2;
+	}
+	next.splice(index + 1, 0, { items: [key], active: key, position: upper.position,
+		weight: upper.weight, column: upper.column, rowWeight: upper.rowWeight });
 	return next;
 }
 

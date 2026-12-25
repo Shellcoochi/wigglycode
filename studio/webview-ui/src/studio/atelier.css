@@ -340,8 +340,7 @@ html.studio-theme .studio.dialog-host [data-slot=dialog-overlay] { background: #
 	.page-workspace > [data-dock] > .divider-right { right: auto; left: 0; }
 	.studio .page-workspace > [data-dock=float] {
 		--float-width: var(--props);
-		position: absolute; grid-row: auto; width: var(--float-width); height: min(520px, 85%);
-		left: clamp(0px,var(--dock-x),100% - var(--float-width)); top: clamp(0px,var(--dock-y),100% - min(520px, 85%));
+		position: absolute; grid-row: auto;
 		z-index: 8; background: var(--background); border: 1px solid var(--line); border-radius: 6px;
 		box-shadow: 0 10px 30px #0004;
 	}
@@ -428,8 +427,45 @@ html.studio-theme .studio.dialog-host [data-slot=dialog-overlay] { background: #
 .preset-list strong { flex: 1; overflow-wrap: anywhere; }
 @media (min-width: 761px) {
 	.panel-group:is([data-dock=left],[data-dock=right]) { top: var(--group-offset,0); height: var(--group-size,100%); border-bottom: 1px solid var(--line); }
-	.studio.workbench .page-workspace:has(> [data-dock=bottom]:not([hidden]))[data-expanded=false] { grid-template-rows: minmax(0, 1fr) min(38%, 320px); }
-	.page-workspace > .panel-group[data-dock=bottom] { grid-column: 1 / -1; grid-row: 2; width: var(--group-size,100%); left: var(--group-offset,0); border-top: 1px solid var(--line); }
+	.studio.workbench .page-workspace:has(> [data-dock=bottom]:not([hidden]))[data-expanded=false] { grid-template-rows: minmax(0, 1fr) min(70%, var(--stack-height, min(38%, 320px))); }
+	.page-workspace > .panel-group[data-dock=bottom] { grid-column: 1 / -1; grid-row: 2; width: var(--column-size); left: var(--column-offset); height: var(--group-size); top: var(--group-offset); border-top: 1px solid var(--line); }
 }
 /* Keep the full hit target inside the group's clipped scrolling boundary. */
 .panel-group > .divider-bottom { top: 0; }
+@media (min-width: 761px) {
+	.studio .page-workspace > .panel-group[data-dock=float] {
+		--window-width: min(100%, var(--custom-width, var(--float-width)));
+		--window-height: min(100%, var(--custom-height, min(520px, 85%)));
+		width: var(--window-width); height: var(--window-height);
+		left: clamp(0px, var(--dock-x), 100% - var(--window-width));
+		top: clamp(0px, var(--dock-y), 100% - var(--window-height));
+	}
+	.studio .panel-group[data-dock=float][data-folded=true] { --window-height: 28px; }
+	.panel-group[data-folded=true] > :not(.dock-bar, .divider) { display: none !important; }
+	.studio .panel-group .dock-bar { height: 27px; padding-left: 2px; }
+	.fold-group[aria-expanded=true] .material-icon { transform: rotate(90deg); }
+	.dock-grip { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+	.float-corner { position: absolute; z-index: 6; right: 0; bottom: 0; width: 16px; height: 16px; cursor: nwse-resize; touch-action: none;
+		background: linear-gradient(135deg, transparent 48%, currentColor 49% 54%, transparent 55% 66%, currentColor 67% 72%, transparent 73%); color: var(--quiet); }
+	.float-corner:hover, .float-corner:active { color: var(--link); }
+	.drop-region span { padding: 4px 10px; background: var(--background); border: 1px solid var(--link); border-radius: 4px; box-shadow: 0 3px 10px #0003; }
+}
+
+.stack-boundary { display: none; }
+@media (min-width: 761px) {
+	.page-workspace[data-expanded=false] > .stack-boundary { display: block; grid-column: 1 / -1; grid-row: 2; height: 0; position: relative; z-index: 6; }
+	.panel-group[data-dock=bottom] > :is(.component-rail,.page-rail) { overflow: auto; }
+	.panel-group[data-dock=bottom] > .component-rail { container-type: inline-size; }
+	.panel-group[data-dock=bottom] .page-palette { padding-top: 6px; gap: 4px; flex: 1; }
+	.panel-group[data-dock=bottom] .palette-grid { grid-template-columns: repeat(auto-fit, minmax(112px, 1fr)); }
+	@container (min-width: 440px) {
+		.panel-group[data-dock=bottom] .page-palette {
+			display: grid; grid-template-columns: minmax(180px, 34%) 1fr;
+			grid-template-rows: auto minmax(0, 1fr); gap: 4px 14px;
+		}
+		.panel-group[data-dock=bottom] .palette-heading { display: none; }
+		.panel-group[data-dock=bottom] .palette-results { grid-area: 1 / 2 / 3 / 3; }
+		.panel-group[data-dock=bottom] .page-palette > small { white-space: normal; }
+		.panel-group[data-dock=bottom] .palette-results h3 { margin: 3px 0 6px; }
+	}
+}

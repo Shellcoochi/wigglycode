@@ -3,7 +3,7 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { useState, type CSSProperties, type ReactNode } from 'react';
+import { useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Tabs, TabsList, TabsTrigger } from '../components/ui/tabs';
 import { NativeSelect } from '../components/ui/native-select';
 import { Dialog, Icon } from './controls';
@@ -17,6 +17,41 @@ interface Props {
 	content: Record<Pane, ReactNode>;
 }
 
+/** The vertical stack reserves title bars first, then divides the remaining height by weight. */
+function stackStyle(rows: Group[], group: Group, field: 'weight' | 'rowWeight') {
+	const open = rows.filter(row => !row.folded);
+	const fixed = (rows.length - open.length) * 28;
+	const total = open.reduce((sum, row) => sum + (row[field] ?? 1), 0);
+	const before = rows.slice(0, rows.indexOf(group));
+	const portion = (row: Group) => row.folded ? 0 : (row[field] ?? 1) / total;
+	const offset = before.reduce((sum, row) => sum + portion(row), 0);
+	return {
+		'--group-size': group.folded ? '28px' : `calc((100% - ${fixed}px) * ${portion(group)})`,
+		'--group-offset': `calc((100% - ${fixed}px) * ${offset} + ${before.filter(row => row.folded).length * 28}px)`
+	};
+}
+
+/** Pin the visible top-left corner before resizing a window clamped by the workspace edge. */
+function FloatCorner({ resize, reset }: { resize: (position: Position, size: Group['floatSize']) => void; reset: () => void }) {
+	const origin = useRef<{ x: number; y: number; dx: number; dy: number; width: number; height: number } | undefined>(undefined);
+	return <div className="float-corner" title="拖动调整浮窗大小 · 双击复位" onDoubleClick={reset}
+		onPointerDown={event => {
+			const panel = event.currentTarget.closest<HTMLElement>('.panel-group')!;
+			const area = panel.parentElement!.getBoundingClientRect();
+			const rect = panel.getBoundingClientRect();
+			origin.current = { x: rect.left - area.left, y: rect.top - area.top, dx: event.clientX, dy: event.clientY,
+				width: rect.width, height: rect.height };
+			event.currentTarget.setPointerCapture(event.pointerId);
+		}}
+		onPointerMove={event => {
+			if (!event.currentTarget.hasPointerCapture(event.pointerId)) { return; }
+			const { x, y, dx, dy, width, height } = origin.current!;
+			const area = event.currentTarget.closest<HTMLElement>('.page-workspace')!;
+			resize({ x, y }, { width: Math.min(area.clientWidth - x, Math.max(184, width + event.clientX - dx)),
+				height: Math.min(area.clientHeight - y, Math.max(140, height + event.clientY - dy)) });
+		}} />;
+}
+
 /** Each panel has one owner. Split groups share a side's column, keeping the canvas in the centre. */
 export function PanelGroups({ layout, change, content }: Props) {
 	const groups = layout.groups ?? standard;
@@ -27,32 +62,47 @@ export function PanelGroups({ layout, change, content }: Props) {
 		const other = groups.find(item => item !== group && item.position === position);
 		const swap = other && position !== group.position && position !== 'bottom' &&
 			!groups.some(item => item !== group && item.position === (position === 'left' ? 'right' : 'left'));
-		update(groups.map(item => item === group ? { ...item, position } :
+		update(groups.map(item => item === group ? { ...item, position, column: undefined, rowWeight: undefined } :
 			swap && item === other ? { ...item, position: position === 'left' ? 'right' : 'left' } : item));
 	}
 	return <>
 		{groups.map((group, index) => {
 			const { items, position } = group;
 			const side = typeof position === 'string' ? position : 'float';
-			const siblings = groups.filter(item => !item.hidden && item.position === position);
-			const slot = siblings.indexOf(group);
+			const patch = (value: Partial<Group>) => update(groups.map(item => item === group ? { ...item, ...value } : item));
+			const siblings = groups.filter(item => !item.hidden && item.position === position && item.items.some(key => content[key]));
+			const bottom = side === 'bottom';
+			const sameColumn = (a: Group, b: Group) => a === b || (a.column !== undefined && a.column === b.column);
+			const columns = siblings.filter((item, i) => siblings.findIndex(other => sameColumn(item, other)) === i);
+			const column = columns.find(item => sameColumn(item, group));
+			const rows = bottom ? siblings.filter(item => sameColumn(item, group)) : siblings;
 			const wide = siblings.some(item => item.items.includes('inspector'));
-			const previous = siblings[slot - 1];
-			const total = siblings.reduce((sum, item) => sum + (item.weight ?? 1), 0);
+			const total = columns.reduce((sum, item) => sum + (item.weight ?? 1), 0);
 			const share = (item: Group) => 100 * (item.weight ?? 1) / total;
-			// Transfer space only between neighbours. Relative weights survive window size changes.
-			function resizePair(delta?: number) {
-				const pair = (previous.weight ?? 1) + (group.weight ?? 1);
-				let weight = pair / 2;
-				if (delta !== undefined) {
-					const element = document.querySelector<HTMLElement>('[data-group-index="' + index + '"]')!;
-					const horizontal = side === 'bottom';
-					const pixels = (horizontal ? element.offsetWidth : element.offsetHeight) / (group.weight ?? 1);
-					const min = Math.min(pair / 2, (horizontal ? 184 : 112) / pixels);
-					weight = Math.max(min, Math.min(pair - min, (group.weight ?? 1) + delta / pixels));
+			// A column divider transfers width between entire stacks, a row divider only affects its own stack.
+			function divider(horizontal: boolean, title: string) {
+				const list = horizontal ? columns : rows.filter(item => !item.folded);
+				const current = horizontal ? column : group;
+				if (!current) { return null; }
+				const previous = list[list.indexOf(current) - 1];
+				if (!previous) { return null; }
+				const field = bottom && !horizontal ? 'rowWeight' : 'weight';
+				const weight = current[field] ?? 1;
+				const pair = (previous[field] ?? 1) + weight;
+				function resize(delta?: number) {
+					let next = pair / 2;
+					if (delta !== undefined) {
+						const element = document.querySelector<HTMLElement>('[data-group-index="' + index + '"]')!;
+						const pixels = (horizontal ? element.offsetWidth : element.offsetHeight) / weight;
+						const min = Math.min(pair / 2, (horizontal ? 184 : 112) / pixels);
+						next = Math.max(min, Math.min(pair - min, weight + delta / pixels));
+					}
+					const matches = (item: Group, ref: Group) => horizontal ? sameColumn(item, ref) : item === ref;
+					update(groups.map(item => matches(item, group) ? { ...item, [field]: next } :
+						matches(item, previous) ? { ...item, [field]: pair - next } : item));
 				}
-				update(groups.map(item => item === group ? { ...item, weight } :
-					item === previous ? { ...item, weight: pair - weight } : item));
+				return <Divider name={'调整' + title + (horizontal ? '列宽' : '分栏比例')} side={horizontal ? 'right' : 'bottom'}
+					change={resize} reset={() => resize()} />;
 			}
 			const inspector = items.includes('inspector');
 			const rail = items.includes('pages');
@@ -60,19 +110,25 @@ export function PanelGroups({ layout, change, content }: Props) {
 			const showTabs = items.length > 1 || !inspector;
 			const active = content[group.active] ? group.active : items.find(key => content[key]);
 			const style = typeof position !== 'string' ? {
-				'--dock-x': position.x + 'px', '--dock-y': position.y + 'px'
-			} : siblings.length > 1 ? {
-				'--group-size': share(group) + '%', '--group-offset': siblings.slice(0, slot).reduce((sum, item) => sum + share(item), 0) + '%'
-			} : {};
+				'--dock-x': position.x + 'px', '--dock-y': position.y + 'px',
+				'--custom-width': group.floatSize && group.floatSize.width + 'px',
+				'--custom-height': group.floatSize && group.floatSize.height + 'px'
+			} : {
+				...stackStyle(rows, group, bottom ? 'rowWeight' : 'weight'),
+				'--column-size': column && share(column) + '%',
+				'--column-offset': column && columns.slice(0, columns.indexOf(column)).reduce((sum, item) => sum + share(item), 0) + '%'
+			};
 			const select = (key: string) => update(groups.map(item => item === group ? { ...item, active: key as Pane } : item));
 			return <Tabs key={items.join(':')} hidden={!!layout.focused || !!group.hidden || !active}
-				data-group-index={index} data-dock={side} style={style as CSSProperties}
+				data-folded={!!group.folded} data-group-index={index} data-dock={side} style={style as CSSProperties}
 				className={'panel-group' + (rail ? ' page-sidebar' : '') + (inspector ? ' page-inspector' : '')}
 				value={active} onValueChange={select}>
-				<DockBar title={title} position={position} place={next => place(group, next)} configure={() => configure(group)} />
-				{previous && <Divider name={'调整' + title + '分栏比例'} side={side === 'bottom' ? 'right' : 'bottom'}
-					change={resizePair} reset={() => resizePair()} />}
-				{side !== 'bottom' && <Divider name={'调整' + title + '宽度'} side={side === 'right' ? 'right' : 'left'}
+				<DockBar folded={!!group.folded} fold={() => patch({ folded: !group.folded })} title={title} position={position} place={next => place(group, next)} configure={() => configure(group)} />
+				{bottom && divider(true, title)}
+				{divider(false, title)}
+				{side === 'float' && !group.folded && <FloatCorner resize={(position, floatSize) => patch({ position, floatSize })}
+					reset={() => patch({ floatSize: undefined })} />}
+				{side !== 'bottom' && side !== 'float' && <Divider name={'调整' + title + '宽度'} side={side === 'right' ? 'right' : 'left'}
 					reset={() => change({ ...layout, [wide ? 'propsWidth' : 'rail']: undefined })}
 					change={delta => {
 						const element = document.querySelector<HTMLElement>('[data-group-index="' + index + '"]')!;
@@ -87,6 +143,15 @@ export function PanelGroups({ layout, change, content }: Props) {
 				{items.map(key => content[key])}
 			</Tabs>;
 		})}
+		{!layout.focused && groups.some(item => item.position === 'bottom' && !item.hidden && item.items.some(key => content[key])) &&
+			<div className="stack-boundary">
+				<Divider side="bottom" name="调整画布下方高度" reset={() => change({ ...layout, stackHeight: undefined })}
+					change={delta => {
+						const area = document.querySelector<HTMLElement>('.page-workspace')!;
+						const canvas = area.querySelector<HTMLElement>('.canvas-area')!;
+						change({ ...layout, stackHeight: Math.max(140, Math.min(area.clientHeight * .7, area.clientHeight - canvas.offsetHeight + delta)) });
+					}} />
+			</div>}
 		{indicator}
 		{editing && <GroupEditor groups={groups} group={editing} close={() => configure(undefined)} apply={update} />}
 	</>;
